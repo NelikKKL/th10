@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   check-and-test:
@@ -58,6 +58,19 @@ jobs:
 
       - name: Wasm cargo check
         run: cargo check --manifest-path web/Cargo.toml --target wasm32-unknown-unknown
+
+      - name: Publish failing test log
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f /tmp/cargo-test.log ]; then
+            cp /tmp/cargo-test.log ci-test-failure.log
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            git add -f ci-test-failure.log
+            git commit -m "[skip ci] ci: failing cargo test log" || true
+            git push origin HEAD:main || true
+          fi
 
   build-web:
     runs-on: ubuntu-latest
