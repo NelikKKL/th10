@@ -1,8 +1,9 @@
 // Port of TextFontRelease.cpp.
 //
 // The original caller owns one render buffer (g_TextRenderBuffer, defined in
-// TextRenderer.rs) and fifteen shared GDI fonts. On web, DeleteObject is a
-// minimal local stub (no GDI object table).
+// TextRenderer.rs) and fifteen shared GDI fonts. On web, DeleteObject
+// delegates to the GDI object table in TextRenderer.rs (fonts and DIB
+// bitmaps are released there; unknown/dummy handles are ignored).
 
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -25,11 +26,10 @@ pub static mut g_TextFont29: HFONT = null_mut();
 pub static mut g_TextFont30: HFONT = null_mut();
 pub static mut g_TextFont31: HFONT = null_mut();
 
-// Win32 DeleteObject shim. TODO(Renderer): no GDI object table on web; the
-// dummy font handles and the DIB pixel allocation managed by TextRenderer.rs
-// are intentionally not freed here.
-pub unsafe fn DeleteObject(_hobject: HGDIOBJ) -> i32 {
-    1
+// Win32 DeleteObject: frees fonts/DIB bitmaps registered in TextRenderer.rs's
+// GDI table. Safe for null, already-deleted and legacy dummy handles.
+pub unsafe fn DeleteObject(hobject: HGDIOBJ) -> i32 {
+    crate::TextRenderer::DeleteObject(hobject)
 }
 
 // Original TH10 0x437D10: release bitmap state, then delete every one of the

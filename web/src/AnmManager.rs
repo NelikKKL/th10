@@ -7423,12 +7423,20 @@ impl AnmRenderManagerView {
     // AnmManager.cpp: AnmRenderManagerView::LoadAnm (target 0x00447080)
     // Synchronous form of the two-phase ANM load.
     pub fn LoadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView {
+        #[cfg(test)]
+        eprintln!("[anmtest] LoadAnm: before ReadAnmEntries");
         let mut loaded = self.ReadAnmEntries(index, path);
+        #[cfg(test)]
+        eprintln!("[anmtest] LoadAnm: after ReadAnmEntries loaded={:?}", loaded);
         if !loaded.is_null() {
             unsafe {
                 (*loaded).pendingLoadCount = 1;
                 while (*loaded).pendingLoadCount != 0 {
+                    #[cfg(test)]
+                    eprintln!("[anmtest] LoadAnm: before PostloadAnmEntry");
                     loaded = self.PostloadAnmEntry(loaded);
+                    #[cfg(test)]
+                    eprintln!("[anmtest] LoadAnm: after PostloadAnmEntry loaded={:?}", loaded);
                     if loaded.is_null() {
                         break;
                     }
@@ -7580,6 +7588,8 @@ impl AnmRenderManagerView {
 
             loop {
                 if entryLoadNumber == (*loaded).pendingLoadCount - 1 {
+                    #[cfg(test)]
+                    eprintln!("[anmtest] Postload: before LoadTextureData entryNumber={} rawEntry={:?}", entryNumber, rawEntry);
                     if self.LoadTextureData(
                         loaded,
                         entryNumber,
@@ -7636,6 +7646,8 @@ impl AnmRenderManagerView {
         if loaded.is_null() {
             return -1;
         }
+        #[cfg(test)]
+        eprintln!("[anmtest] LoadTextureData: start entryNumber={} rawEntry={:?}", entryNumber, rawEntry);
         unsafe {
             if rawEntry.is_null() {
                 anm_fatal(
@@ -7704,12 +7716,22 @@ impl AnmRenderManagerView {
                 }
             }
 
+            #[cfg(test)]
+            eprintln!("[anmtest] LoadTextureData: after texture creation texture={:?}", (*entry).texture);
             let mut description: D3d9SurfaceDescriptionView = core::mem::zeroed();
             let texture = (*entry).texture;
             if !texture.is_null() {
+                #[cfg(test)]
+                eprintln!("[anmtest] LoadTextureData: set_priority");
                 anm_texture_set_priority(texture, (*rawEntry).priority);
+                #[cfg(test)]
+                eprintln!("[anmtest] LoadTextureData: preload");
                 anm_texture_preload(texture);
+                #[cfg(test)]
+                eprintln!("[anmtest] LoadTextureData: get_level_desc");
                 anm_texture_get_level_desc(texture, 0, &mut description);
+                #[cfg(test)]
+                eprintln!("[anmtest] LoadTextureData: get_level_desc done");
             } else {
                 // TODO(Renderer): texture creation is stubbed until
                 // Renderer.rs exists; use the raw entry dimensions so the
@@ -7722,6 +7744,8 @@ impl AnmRenderManagerView {
                     .unwrap_or(0);
             }
 
+            #[cfg(test)]
+            eprintln!("[anmtest] LoadTextureData: before sprite loop");
             let mut offset = (rawEntry as *const u8)
                 .add(core::mem::size_of::<AnmRawEntryView>())
                 as *const u32;
@@ -7750,6 +7774,8 @@ impl AnmRenderManagerView {
                 offset = offset.add(1);
             }
 
+            #[cfg(test)]
+            eprintln!("[anmtest] LoadTextureData: after sprite loop, before script loop");
             let mut scriptIndex = scriptCount;
             for _ in 0..(*rawEntry).numScripts {
                 let scriptOffset = *offset.add(1);
@@ -8304,6 +8330,8 @@ impl AnmRenderManagerView {
             return -1;
         }
         unsafe {
+            #[cfg(test)]
+            eprintln!("[anmtest] CreateTextureFromAnm: start");
             let format = NormalizeAnmTextureFormat(format);
             if textureData.is_null() {
                 return -1;
@@ -8385,6 +8413,8 @@ impl AnmRenderManagerView {
         format: i32,
     ) -> i32 {
         unsafe {
+            #[cfg(test)]
+            eprintln!("[anmtest] CreateEmptyTexture: start w={} h={} fmt={} device={:?}", width, height, format, g_Direct3DDevice);
             let deviceFormat = g_AnmTextureFormats
                 .get(format as usize)
                 .copied()
@@ -8399,6 +8429,8 @@ impl AnmRenderManagerView {
                 D3D9_VIEW_POOL_MANAGED,
                 texture,
             );
+            #[cfg(test)]
+            eprintln!("[anmtest] CreateEmptyTexture: after d3dx create texture={:?}", *texture);
             if !texture.is_null() {
                 let entry = texture as *mut AnmTextureEntryView;
                 (*entry).bytesPerPixel = g_AnmTextureBytesPerPixel

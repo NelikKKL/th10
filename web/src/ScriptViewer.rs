@@ -27,8 +27,11 @@ use crate::SptTest::{
 // ---------------------------------------------------------------------------
 
 pub static mut g_ScriptViewer: *mut ScriptViewerView = null_mut();
-pub static mut g_ScriptViewerStage: i32 = 0;
-pub static mut g_ScriptViewerShownStage: i32 = 0;
+// ProductData.asm aliases g_ScriptViewerStage with g_GameStartupMode /
+// g_FrontEndSelectedStage / g_GuiStage at 0x474C7C, and
+// g_ScriptViewerShownStage with g_FrontEndSelectedStageMirror at 0x474C80.
+pub use crate::ReplayHeaderStamp::g_GameStartupMode as g_ScriptViewerStage;
+pub use crate::FrontEnd::g_FrontEndSelectedStageMirror as g_ScriptViewerShownStage;
 
 // ---------------------------------------------------------------------------
 // ScriptViewerView (ScriptViewer.hpp)

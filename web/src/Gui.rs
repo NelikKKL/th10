@@ -26,7 +26,7 @@ use crate::AnmVmId::AnmVmIdView;
 use crate::Chain::{ChainElem};
 use crate::EnemySoundQueue::EnemySoundQueueView;
 use crate::GameScoreState::g_GameScoreState;
-use crate::GameStageDescriptor::g_GameStageUpdate;
+use crate::GameStageDescriptor::current_stage_update;
 use crate::Main::MainSupervisorView;
 
 // ---------------------------------------------------------------------------
@@ -543,7 +543,7 @@ impl GuiMessageVmView {
                         (*message).inputCooldown = 1;
                     }
                     GUI_MSG_EVENT_18 => {
-                        let update = g_GameStageUpdate;
+                        let update = current_stage_update();
                         let value28 = if update.is_null() {
                             0
                         } else {
@@ -740,11 +740,11 @@ impl GuiView {
         unsafe {
             let this = self as *mut GuiView;
             let manager = g_AnmRenderManagerView;
-            let route = g_ScriptViewerStageRoute as *const GuiStageRouteView;
+            let route = current_stage_update();
             if manager.is_null() || route.is_null() {
                 return GuiLoadDataFailed();
             }
-            let stageUiPath = cstr_to_str((*route).stageUiFile);
+            let stageUiPath = cstr_to_str((*route).stageUiFilePtr());
             let loaded = (*manager).PreloadAnm(28, stageUiPath);
             (*this).stageUiAnm = loaded;
             if loaded.is_null() {
@@ -754,9 +754,16 @@ impl GuiView {
                 (*this).messageFile = g_GuiRetainedMessageFile491BE8;
                 g_GuiRetainedMessageFile491BE8 = null_mut();
             } else {
-                let index = *GuiStageStatePtr().add(10) as u32 as usize;
-                let filename =
-                    *(*route).messageFiles.as_ptr().wrapping_add(index);
+                // Original reads g_GameStageState + 0x28 == history.statisticsGroupA.
+                let rawIndex = crate::GameScoreState::g_GameScoreState
+                    .history
+                    .statisticsGroupA;
+                let index = if rawIndex >= 0 && rawIndex < 2 {
+                    rawIndex as usize
+                } else {
+                    0
+                };
+                let filename = (*route).messageFilePtr(index);
                 GuiPublishStageFilePath(filename);
                 let path = {
                     let bytes = &crate::StageLifecycle::g_StageFilePath;
@@ -1331,6 +1338,9 @@ pub struct GuiResetCallbackView {
     pub flags: u32,
 }
 
+// C++ Gui.cpp view over the 32-bit stage record (messageFiles at +0x18,
+// stageUiFile at +0x20). Kept for reference only: LoadData now reads the
+// typed GameStageUpdateView helpers, which are correct on 32- and 64-bit.
 #[repr(C)]
 pub struct GuiStageRouteView {
     pub unknown000: [u8; 0x18],
@@ -1739,8 +1749,24 @@ unsafe fn GuiMessageCompleteStage(
         }
         (*core::ptr::addr_of_mut!(crate::Main::g_MainSupervisorView))
             .SetNextGameMode(0x0b);
-        crate::GuiMessageLeaves::Fn004175E0(GuiStageStatePtr() as *mut u8);
+        GuiPublishNextStageRoute();
     }
+}
+
+// GuiMessageLeaves.cpp: th10::leaf::Fn004175E0. The original leaf increments
+// the stage word at g_GameStageState + 0x3c (capped at 7) and publishes
+// `route_base + stage * 0x30` into the shared 0x477848 route slot. It used to
+// point at GuiMessageLeaves' local placeholder table; publish the real record
+// from g_ScriptViewerRouteDescriptor instead.
+unsafe fn GuiPublishNextStageRoute() {
+    let state = &mut crate::GameScoreState::g_GameScoreState;
+    if state.selectedStage < 7 {
+        state.selectedStage = state.selectedStage.wrapping_add(1);
+    }
+    let record = crate::GameStageDescriptor::stage_route_record_ptr(
+        state.selectedStage as usize,
+    );
+    g_ScriptViewerStageRoute = record as *mut c_void;
 }
 
 // ---------------------------------------------------------------------------
@@ -2184,8 +2210,13 @@ pub static mut g_GuiCounter4C4C: i32 = 0;
 pub static mut g_GuiCharacter: i32 = 0;
 pub static mut g_GuiShotType: i32 = 0;
 pub static mut g_GuiPowerLevel: i32 = 0;
-pub static mut g_GuiDifficulty: i32 = 0;
-pub static mut g_GuiStage: i32 = 0;
+// ProductData.asm aliases g_GuiDifficulty / g_GameStartingStage / g_ReplayDifficulty
+// (and g_EnemyDifficulty) at 0x474C74; share the ReplayManager owner here.
+pub use crate::ReplayManager::g_ReplayDifficulty as g_GuiDifficulty;
+pub use crate::ReplayManager::g_ReplayDifficulty as g_GameStartingStage;
+// ProductData.asm aliases g_GuiStage / g_FrontEndSelectedStage / g_ScriptViewerStage
+// at 0x474C7C with g_GameStartupMode; share the ReplayHeaderStamp owner.
+pub use crate::ReplayHeaderStamp::g_GameStartupMode as g_GuiStage;
 pub static mut g_GuiMessageState: i32 = 0;
 pub static mut g_GuiMessageStateAux: i32 = 0;
 pub static mut g_GuiValue4C90: i32 = 0;
@@ -2211,7 +2242,6 @@ pub static mut g_GameFrameCounter1: i32 = 0;
 // Canonical owner is ReplayHeaderStamp.rs (re-exported for GUI code).
 pub use crate::ReplayHeaderStamp::g_GameStartupMode;
 pub static mut g_GameStartupValue474C90: i32 = 0;
-pub static mut g_GameStartingStage: i32 = 0;
 pub static mut g_GameNewSession: i32 = 0;
 pub static mut g_GameTransitionState: i32 = 0;
 pub static mut g_GameRuntimeFlags: u32 = 0;

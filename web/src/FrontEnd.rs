@@ -2,9 +2,10 @@
 // FrontEndLifecycle.cpp.
 //
 // ProductData.asm globals that are only consumed by the front end (profile
-// pointer, stage records, keyboard snapshot buffers, music/sound globals and
-// the replay/score-entry tables) are defined here with the values decoded from
-// ProductData.asm. Win32/D3D9 dependencies go through the existing shims in
+// pointer, keyboard snapshot buffers, music/sound globals and the
+// replay/score-entry tables) are defined here with the values decoded from
+// ProductData.asm; the stage route records are re-exported from
+// GameStageDescriptor.rs. Win32/D3D9 dependencies go through the existing shims in
 // Platform.rs/Main.rs/SptTest.rs; the single-threaded web target never starts a
 // background thread (ScriptViewerWorkerView::Start prepares the fields only).
 //
@@ -555,10 +556,18 @@ pub static g_FrontEndDemoPaths: [&[u8]; 4] = [
     b"demo/demo3.rpy",
     b"demo/demo0.rpy",
 ];
+// 0x477710: g_FrontEndDemoPath and g_GameDefaultReplayPath are aliases in
+// ProductData.asm; GameManager.rs re-exports this buffer under the second name.
 pub static mut g_FrontEndDemoPath: [u8; 0x100] = [0; 0x100];
-pub static mut g_FrontEndStageRecords: [[u8; 0x30]; 8] = [[0; 0x30]; 8];
-pub static mut g_FrontEndSelectedStageRecord: *mut u8 = null_mut();
-pub static mut g_FrontEndSelectedStage: i32 = 0;
+// 0x474788: g_FrontEndStageRecords is an alias of g_ScriptViewerRouteDescriptor
+// (records 0..7 are stage00..stage07, slot 8 is the score-entry slot).
+pub use crate::SupervisorModes::g_ScriptViewerRouteDescriptor as g_FrontEndStageRecords;
+// 0x477848: g_FrontEndSelectedStageRecord and g_FrontEndScoreFormatTable share
+// the same pointer slot as g_GameStageUpdate / g_ScriptViewerStageRoute.
+pub use crate::Gui::g_ScriptViewerStageRoute as g_FrontEndSelectedStageRecord;
+// 0x474C7C: g_FrontEndSelectedStage aliases g_GameStartupMode /
+// g_ScriptViewerStage / g_GuiStage in ProductData.asm.
+pub use crate::ReplayHeaderStamp::g_GameStartupMode as g_FrontEndSelectedStage;
 pub static mut g_FrontEndSelectedStageMirror: i32 = 0;
 pub static mut g_FrontEndStageCursor: i32 = 0;
 pub static mut g_FrontEndStageShortcut: i32 = 0;
@@ -605,9 +614,12 @@ pub static g_FrontEndScoreEntryAlphabet: &[u8] = &[
     0x29, 0x5f, 0x2f, 0x7b, 0x7d, 0x7c, 0x7e, 0x5e, 0x23, 0x24, 0x25, 0x26, 0x2a, 0x20, 0x20,
     0x20,
 ];
-pub static mut g_FrontEndScoreFormatTable: *mut c_void = null_mut();
-pub static mut g_FrontEndScoreEntryFormatTable: [u8; 0x40] = [0; 0x40];
-pub static mut g_FrontEndDefaultScoreFormatTable: [u8; 0x40] = [0; 0x40];
+// 0x477848: same pointer slot as g_GameStageUpdate / g_FrontEndSelectedStageRecord.
+pub use crate::Gui::g_ScriptViewerStageRoute as g_FrontEndScoreFormatTable;
+// ProductData.asm: record 7 is labelled g_FrontEndDefaultScoreFormatTable and
+// record 8 holds the g_FrontEndScoreEntryFormatTable address.
+// (FRONT_END_DEFAULT_SCORE_FORMAT_RECORD / FRONT_END_SCORE_ENTRY_FORMAT_RECORD
+// live in GameStageDescriptor.rs.)
 pub static mut g_FrontEndReplayCursor: i32 = 0;
 pub static mut g_FrontEndSoundBgmVolume: i32 = 0;
 pub static mut g_FrontEndSoundSfxVolume: i32 = 0;
@@ -930,52 +942,61 @@ unsafe fn _chdir(_path: &str) -> i32 {
     0
 }
 
+// ProductData.asm aliases g_ReplayDifficulty (0x474C74) with
+// g_GameScoreState.history.selection.difficulty, g_GuiDifficulty,
+// g_GameStartingStage and g_EnemyDifficulty. Keep the Rust owners in sync.
+unsafe fn set_front_end_difficulty(value: i32) {
+    g_ReplayDifficulty = value;
+    crate::GameScoreState::g_GameScoreState
+        .history
+        .selection
+        .difficulty = value;
+}
+
 // ---------------------------------------------------------------------------
 // Demo-state overlay helpers (FrontEndDemoStateView over g_GameStartupState)
 // ---------------------------------------------------------------------------
 
+// FrontEndDemoStateView overlays g_GameStartupState, whose leading 0x5c bytes
+// are the shared GameScoreStateView (g_GameScoreState in ProductData.asm).
+// GameScoreState.rs keeps the two structs as separate Rust statics, so the
+// score fields below go through g_GameScoreState; only runtimeFlags (offset
+// 0x60) lives in g_GameStartupState.
 unsafe fn demo_character() -> i32 {
-    crate::GameScoreState::g_GameStartupState
-        .score
+    crate::GameScoreState::g_GameScoreState
         .history
         .statisticsGroupA
 }
 unsafe fn demo_set_character(value: i32) {
-    crate::GameScoreState::g_GameStartupState
-        .score
+    crate::GameScoreState::g_GameScoreState
         .history
         .statisticsGroupA = value;
 }
 unsafe fn demo_shot_type() -> i32 {
-    crate::GameScoreState::g_GameStartupState
-        .score
+    crate::GameScoreState::g_GameScoreState
         .history
         .statisticsGroupB
 }
 unsafe fn demo_set_shot_type(value: i32) {
-    crate::GameScoreState::g_GameStartupState
-        .score
+    crate::GameScoreState::g_GameScoreState
         .history
         .statisticsGroupB = value;
 }
 unsafe fn demo_difficulty() -> i32 {
-    crate::GameScoreState::g_GameStartupState
-        .score
+    crate::GameScoreState::g_GameScoreState
         .history
         .selection
         .difficulty
 }
 unsafe fn demo_set_difficulty(value: i32) {
-    crate::GameScoreState::g_GameStartupState
-        .score
+    crate::GameScoreState::g_GameScoreState
         .history
         .selection
         .difficulty = value;
 }
 unsafe fn demo_saved_difficulty() -> i32 {
     let ptr = addr_of!(
-        crate::GameScoreState::g_GameStartupState
-            .score
+        crate::GameScoreState::g_GameScoreState
             .history
             .selection
             .unknown038
@@ -984,8 +1005,7 @@ unsafe fn demo_saved_difficulty() -> i32 {
 }
 unsafe fn demo_set_saved_difficulty(value: i32) {
     let ptr = addr_of_mut!(
-        crate::GameScoreState::g_GameStartupState
-            .score
+        crate::GameScoreState::g_GameScoreState
             .history
             .selection
             .unknown038
@@ -993,16 +1013,16 @@ unsafe fn demo_set_saved_difficulty(value: i32) {
     core::ptr::write_unaligned(ptr, value);
 }
 unsafe fn demo_selected_stage() -> i32 {
-    crate::GameScoreState::g_GameStartupState.score.selectedStage
+    crate::GameScoreState::g_GameScoreState.selectedStage
 }
 unsafe fn demo_set_selected_stage(value: i32) {
-    crate::GameScoreState::g_GameStartupState.score.selectedStage = value;
+    crate::GameScoreState::g_GameScoreState.selectedStage = value;
 }
 unsafe fn demo_initial_stage() -> i32 {
-    crate::GameScoreState::g_GameStartupState.score.nextStage
+    crate::GameScoreState::g_GameScoreState.nextStage
 }
 unsafe fn demo_set_initial_stage(value: i32) {
-    crate::GameScoreState::g_GameStartupState.score.nextStage = value;
+    crate::GameScoreState::g_GameScoreState.nextStage = value;
 }
 unsafe fn demo_flags() -> u32 {
     crate::GameScoreState::g_GameStartupState.runtimeFlags
@@ -2045,7 +2065,7 @@ pub unsafe fn FrontEndUpdateMainMenuReturn(controller: *mut FrontEndControllerVi
                         (*controller).SetScreenTarget(FRONT_END_SCREEN_DIFFICULTY);
                         (*cursor).Push();
                         if g_ReplayDifficulty >= 4 {
-                            g_ReplayDifficulty = 1;
+                            set_front_end_difficulty(1);
                         }
                         FrontEndCursorSetCurrent(g_ReplayDifficulty, cursor);
                     }
@@ -2055,7 +2075,7 @@ pub unsafe fn FrontEndUpdateMainMenuReturn(controller: *mut FrontEndControllerVi
                         (*controller).SetScreenTarget(FRONT_END_SCREEN_DIFFICULTY);
                         (*cursor).Push();
                         (*controller).savedDifficulty = g_ReplayDifficulty;
-                        g_ReplayDifficulty = 4;
+                        set_front_end_difficulty(4);
                         (*cursor).Select(0);
                     }
                     2 => {
@@ -2064,7 +2084,7 @@ pub unsafe fn FrontEndUpdateMainMenuReturn(controller: *mut FrontEndControllerVi
                         (*controller).SetScreenTarget(FRONT_END_SCREEN_DIFFICULTY);
                         (*cursor).Push();
                         if g_ReplayDifficulty >= 4 {
-                            g_ReplayDifficulty = 1;
+                            set_front_end_difficulty(1);
                         }
                         FrontEndCursorSetCurrent(g_ReplayDifficulty, cursor);
                     }
@@ -2129,8 +2149,9 @@ unsafe fn front_end_update_idle_demo(controller: *mut FrontEndControllerView) ->
             if stage >= 8 {
                 stage = 7;
             }
-            g_FrontEndSelectedStageRecord =
-                addr_of_mut!(g_FrontEndStageRecords[stage as usize]) as *mut u8;
+            g_FrontEndSelectedStageRecord = crate::GameStageDescriptor::stage_route_record_ptr(
+                stage as usize,
+            ) as *mut c_void;
             demo_set_selected_stage(stage);
             demo_set_initial_stage(stage);
             g_MainSupervisorView.nextGameMode = 12;
@@ -2923,7 +2944,7 @@ impl FrontEndControllerView {
                     DeleteVm(controller, 0x62);
                     (*controller).SetScreenTarget(FRONT_END_SCREEN_CHARACTER);
                     if g_ReplayDifficulty < 4 {
-                        g_ReplayDifficulty = (*controller).cursor.current;
+                        set_front_end_difficulty((*controller).cursor.current);
                     }
                     (*controller).cursor.Push();
                     (*controller).cursor.count = 2;
@@ -2939,9 +2960,10 @@ impl FrontEndControllerView {
                     EnemyMarkPendingInterrupt(&mut (*controller).difficultyAuxVmId.value);
                     (*controller).SetScreenTarget(FRONT_END_SCREEN_MAIN_MENU_RETURN);
                     if g_ReplayDifficulty < 4 {
-                        g_ReplayDifficulty = (*controller).cursor.current;
+                        set_front_end_difficulty((*controller).cursor.current);
                     } else {
-                        g_ReplayDifficulty = (*controller).savedDifficulty;
+                        let saved = (*controller).savedDifficulty;
+                        set_front_end_difficulty(saved);
                     }
                     (*controller).cursor.Pop();
                 }
@@ -3238,13 +3260,17 @@ impl FrontEndControllerView {
                     (*controller).cursor.Push();
                     if (crate::GameScoreState::g_GameStartupState.runtimeFlags & 0x10) == 0 {
                         (*controller).SetScreenTarget(FRONT_END_SCREEN_START_GAME);
-                        let routeBase = addr_of_mut!(g_ScriptViewerRouteDescriptor) as *mut u8;
                         if g_ReplayDifficulty < 4 {
-                            g_FrontEndSelectedStageRecord = routeBase.add(0x30);
+                            g_FrontEndSelectedStageRecord =
+                                crate::GameStageDescriptor::stage_route_record_ptr(1)
+                                    as *mut c_void;
                             crate::GameScoreState::g_GameScoreState.selectedStage = 1;
                             crate::GameScoreState::g_GameScoreState.nextStage = 1;
                         } else {
-                            g_FrontEndSelectedStageRecord = routeBase.add(7 * 0x30);
+                            g_FrontEndSelectedStageRecord =
+                                crate::GameStageDescriptor::stage_route_record_ptr(
+                                    crate::GameStageDescriptor::FRONT_END_DEFAULT_SCORE_FORMAT_RECORD,
+                                ) as *mut c_void;
                             crate::GameScoreState::g_GameScoreState.selectedStage = 7;
                             crate::GameScoreState::g_GameScoreState.nextStage = 7;
                         }
@@ -3403,9 +3429,10 @@ impl FrontEndControllerView {
                     (*cursor).Push();
                     (*controller).SetScreenTarget(FRONT_END_SCREEN_START_GAME);
                     let stage = (*cursor).current + 1;
-                    if stage >= 0 && (stage as usize) < g_FrontEndStageRecords.len() {
+                    if stage >= 0 && (stage as usize) < g_ScriptViewerRouteDescriptor.len() {
                         g_FrontEndSelectedStageRecord =
-                            addr_of_mut!(g_FrontEndStageRecords[stage as usize]) as *mut u8;
+                            crate::GameStageDescriptor::stage_route_record_ptr(stage as usize)
+                                as *mut c_void;
                     }
                     g_FrontEndSelectedStage = stage;
                     g_FrontEndSelectedStageMirror = stage;
@@ -3735,9 +3762,9 @@ impl FrontEndControllerView {
                 if (*controller).stateTimer.current >= 32 {
                     (*controller).SetScreenTarget(FRONT_END_SCREEN_START_GAME);
                     let stage = (*controller).selectedReplayStage + 1;
-                    let routeBase = addr_of_mut!(g_ScriptViewerRouteDescriptor) as *mut u8;
                     g_FrontEndSelectedStageRecord =
-                        routeBase.wrapping_add((stage * 0x30) as usize);
+                        crate::GameStageDescriptor::stage_route_record_ptr(stage as usize)
+                            as *mut c_void;
                     crate::GameScoreState::g_GameScoreState.selectedStage = stage;
                     crate::GameScoreState::g_GameScoreState.nextStage = stage;
                     GameQueueScaledSoundCommand(6.0f32);
@@ -4561,11 +4588,12 @@ unsafe fn insert_completed_run_score() -> i32 {
     let stageCount = 8i32;
     g_FrontEndSelectedStage = stageCount;
     g_FrontEndSelectedStageMirror = stageCount;
-    let routeBase = addr_of_mut!(g_ScriptViewerRouteDescriptor) as *mut u8;
-    g_FrontEndScoreFormatTable =
-        routeBase.wrapping_add((stageCount * 0x30) as usize) as *mut c_void;
+    g_FrontEndScoreFormatTable = crate::GameStageDescriptor::stage_route_record_ptr(
+        crate::GameStageDescriptor::FRONT_END_SCORE_ENTRY_FORMAT_RECORD,
+    ) as *mut c_void;
     let rank = FrontEndInsertScore(get_current_score_entry_table());
-    g_FrontEndScoreFormatTable = routeBase as *mut c_void;
+    g_FrontEndScoreFormatTable =
+        crate::GameStageDescriptor::stage_route_record_ptr(0) as *mut c_void;
     g_FrontEndSelectedStage = 0;
     g_FrontEndSelectedStageMirror = 0;
     rank
@@ -4918,8 +4946,10 @@ impl FrontEndControllerView {
                 (*controller).cursor.count = 25;
                 (*controller).cursor.wraps = 1;
                 (*controller).cursor.Select(0);
-                let routeBase = addr_of_mut!(g_ScriptViewerRouteDescriptor) as *mut u8;
-                g_FrontEndSelectedStageRecord = routeBase.add(8 * 0x30);
+                g_FrontEndSelectedStageRecord =
+                    crate::GameStageDescriptor::stage_route_record_ptr(
+                        crate::GameStageDescriptor::FRONT_END_SCORE_ENTRY_FORMAT_RECORD,
+                    ) as *mut c_void;
                 crate::GameScoreState::g_GameScoreState.selectedStage = 8;
                 crate::GameScoreState::g_GameScoreState.nextStage = 8;
                 for replayNumber in 1..=25 {
@@ -5834,8 +5864,9 @@ pub unsafe fn ResultMenuPrepareScore(menu: *mut ResultMenuView) {
         return;
     }
     if g_FrontEndSelectedStage == 7 && (*menu).completed != 0 {
-        g_FrontEndScoreFormatTable =
-            addr_of_mut!(g_FrontEndScoreEntryFormatTable) as *mut c_void;
+        g_FrontEndScoreFormatTable = crate::GameStageDescriptor::stage_route_record_ptr(
+            crate::GameStageDescriptor::FRONT_END_SCORE_ENTRY_FORMAT_RECORD,
+        ) as *mut c_void;
         g_FrontEndSelectedStage = 8;
         g_FrontEndSelectedStageMirror = 8;
     }
@@ -5843,8 +5874,9 @@ pub unsafe fn ResultMenuPrepareScore(menu: *mut ResultMenuView) {
         g_ReplayShotType + g_ReplayCharacter * 3,
     ));
     if g_FrontEndSelectedStage == 7 && (*menu).completed != 0 {
-        g_FrontEndScoreFormatTable =
-            addr_of_mut!(g_FrontEndDefaultScoreFormatTable) as *mut c_void;
+        g_FrontEndScoreFormatTable = crate::GameStageDescriptor::stage_route_record_ptr(
+            crate::GameStageDescriptor::FRONT_END_DEFAULT_SCORE_FORMAT_RECORD,
+        ) as *mut c_void;
         g_FrontEndSelectedStage = 7;
         g_FrontEndSelectedStageMirror = 7;
     }

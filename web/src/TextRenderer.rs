@@ -1,18 +1,30 @@
 // Port of TextRenderer.hpp + TextRenderer.cpp.
 //
 // Web notes:
-// - All GDI/D3D9 entry points used by the original text path are unavailable in
-//   the browser. They are replaced by minimal local stubs below (clearly marked
-//   with TODO(Renderer)); the buffer bookkeeping, alpha-bleed pass and control
-//   flow are preserved.
+// - GDI is not available in the browser, so the Win32 text calls used by the
+//   original path (CreateDIBSection, CreateCompatibleDC, SelectObject,
+//   CreateFontA, SetBkMode, SetTextColor, TextOutA, DeleteDC, DeleteObject) are
+//   implemented by a small in-memory GDI object table below. The buffer
+//   bookkeeping, alpha-bleed pass and control flow are preserved verbatim.
+// - TextOutA rasterizes CP932 text through `rasterize_text_mask`: on wasm32 it
+//   calls `th10Platform.rasterizeText` (offscreen canvas in th10Platform.js),
+//   on native builds a tiny built-in ASCII 5x7 font is used so unit tests can
+//   exercise the pixel/format code. The coverage mask is blended into the DIB
+//   with GDI semantics (text color mixed with the existing pixel, alpha = 0;
+//   the surrounding InvertAlpha turns that into the final alpha channel).
 // - `TextHelperView` is implemented as a module (C++ namespace). The existing
 //   stub `TextHelperView::CreateTextBuffer()` in GameStartupRuntime.rs cannot be
 //   duplicated here (E0592); remove it there and call
 //   `crate::TextRenderer::TextHelperView::CreateTextBuffer()` instead.
 // - `g_TextRenderBuffer` is owned by this module; TextFontRelease.rs imports it.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
 use core::ffi::c_void;
 use core::ptr::null_mut;
+
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::D3d9View::{D3d9RectView, D3d9SurfaceView, D3d9TextureView};
 
@@ -459,8 +471,22 @@ fn FindTextRenderFormat(format: i32) -> *mut TextRenderFormatInfo {
 }
 
 // ---------------------------------------------------------------------------
-// Minimal Win32 GDI shims (web: no GDI/D3D9)
+// Minimal Win32 GDI emulation (web: no GDI/D3D9)
 // ---------------------------------------------------------------------------
+//
+// TH10's text pipeline is written against GDI:
+//   CreateDIBSection + CreateCompatibleDC + SelectObject(font/bitmap) +
+//   SetBkMode + SetTextColor + TextOutA (+ DeleteDC/DeleteObject in
+//   TextFontRelease.rs). On web there is no GDI, so this module keeps the same
+//   API and implements a small in-memory object table:
+//   * DCs hold the selected font, selected bitmap, text color and background
+//     mode (per-DC state, exactly like GDI).
+//   * Bitmaps wrap the pixel storage allocated by CreateDIBSection together
+//     with width/height/pitch/format.
+//   * Fonts record the requested lfHeight and CP932 face name bytes.
+// Handles are tagged integer tokens `(id << 4) | tag`, not heap pointers, so
+// DeleteObject/DeleteDC are idempotent and cannot double free. Unknown or
+// legacy dummy handles are ignored safely.
 
 #[repr(C)]
 pub struct BITMAPV4HEADER {
@@ -486,22 +512,310 @@ pub struct BITMAPV4HEADER {
     pub bV4GammaBlue: u32,
 }
 
-pub unsafe fn SelectObject(_hdc: HDC, _object: HGDIOBJ) -> HGDIOBJ {
-    // TODO(Renderer): GDI object selection is unavailable on web.
-    null_mut()
+const GDI_HANDLE_TAG_MASK: usize = 0x0f;
+const GDI_HANDLE_TAG_DC: usize = 0x1;
+const GDI_HANDLE_TAG_BITMAP: usize = 0x2;
+const GDI_HANDLE_TAG_FONT: usize = 0x3;
+
+// Extra rows allocated after the requested DIB rows. TH10's InvertAlpha and
+// alpha-bleed walk `glyphWidth * 2 + 6` rows, which can exceed the 64 requested
+// rows (e.g. Hint glyphSize 30 -> 66 rows). The extra storage keeps that
+// arithmetic in bounds; it is never uploaded to the texture (sourceRect only
+// covers the requested rows).
+const GDI_DIB_GUARD_ROWS: usize = 16;
+
+pub struct GdiBitmap {
+    pub pixels: *mut u8,
+    pub width: u32,
+    pub height: u32,
+    pub pitch: i32,
+    pub format: u32,
+    pub topDown: bool,
+    pub allocSize: usize,
 }
 
+// Raw pixel pointers live inside the global table; wasm is single-threaded
+// and native tests only guard the table with the mutex below.
+unsafe impl Send for GdiBitmap {}
+
+pub struct GdiFont {
+    pub height: i32,
+    pub face: Vec<u8>,
+    pub weight: i32,
+    pub italic: i32,
+    pub underline: i32,
+    pub strikeOut: i32,
+    pub charSet: u32,
+    pub quality: u32,
+    pub pitchAndFamily: u32,
+}
+
+pub struct GdiDc {
+    pub font: HFONT,
+    pub bitmap: HBITMAP,
+    pub textColor: u32,
+    pub bkMode: i32,
+    pub bkColor: u32,
+}
+
+unsafe impl Send for GdiDc {}
+
+pub struct GdiState {
+    pub nextHandle: u32,
+    pub dcs: HashMap<usize, GdiDc>,
+    pub bitmaps: HashMap<usize, GdiBitmap>,
+    pub fonts: HashMap<usize, GdiFont>,
+}
+
+impl GdiState {
+    fn new() -> Self {
+        Self {
+            nextHandle: 1,
+            dcs: HashMap::new(),
+            bitmaps: HashMap::new(),
+            fonts: HashMap::new(),
+        }
+    }
+
+    fn alloc_handle(&mut self, tag: usize) -> usize {
+        let id = self.nextHandle;
+        self.nextHandle = self.nextHandle.wrapping_add(1);
+        if self.nextHandle == 0 {
+            self.nextHandle = 1;
+        }
+        let raw = id.wrapping_shl(4) | ((tag as u32) & (GDI_HANDLE_TAG_MASK as u32));
+        raw as usize
+    }
+}
+
+fn gdi_state() -> MutexGuard<'static, GdiState> {
+    static GDI: OnceLock<Mutex<GdiState>> = OnceLock::new();
+    let mutex = GDI.get_or_init(|| Mutex::new(GdiState::new()));
+    match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+// Maps a BITMAPV4HEADER back to the D3DFMT-like code used by
+// g_TextRenderFormats / RenderTextToTexture. Returns 0 when unknown.
+fn TextRenderFormatFromHeader(info: &BITMAPV4HEADER) -> u32 {
+    let bitCount = info.bV4BitCount as u32;
+    if info.bV4V4Compression == BI_BITFIELDS {
+        let tableLen = unsafe { g_TextRenderFormats.len() };
+        let mut index: usize = 0;
+        while index < tableLen {
+            let entry = unsafe { &*core::ptr::addr_of!(g_TextRenderFormats[index]) };
+            if entry.format == -1 {
+                break;
+            }
+            if entry.bitCount as u32 == bitCount
+                && entry.alphaMask == info.bV4AlphaMask
+                && entry.redMask == info.bV4RedMask
+                && entry.greenMask == info.bV4GreenMask
+                && entry.blueMask == info.bV4BlueMask
+            {
+                return entry.format as u32;
+            }
+            index += 1;
+        }
+    }
+    match bitCount {
+        16 => 0x18, // R5G6B5 without bit fields
+        32 => 0x16, // X8R8G8B8
+        _ => 0,
+    }
+}
+
+#[inline]
+fn MixTextChannel(text: u32, old: u32, coverage: u32) -> u32 {
+    (text * coverage + old * (255 - coverage) + 127) / 255
+}
+
+// ---------------------------------------------------------------------------
+// Glyph rasterization (alpha coverage mask, 8 bits per pixel)
+// ---------------------------------------------------------------------------
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+extern "C" {
+    // `text` and `face` are CP932 byte strings; JS decodes them with
+    // TextDecoder('shift_jis'). Returns a `maxWidth * maxHeight` alpha mask
+    // (row-major, 1 byte per pixel). JS returns a Uint8Array which wasm-bindgen
+    // copies into the returned Vec<u8>.
+    #[wasm_bindgen(js_namespace = th10Platform, js_name = rasterizeText)]
+    fn js_rasterize_text(
+        text: &[u8],
+        pixelHeight: u32,
+        face: &[u8],
+        maxWidth: u32,
+        maxHeight: u32,
+    ) -> Vec<u8>;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn NativeGlyph5x7(ch: u8) -> [u8; 7] {
+    let upper = if ch >= b'a' && ch <= b'z' { ch - 32 } else { ch };
+    match upper {
+        b'0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        b'1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        b'2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+        b'3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        b'4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        b'5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        b'6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        b'7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        b'8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        b'9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        b'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        b'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        b'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        b'D' => [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
+        b'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        b'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        b'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        b'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        b'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        b'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
+        b'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        b'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        b'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        b'N' => [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11],
+        b'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        b'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        b'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+        b'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        b'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        b'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        b'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        b'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        b'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A],
+        b'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        b'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+        b'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        b' ' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+        _ => [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F],
+    }
+}
+
+// Native fallback rasterizer: scaled 5x7 ASCII font, halfwidth cells for
+// ASCII, fullwidth placeholder boxes for CP932 lead-byte pairs. Coverage is
+// 0 or 255. Used by native unit tests (the game itself only runs on wasm32).
+#[cfg(not(target_arch = "wasm32"))]
+fn RasterizeTextMaskNative(
+    text: &[u8],
+    pixel_height: u32,
+    max_w: u32,
+    max_h: u32,
+) -> Vec<u8> {
+    let width = max_w as usize;
+    let height = max_h as usize;
+    let mut mask = vec![0u8; width.saturating_mul(height)];
+    if width == 0 || height == 0 || text.is_empty() {
+        return mask;
+    }
+    let cell_height = if pixel_height == 0 { 16 } else { pixel_height as usize };
+    let box_glyph = [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F];
+    let mut cursor_x: isize = 0;
+    let mut index: usize = 0;
+    while index < text.len() {
+        if cursor_x >= width as isize {
+            break;
+        }
+        let byte = text[index];
+        let (glyph, advance) = if byte < 0x80 {
+            index += 1;
+            (NativeGlyph5x7(byte), (cell_height / 2).max(1))
+        } else if ((byte >= 0x81 && byte <= 0x9F) || (byte >= 0xE0 && byte <= 0xFC))
+            && index + 1 < text.len()
+        {
+            index += 2;
+            (box_glyph, cell_height.max(1))
+        } else {
+            index += 1;
+            (box_glyph, (cell_height / 2).max(1))
+        };
+        let cell_w = advance.max(1);
+        let max_scale_w = cell_w.saturating_sub(1) / 5;
+        let max_scale_h = cell_height.saturating_sub(2) / 7;
+        let scale = max_scale_w.min(max_scale_h).max(1);
+        let glyph_w = 5 * scale;
+        let glyph_h = 7 * scale;
+        let base_x = cursor_x + (cell_w.saturating_sub(glyph_w) / 2) as isize;
+        let base_y = cell_height.saturating_sub(glyph_h) / 2;
+        for (row, bits) in glyph.iter().enumerate() {
+            for col in 0..5usize {
+                if (bits & (0x10 >> col)) == 0 {
+                    continue;
+                }
+                for sy in 0..scale {
+                    let py = base_y + row * scale + sy;
+                    if py >= height {
+                        continue;
+                    }
+                    for sx in 0..scale {
+                        let px = base_x + (col * scale + sx) as isize;
+                        if px < 0 || px >= width as isize {
+                            continue;
+                        }
+                        mask[py * width + px as usize] = 255;
+                    }
+                }
+            }
+        }
+        cursor_x += cell_w as isize;
+    }
+    mask
+}
+
+fn RasterizeTextMask(
+    text: &[u8],
+    pixel_height: u32,
+    face: &[u8],
+    max_w: u32,
+    max_h: u32,
+) -> Vec<u8> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_rasterize_text(text, pixel_height, face, max_w, max_h)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = face;
+        RasterizeTextMaskNative(text, pixel_height, max_w, max_h)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// GDI entry points
+// ---------------------------------------------------------------------------
+
 pub unsafe fn CreateCompatibleDC(_hdc: HDC) -> HDC {
-    // TODO(Renderer): no GDI device context on web. Return a unique dummy
-    // non-null token so `deviceContext != NULL` stays meaningful.
-    Box::into_raw(Box::new(0u8)) as HDC
+    let mut state = gdi_state();
+    let handle = state.alloc_handle(GDI_HANDLE_TAG_DC);
+    state.dcs.insert(
+        handle,
+        GdiDc {
+            font: null_mut(),
+            bitmap: null_mut(),
+            textColor: 0,
+            bkMode: 2, // OPAQUE
+            bkColor: 0x00ff_ffff,
+        },
+    );
+    handle as HDC
 }
 
 pub unsafe fn DeleteDC(hdc: HDC) {
-    // TODO(Renderer): frees the dummy token allocated by CreateCompatibleDC.
-    if !hdc.is_null() {
-        drop(Box::from_raw(hdc as *mut u8));
+    if hdc.is_null() {
+        return;
     }
+    let key = hdc as usize;
+    if key & GDI_HANDLE_TAG_MASK != GDI_HANDLE_TAG_DC {
+        return;
+    }
+    let mut state = gdi_state();
+    state.dcs.remove(&key);
 }
 
 pub unsafe fn CreateDIBSection(
@@ -512,16 +826,40 @@ pub unsafe fn CreateDIBSection(
     _section: *mut c_void,
     _offset: u32,
 ) -> HBITMAP {
-    // TODO(Renderer): no GDI DIB section on web; allocate the pixel storage
-    // with the Rust global allocator and return its pointer as the handle.
-    // DeleteObject is a no-op stub, so the allocation is intentionally leaked
-    // (one buffer for the lifetime of the process / until a Renderer owner
-    // replaces this path).
-    let imageSize = (*info).bV4SizeImage as usize;
-    if imageSize == 0 || bits.is_null() {
+    if info.is_null() || bits.is_null() {
         return null_mut();
     }
-    let layout = match core::alloc::Layout::from_size_align(imageSize, 16) {
+    let header = &*info;
+    let imageSize = header.bV4SizeImage as usize;
+    let width = header.bV4Width;
+    let bitCount = header.bV4BitCount as u32;
+    if imageSize == 0 || width <= 0 || bitCount == 0 {
+        return null_mut();
+    }
+    let width = width as u32;
+    let rowPitch = ((width.wrapping_mul(bitCount) / 8 + 3) / 4) * 4;
+    if rowPitch == 0 {
+        return null_mut();
+    }
+    let heightField = header.bV4Height;
+    let topDown = heightField < 0;
+    let mut height = imageSize / rowPitch as usize;
+    if height == 0 {
+        let absHeight = if heightField < 0 {
+            (-(heightField as i64)) as usize
+        } else {
+            heightField as usize
+        };
+        height = if topDown {
+            absHeight.saturating_sub(1)
+        } else {
+            absHeight
+        };
+    }
+    let height = height as u32;
+    let guardBytes = rowPitch as usize * GDI_DIB_GUARD_ROWS;
+    let allocSize = (imageSize + guardBytes + 15) & !15usize;
+    let layout = match core::alloc::Layout::from_size_align(allocSize, 16) {
         Ok(layout) => layout,
         Err(_) => return null_mut(),
     };
@@ -529,51 +867,326 @@ pub unsafe fn CreateDIBSection(
     if ptr.is_null() {
         return null_mut();
     }
+    let format = TextRenderFormatFromHeader(header);
+    let mut state = gdi_state();
+    let handle = state.alloc_handle(GDI_HANDLE_TAG_BITMAP);
+    state.bitmaps.insert(
+        handle,
+        GdiBitmap {
+            pixels: ptr,
+            width,
+            height,
+            pitch: rowPitch as i32,
+            format,
+            topDown,
+            allocSize,
+        },
+    );
     *bits = ptr as *mut c_void;
-    ptr as HBITMAP
+    handle as HBITMAP
 }
 
-pub unsafe fn SetBkMode(_hdc: HDC, _mode: i32) -> i32 {
-    // TODO(Renderer): GDI text state unavailable on web.
-    0
+pub unsafe fn SelectObject(hdc: HDC, object: HGDIOBJ) -> HGDIOBJ {
+    let hdc_key = hdc as usize;
+    let object_key = object as usize;
+    if hdc_key == 0 || object_key == 0 {
+        return null_mut();
+    }
+    let mut state = gdi_state();
+    match object_key & GDI_HANDLE_TAG_MASK {
+        GDI_HANDLE_TAG_BITMAP => {
+            if !state.bitmaps.contains_key(&object_key) {
+                return null_mut();
+            }
+            match state.dcs.get_mut(&hdc_key) {
+                Some(dc) => {
+                    let previous = dc.bitmap;
+                    dc.bitmap = object as HBITMAP;
+                    previous as HGDIOBJ
+                }
+                None => null_mut(),
+            }
+        }
+        GDI_HANDLE_TAG_FONT => {
+            if !state.fonts.contains_key(&object_key) {
+                return null_mut();
+            }
+            match state.dcs.get_mut(&hdc_key) {
+                Some(dc) => {
+                    let previous = dc.font;
+                    dc.font = object as HFONT;
+                    previous as HGDIOBJ
+                }
+                None => null_mut(),
+            }
+        }
+        _ => null_mut(),
+    }
 }
 
-pub unsafe fn SetTextColor(_hdc: HDC, _color: u32) -> u32 {
-    // TODO(Renderer): GDI text state unavailable on web.
-    0
+pub unsafe fn DeleteObject(hobject: HGDIOBJ) -> i32 {
+    if hobject.is_null() {
+        return 1;
+    }
+    let key = hobject as usize;
+    let mut state = gdi_state();
+    match key & GDI_HANDLE_TAG_MASK {
+        GDI_HANDLE_TAG_BITMAP => {
+            if let Some(bitmap) = state.bitmaps.remove(&key) {
+                for dc in state.dcs.values_mut() {
+                    if dc.bitmap as usize == key {
+                        dc.bitmap = null_mut();
+                    }
+                }
+                if !bitmap.pixels.is_null() && bitmap.allocSize > 0 {
+                    if let Ok(layout) =
+                        core::alloc::Layout::from_size_align(bitmap.allocSize, 16)
+                    {
+                        std::alloc::dealloc(bitmap.pixels, layout);
+                    }
+                }
+            }
+            1
+        }
+        GDI_HANDLE_TAG_FONT => {
+            state.fonts.remove(&key);
+            for dc in state.dcs.values_mut() {
+                if dc.font as usize == key {
+                    dc.font = null_mut();
+                }
+            }
+            1
+        }
+        // Legacy dummy handles / stock objects / already deleted handles:
+        // deleting them is a harmless no-op (GDI also returns TRUE for some).
+        _ => 1,
+    }
 }
 
-pub unsafe fn TextOutA(
-    _hdc: HDC,
-    _x: i32,
-    _y: i32,
-    _text: *const u8,
-    _length: i32,
-) -> i32 {
-    // TODO(Renderer): glyph rasterization needs the Renderer/font backend on
-    // web; the original GDI TextOutA pass is a no-op until then.
-    0
+pub unsafe fn SetBkMode(hdc: HDC, mode: i32) -> i32 {
+    let mut state = gdi_state();
+    match state.dcs.get_mut(&(hdc as usize)) {
+        Some(dc) => {
+            let previous = dc.bkMode;
+            dc.bkMode = mode;
+            previous
+        }
+        None => 0,
+    }
+}
+
+pub unsafe fn SetTextColor(hdc: HDC, color: u32) -> u32 {
+    let mut state = gdi_state();
+    match state.dcs.get_mut(&(hdc as usize)) {
+        Some(dc) => {
+            let previous = dc.textColor;
+            dc.textColor = color;
+            previous
+        }
+        None => 0,
+    }
 }
 
 pub unsafe fn CreateFontA(
-    _height: i32,
+    height: i32,
     _width: i32,
     _escapement: i32,
     _orientation: i32,
-    _weight: i32,
-    _italic: i32,
-    _underline: i32,
-    _strike_out: i32,
-    _char_set: u32,
+    weight: i32,
+    italic: i32,
+    underline: i32,
+    strike_out: i32,
+    char_set: u32,
     _out_precision: u32,
     _clip_precision: u32,
-    _quality: u32,
-    _pitch_and_family: u32,
-    _face_name: *const u8,
+    quality: u32,
+    pitch_and_family: u32,
+    face_name: *const u8,
 ) -> HFONT {
-    // TODO(Renderer): GDI font creation unavailable on web. Return a dummy
-    // non-null handle; DeleteObject is a no-op stub.
-    1usize as HFONT
+    let face = if face_name.is_null() {
+        Vec::new()
+    } else {
+        let mut len = 0usize;
+        while len < 256 && *face_name.add(len) != 0 {
+            len += 1;
+        }
+        core::slice::from_raw_parts(face_name, len).to_vec()
+    };
+    let pixel_height = if height == 0 { 16 } else { height.unsigned_abs() as i32 };
+    let mut state = gdi_state();
+    let handle = state.alloc_handle(GDI_HANDLE_TAG_FONT);
+    state.fonts.insert(
+        handle,
+        GdiFont {
+            height: pixel_height,
+            face,
+            weight,
+            italic,
+            underline,
+            strikeOut: strike_out,
+            charSet: char_set,
+            quality,
+            pitchAndFamily: pitch_and_family,
+        },
+    );
+    handle as HFONT
+}
+
+// GDI TextOutA emulation. `text`/`length` are the raw CP932 bytes passed by
+// the caller (strlen length, no NUL). Rasterizes the string into an 8-bit
+// coverage mask sized like the selected bitmap and blends it at (x, y):
+//   * 0x1a (A4R4G4B4): RGB = text color mixed with the current pixel per
+//     coverage; alpha nibble written as 0 (InvertAlpha later flips it to 0xf).
+//   * 0x15 (A8R8G8B8): RGB mixed the same way; alpha byte written as 0.
+//   * 0x16 (X8R8G8B8): RGB mixed, x byte left untouched.
+// Pixels with zero coverage are not touched; out-of-bitmap pixels are clipped.
+pub unsafe fn TextOutA(
+    hdc: HDC,
+    x: i32,
+    y: i32,
+    text: *const u8,
+    length: i32,
+) -> i32 {
+    if hdc.is_null() || text.is_null() || length <= 0 {
+        return 0;
+    }
+    let hdc_key = hdc as usize;
+    if hdc_key & GDI_HANDLE_TAG_MASK != GDI_HANDLE_TAG_DC {
+        return 0;
+    }
+    let text_bytes = core::slice::from_raw_parts(text, length as usize);
+    let mut state = gdi_state();
+    let (
+        bitmap_key,
+        text_color,
+        font_height,
+        font_face,
+        bitmap_ptr,
+        bitmap_w,
+        bitmap_h,
+        bitmap_pitch,
+        bitmap_format,
+    ) = {
+        let dc = match state.dcs.get(&hdc_key) {
+            Some(dc) => dc,
+            None => return 0,
+        };
+        let bitmap_key = dc.bitmap as usize;
+        let bitmap = match state.bitmaps.get(&bitmap_key) {
+            Some(bitmap) => bitmap,
+            None => return 0,
+        };
+        let (font_height, font_face) = match state.fonts.get(&(dc.font as usize)) {
+            Some(font) => (font.height, font.face.clone()),
+            None => (
+                16,
+                TEXT_FONT_FACE_CP932[..TEXT_FONT_FACE_CP932.len() - 1].to_vec(),
+            ),
+        };
+        (
+            bitmap_key,
+            dc.textColor,
+            font_height,
+            font_face,
+            bitmap.pixels,
+            bitmap.width,
+            bitmap.height,
+            bitmap.pitch,
+            bitmap.format,
+        )
+    };
+    if bitmap_ptr.is_null() || bitmap_pitch <= 0 {
+        return 0;
+    }
+    match bitmap_format {
+        0x1a | 0x15 | 0x16 => {}
+        _ => return 0,
+    }
+    let pixel_height = if font_height > 0 { font_height as u32 } else { 16 };
+    let mask = RasterizeTextMask(
+        text_bytes,
+        pixel_height,
+        &font_face,
+        bitmap_w,
+        bitmap_h,
+    );
+    let mask_w = bitmap_w as usize;
+    let mask_h = bitmap_h as usize;
+    if mask.len() < mask_w.saturating_mul(mask_h) {
+        return 0;
+    }
+    let bitmap = match state.bitmaps.get(&bitmap_key) {
+        Some(bitmap) => bitmap,
+        None => return 0,
+    };
+    let width = bitmap.width as i32;
+    let height = bitmap.height as i32;
+    let pitch = bitmap.pitch as isize;
+    let pixels = bitmap.pixels;
+    let top_down = bitmap.topDown;
+    let text_r = (text_color >> 16) & 0xff;
+    let text_g = (text_color >> 8) & 0xff;
+    let text_b = text_color & 0xff;
+    let text_r4 = (text_color >> 20) & 0x0f;
+    let text_g4 = (text_color >> 12) & 0x0f;
+    let text_b4 = (text_color >> 4) & 0x0f;
+    for my in 0..mask_h {
+        let dy = y + my as i32;
+        if dy < 0 || dy >= height {
+            continue;
+        }
+        let row_index = if top_down { dy } else { height - 1 - dy };
+        let row = pixels.offset(pitch * row_index as isize);
+        let mask_row = &mask[my * mask_w..(my + 1) * mask_w];
+        for mx in 0..mask_w {
+            let coverage = mask_row[mx] as u32;
+            if coverage == 0 {
+                continue;
+            }
+            let dx = x + mx as i32;
+            if dx < 0 || dx >= width {
+                continue;
+            }
+            match bitmap_format {
+                0x1a => {
+                    let pixel = row.add((dx as usize) * 2) as *mut u16;
+                    let raw = core::ptr::read_unaligned(pixel);
+                    let old_b = (raw & 0x000f) as u32;
+                    let old_g = ((raw >> 4) & 0x000f) as u32;
+                    let old_r = ((raw >> 8) & 0x000f) as u32;
+                    let new_r = MixTextChannel(text_r4, old_r, coverage);
+                    let new_g = MixTextChannel(text_g4, old_g, coverage);
+                    let new_b = MixTextChannel(text_b4, old_b, coverage);
+                    // GDI writes alpha 0; InvertAlpha flips it to 0xf.
+                    let value = ((new_r as u16) << 8)
+                        | ((new_g as u16) << 4)
+                        | (new_b as u16);
+                    core::ptr::write_unaligned(pixel, value);
+                }
+                0x15 => {
+                    let pixel = row.add((dx as usize) * 4);
+                    let old_b = *pixel as u32;
+                    let old_g = *pixel.add(1) as u32;
+                    let old_r = *pixel.add(2) as u32;
+                    *pixel = MixTextChannel(text_b, old_b, coverage) as u8;
+                    *pixel.add(1) = MixTextChannel(text_g, old_g, coverage) as u8;
+                    *pixel.add(2) = MixTextChannel(text_r, old_r, coverage) as u8;
+                    *pixel.add(3) = 0;
+                }
+                0x16 => {
+                    let pixel = row.add((dx as usize) * 4);
+                    let old_b = *pixel as u32;
+                    let old_g = *pixel.add(1) as u32;
+                    let old_r = *pixel.add(2) as u32;
+                    *pixel = MixTextChannel(text_b, old_b, coverage) as u8;
+                    *pixel.add(1) = MixTextChannel(text_g, old_g, coverage) as u8;
+                    *pixel.add(2) = MixTextChannel(text_r, old_r, coverage) as u8;
+                }
+                _ => {}
+            }
+        }
+    }
+    1
 }
 
 pub unsafe extern "C" fn D3DXLoadSurfaceFromMemory(
@@ -1211,5 +1824,257 @@ mod tests {
         }
         // R high nibble = 0xa, G = 0xb, B = 0xc; alpha nibble stays 0.
         assert_eq!(data, vec![0x0abc, 0x0abc, 0x0abc, 0x0abc]);
+    }
+
+    unsafe fn TestCreateFont(height: i32) -> HFONT {
+        CreateFontA(
+            height,
+            0,
+            0,
+            0,
+            FW_NORMAL,
+            FALSE,
+            FALSE,
+            FALSE,
+            SHIFTJIS_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY,
+            FIXED_PITCH | FF_ROMAN,
+            TEXT_FONT_FACE_CP932.as_ptr(),
+        )
+    }
+
+    #[test]
+    fn gdi_textout_draws_into_4444_dib() {
+        unsafe {
+            let mut buffer = TextRenderBufferView::new();
+            assert!(buffer.TryAllocateBuffer(64, 16, 0x1a));
+            assert!(!buffer.deviceContext.is_null());
+            assert!(!buffer.bitmap.is_null());
+            assert!(!buffer.pixels.is_null());
+            assert_eq!(buffer.width, 64);
+            assert_eq!(buffer.height, 16);
+            assert_eq!(buffer.pitch, 128);
+            assert_eq!(buffer.format, 0x1a);
+
+            let font = TestCreateFont(16);
+            assert!(!font.is_null());
+            let previousFont = SelectObject(buffer.deviceContext, font);
+            assert!(previousFont.is_null());
+            assert_eq!(SetBkMode(buffer.deviceContext, TRANSPARENT), 2);
+            assert_eq!(SetTextColor(buffer.deviceContext, 0xff00_ff00), 0);
+
+            // RenderTextToTexture order: invert, paint, invert, bleed.
+            assert!(buffer.InvertAlpha(16));
+            let text = b"A\0";
+            assert_eq!(
+                TextOutA(buffer.deviceContext, 2, 1, text.as_ptr(), 1),
+                1
+            );
+
+            let pixelCount = (buffer.imageSize / 2) as usize;
+            let pixels = core::slice::from_raw_parts(
+                buffer.pixels as *const u16,
+                pixelCount,
+            );
+            let mut covered = 0usize;
+            let mut untouched = 0usize;
+            for &raw in pixels {
+                let view = TextArgb4444PixelView::from_raw(raw);
+                if view.red() == 0 && view.green() == 0 && view.blue() == 0 {
+                    // Untouched background keeps alpha 0xf from the first invert.
+                    assert_eq!(view.alpha(), 0xf);
+                    untouched += 1;
+                } else {
+                    // Covered pixels get alpha 0 from GDI and the green text color.
+                    assert_eq!(view.alpha(), 0);
+                    assert!(view.green() > 0);
+                    assert_eq!(view.red(), 0);
+                    assert_eq!(view.blue(), 0);
+                    covered += 1;
+                }
+            }
+            assert!(covered > 0, "TextOutA must paint covered pixels");
+            assert!(untouched > 0, "some background must stay untouched");
+
+            assert!(buffer.InvertAlpha(16));
+            let pixels = core::slice::from_raw_parts(
+                buffer.pixels as *const u16,
+                pixelCount,
+            );
+            let opaque = pixels
+                .iter()
+                .filter(|raw| TextArgb4444PixelView::from_raw(**raw).alpha() == 0xf)
+                .count();
+            let transparent = pixels
+                .iter()
+                .filter(|raw| TextArgb4444PixelView::from_raw(**raw).alpha() == 0)
+                .count();
+            assert_eq!(opaque, covered);
+            assert_eq!(transparent, untouched);
+            assert!(TextRenderBufferApplyAlphaBleed(
+                core::ptr::addr_of_mut!(buffer),
+                16,
+            ));
+
+            SelectObject(buffer.deviceContext, previousFont);
+            assert!(buffer.ReleaseBuffer());
+            assert!(!buffer.ReleaseBuffer());
+            assert_eq!(DeleteObject(font as HGDIOBJ), 1);
+            assert_eq!(DeleteObject(font as HGDIOBJ), 1);
+        }
+    }
+
+    #[test]
+    fn gdi_textout_draws_into_8888_dib() {
+        unsafe {
+            let mut buffer = TextRenderBufferView::new();
+            assert!(buffer.TryAllocateBuffer(64, 16, 0x15));
+            assert_eq!(buffer.format, 0x15);
+            assert_eq!(buffer.pitch, 256);
+
+            let font = TestCreateFont(16);
+            let previousFont = SelectObject(buffer.deviceContext, font);
+            assert!(previousFont.is_null());
+            assert_eq!(SetBkMode(buffer.deviceContext, TRANSPARENT), 2);
+            assert_eq!(SetTextColor(buffer.deviceContext, 0xff11_2233), 0);
+
+            assert!(buffer.InvertAlpha(16));
+            let text = b"Hi\0";
+            assert_eq!(
+                TextOutA(buffer.deviceContext, 2, 1, text.as_ptr(), 2),
+                1
+            );
+
+            let pixelCount = (buffer.imageSize / 4) as usize;
+            let bytes = core::slice::from_raw_parts(
+                buffer.pixels as *const u8,
+                pixelCount * 4,
+            );
+            let mut covered = 0usize;
+            let mut untouched = 0usize;
+            for index in 0..pixelCount {
+                let b = bytes[index * 4] as u32;
+                let g = bytes[index * 4 + 1] as u32;
+                let r = bytes[index * 4 + 2] as u32;
+                let a = bytes[index * 4 + 3];
+                if r == 0 && g == 0 && b == 0 {
+                    assert_eq!(a, 0xff);
+                    untouched += 1;
+                } else {
+                    // Native fallback coverage is 255, so the color is exact.
+                    assert_eq!(a, 0);
+                    assert_eq!(r, 0x11);
+                    assert_eq!(g, 0x22);
+                    assert_eq!(b, 0x33);
+                    covered += 1;
+                }
+            }
+            assert!(covered > 0);
+            assert!(untouched > 0);
+
+            assert!(buffer.InvertAlpha(16));
+            let bytes = core::slice::from_raw_parts(
+                buffer.pixels as *const u8,
+                pixelCount * 4,
+            );
+            let opaque = (0..pixelCount)
+                .filter(|index| bytes[index * 4 + 3] == 0xff)
+                .count();
+            assert_eq!(opaque, covered);
+            assert!(TextRenderBufferApplyAlphaBleed(
+                core::ptr::addr_of_mut!(buffer),
+                16,
+            ));
+
+            SelectObject(buffer.deviceContext, previousFont);
+            assert!(buffer.ReleaseBuffer());
+            assert_eq!(DeleteObject(font as HGDIOBJ), 1);
+        }
+    }
+
+    #[test]
+    fn gdi_dc_and_object_table_lifecycle() {
+        unsafe {
+            let hdc = CreateCompatibleDC(null_mut());
+            assert!(!hdc.is_null());
+            let f1 = TestCreateFont(20);
+            let f2 = TestCreateFont(24);
+            assert!(!f1.is_null());
+            assert!(!f2.is_null());
+            assert_ne!(f1, f2);
+            assert!(SelectObject(hdc, f1).is_null());
+            assert_eq!(SelectObject(hdc, f2), f1);
+            assert_eq!(SetBkMode(hdc, TRANSPARENT), 2);
+            assert_eq!(SetBkMode(hdc, 1), TRANSPARENT);
+            assert_eq!(SetTextColor(hdc, 0xffaa_bbcc), 0);
+            assert_eq!(SetTextColor(hdc, 0x1122_3344), 0xffaa_bbcc);
+
+            // Deleting selected fonts / DCs must be safe and idempotent.
+            assert_eq!(DeleteObject(f1 as HGDIOBJ), 1);
+            assert_eq!(DeleteObject(f2 as HGDIOBJ), 1);
+            assert_eq!(DeleteObject(f2 as HGDIOBJ), 1);
+            DeleteDC(hdc);
+            DeleteDC(hdc);
+            assert_eq!(DeleteObject(null_mut()), 1);
+            // Legacy dummy font handle from the old stub (1usize as HFONT).
+            assert_eq!(DeleteObject(1usize as HGDIOBJ), 1);
+            // Selecting into a deleted DC is a harmless no-op.
+            assert!(SelectObject(hdc, f1).is_null());
+        }
+    }
+
+    #[test]
+    fn gdi_textout_clips_to_bitmap_bounds() {
+        unsafe {
+            let mut buffer = TextRenderBufferView::new();
+            assert!(buffer.TryAllocateBuffer(16, 8, 0x1a));
+            assert!(buffer.InvertAlpha(8));
+            let font = TestCreateFont(16);
+            assert!(SelectObject(buffer.deviceContext, font).is_null());
+            assert_eq!(SetTextColor(buffer.deviceContext, 0xffff_ffff), 0);
+            let text = b"AAAAAAAAAAAAAAAA\0";
+            assert_eq!(
+                TextOutA(buffer.deviceContext, -4, -2, text.as_ptr(), 16),
+                1
+            );
+            assert_eq!(
+                TextOutA(buffer.deviceContext, 14, 6, text.as_ptr(), 16),
+                1
+            );
+            // TextOutA with no text / no bitmap must not draw.
+            assert_eq!(
+                TextOutA(buffer.deviceContext, 0, 0, text.as_ptr(), 0),
+                0
+            );
+            assert_eq!(TextOutA(null_mut(), 0, 0, text.as_ptr(), 4), 0);
+            assert!(buffer.ReleaseBuffer());
+            assert_eq!(DeleteObject(font as HGDIOBJ), 1);
+        }
+    }
+
+    #[test]
+    fn gdi_processed_rows_beyond_requested_rows_stay_in_bounds() {
+        unsafe {
+            // Hint glyphSize 30 selects the 58px font and processedRows = 66
+            // for a 64-row buffer; the guard allocation must absorb it.
+            let mut buffer = TextRenderBufferView::new();
+            assert!(buffer.TryAllocateBuffer(1024, 64, 0x1a));
+            let font = TestCreateFont(58);
+            assert!(SelectObject(buffer.deviceContext, font).is_null());
+            assert_eq!(SetBkMode(buffer.deviceContext, TRANSPARENT), 2);
+            assert_eq!(SetTextColor(buffer.deviceContext, 0xffff_ffff), 0);
+            assert!(buffer.InvertAlpha(66));
+            let text = b"A\0";
+            assert_eq!(TextOutA(buffer.deviceContext, 0, 0, text.as_ptr(), 1), 1);
+            assert!(buffer.InvertAlpha(66));
+            assert!(TextRenderBufferApplyAlphaBleed(
+                core::ptr::addr_of_mut!(buffer),
+                66,
+            ));
+            assert!(buffer.ReleaseBuffer());
+            assert_eq!(DeleteObject(font as HGDIOBJ), 1);
+        }
     }
 }

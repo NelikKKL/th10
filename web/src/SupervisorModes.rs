@@ -1,9 +1,8 @@
 // Port of SupervisorModes.cpp.
 //
-// Mode-switch / supervisor lifecycle owners. Calls into owners that are not
-// ported yet (FrontEnd, Ending, Startup, Sound) are local `todo!()` stubs with
-// comments; globals that ProductData.asm owns are declared here as placeholders
-// until their real owners are ported.
+// Mode-switch / supervisor lifecycle owners. ProductData.asm globals used here
+// are re-exported from their canonical owners (GameStageDescriptor for the
+// stage route table, FrontEnd/Ending/Startup/Sound for the rest).
 
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -12,7 +11,6 @@ use crate::AnmManager::AnmRenderManagerView;
 use crate::Chain::Chain;
 use crate::GameManager::{GameManager, GameManagerCleanup};
 use crate::GameScoreState::GameScoreStateView;
-use crate::GameStageDescriptor::GameStageUpdateView;
 use crate::Main::{MainSupervisorView, StartupWorkerView};
 use crate::Platform;
 
@@ -31,10 +29,10 @@ pub use crate::Ending::g_EndingView;
 // ProductData.asm globals declared extern in SupervisorModes.cpp.
 // 0x491C00, original role unknown.
 pub static mut g_MainModeTransitionCounter: i32 = 0;
-// 0x474788 stage route/record table (rdata in ProductData.asm). The
-// placeholder array covers the pointer arithmetic in SelectNextStage; real
-// records are owned by ScriptViewer/FrontEnd ports.
-pub static mut g_ScriptViewerRouteDescriptor: [u8; 0x400] = [0; 0x400];
+// 0x474788 stage route/record table (ProductData.asm). The real decoded table
+// lives in GameStageDescriptor.rs; re-export it under the name used by
+// SupervisorModes.cpp / FrontEnd.cpp / ScriptViewer.cpp.
+pub use crate::GameStageDescriptor::g_ScriptViewerRouteDescriptor;
 
 // ---------------------------------------------------------------------------
 // Stubs for unported owners
@@ -327,10 +325,9 @@ impl GameScoreStateView {
     pub fn SelectNextStage(&mut self) {
         self.selectedStage = self.nextStage;
         unsafe {
-            let base = core::ptr::addr_of_mut!(g_ScriptViewerRouteDescriptor)
-                as *mut GameStageUpdateView;
-            crate::GameStageDescriptor::g_GameStageUpdate =
-                base.wrapping_offset(self.nextStage as isize);
+            let record =
+                crate::GameStageDescriptor::stage_route_record_ptr(self.nextStage as usize);
+            crate::GameStageDescriptor::set_stage_update(record);
         }
     }
 }
@@ -422,18 +419,46 @@ mod tests {
     fn select_next_stage_publishes_stage_update_pointer() {
         let _guard = lock();
         unsafe {
-            let prev_update = crate::GameStageDescriptor::g_GameStageUpdate;
+            let prev_update = crate::GameStageDescriptor::current_stage_update();
             let mut score = GameScoreStateView::new();
             score.nextStage = 2;
             score.SelectNextStage();
             assert_eq!(score.selectedStage, 2);
             let base = core::ptr::addr_of_mut!(g_ScriptViewerRouteDescriptor)
-                as *mut GameStageUpdateView;
+                as *mut crate::GameStageDescriptor::GameStageUpdateView;
+            let expected = base.wrapping_add(2);
+            assert_eq!(crate::GameStageDescriptor::current_stage_update(), expected);
             assert_eq!(
-                crate::GameStageDescriptor::g_GameStageUpdate,
-                base.wrapping_add(2)
+                crate::GameStageDescriptor::g_GameStageUpdate as usize,
+                expected as usize
             );
-            crate::GameStageDescriptor::g_GameStageUpdate = prev_update;
+            assert_eq!((*expected).resourceIndex, 2);
+            assert_eq!((*expected).menuPathStr(), Some("stage02.std"));
+            crate::GameStageDescriptor::set_stage_update(prev_update);
+        }
+    }
+
+    #[test]
+    fn stage_route_pointer_slot_aliases_share_storage() {
+        let _guard = lock();
+        unsafe {
+            let prev = crate::GameStageDescriptor::current_stage_update();
+            let record = crate::GameStageDescriptor::stage_route_record_ptr(1);
+            crate::Gui::g_ScriptViewerStageRoute = record as *mut c_void;
+            assert_eq!(crate::GameStageDescriptor::current_stage_update(), record);
+            assert_eq!(
+                crate::GameStageDescriptor::g_GameStageUpdate as usize,
+                record as usize
+            );
+            assert_eq!(
+                crate::FrontEnd::g_FrontEndSelectedStageRecord as usize,
+                record as usize
+            );
+            assert_eq!(
+                crate::FrontEnd::g_FrontEndScoreFormatTable as usize,
+                record as usize
+            );
+            crate::GameStageDescriptor::set_stage_update(prev);
         }
     }
 

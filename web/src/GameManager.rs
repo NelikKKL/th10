@@ -32,8 +32,10 @@ use crate::Enemy::{
 };
 use crate::GameConfiguration::GameConfigurationView;
 use crate::GameErrorContext::g_GameErrorContext;
-use crate::GameScoreState::{g_GameStartupState, g_PlayerTimerScale, GameScoreStateView};
-use crate::GameStageDescriptor::g_GameStageUpdate;
+use crate::GameScoreState::{
+    g_GameScoreState, g_GameStartupState, g_PlayerTimerScale, GameScoreStateView,
+};
+use crate::GameStageDescriptor::current_stage_update;
 use crate::Gui::{
     g_EnemyLaserManager, g_EnemyManager, g_GameFrameCounter0, g_GameFrameCounter1,
     g_GameOwner477830, g_GameRuntimeFlags, g_GameStatisticsRows, g_GameTransitionState,
@@ -78,7 +80,9 @@ pub static mut g_GameConfigurationFlags: u32 = 0;
 pub static mut g_GameConfigurationFlags491D78: u32 = 0;
 pub static mut g_GameInputBits: u32 = 0;
 pub static mut g_GameStatisticsIndex1: i32 = 0;
-pub static mut g_GameStageState: GameScoreStateView = GameScoreStateView::new();
+// ProductData.asm aliases g_GameStageState / g_GameStartupState.score with
+// g_GameScoreState at 0x474C40; share the GameScoreState owner.
+pub use crate::GameScoreState::g_GameScoreState as g_GameStageState;
 // rdata_00046D278: "main\0" (0x46D278).
 pub static g_GameInitialEclName: [u8; 5] = *b"main\0";
 pub static mut g_GameConfigurationSnapshot: [u32; 13] = [0; 13];
@@ -86,13 +90,16 @@ pub static mut g_GameStartupValue474C94: i32 = 0;
 pub static mut g_GameLivesOverride: i32 = 0;
 pub static mut g_GameRankResetCounter: i32 = 0;
 pub static mut g_GameShotStartupValue: i32 = 0;
-// 256-byte default replay path buffer (0x477710).
-pub static g_GameDefaultReplayPath: [u8; 256] = [0; 256];
+// 256-byte default replay path buffer (0x477710). ProductData.asm aliases it
+// with g_FrontEndDemoPath (FrontEnd writes the replay path there).
+pub use crate::FrontEnd::g_FrontEndDemoPath as g_GameDefaultReplayPath;
 pub static mut g_GameLoaderPending: i32 = 0;
 pub static mut g_GameWorkerReady: i32 = 0;
 pub static mut g_GameWorkerCancelled: i32 = 0;
 pub static mut g_StageScriptGlobal4923A8: i32 = 0;
-pub static mut g_GameComparison474C80: i32 = 0;
+// ProductData.asm aliases g_GameComparison474C80 with
+// g_FrontEndSelectedStageMirror / g_ScriptViewerShownStage at 0x474C80.
+pub use crate::FrontEnd::g_FrontEndSelectedStageMirror as g_GameComparison474C80;
 
 // rdata_00046CF74: Shift-JIS error string decoded to UTF-8 text.
 pub static g_GameOwnerUiAnmErrorMessage: &str =
@@ -327,8 +334,9 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
             (*manager).m_Flags &= !0x800u32;
             ResetGameStage();
             if (g_GameRuntimeFlags & 0x20) == 0 {
-                if !g_GameStageUpdate.is_null() {
-                    FrontEndPlayMusic(0, (*g_GameStageUpdate).musicIndex);
+                let update = current_stage_update();
+                if !update.is_null() {
+                    FrontEndPlayMusic(0, (*update).musicIndex);
                 }
             }
             let effect = crate::GameEffectUpdate::g_GameEffectUpdate;
@@ -347,8 +355,9 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
         } else {
             (*sound).QueueCommand("dummy", 3, 0);
         }
-        if !g_GameStageUpdate.is_null() {
-            FrontEndPlayMusic(0, (*g_GameStageUpdate).musicIndex);
+        let update = current_stage_update();
+        if !update.is_null() {
+            FrontEndPlayMusic(0, (*update).musicIndex);
         }
         let effect = crate::GameEffectUpdate::g_GameEffectUpdate;
         if !effect.is_null() {
@@ -742,7 +751,8 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
 
     g_PlayerTimerScale = 1.0f32;
     let startup = core::ptr::addr_of_mut!(g_GameStartupState);
-    let score = core::ptr::addr_of_mut!((*startup).score);
+    // g_GameStartupState.score aliases g_GameScoreState at 0x474C40.
+    let score = core::ptr::addr_of_mut!(g_GameScoreState);
     unknown44_write_i32(score, 4, 0);
     unknown44_write_i32(score, 8, 0);
 
@@ -751,6 +761,13 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
         if (*score).selectedStage == 7 {
             (*score).history.selection.difficulty = 4;
         }
+        // 0x474C74: g_GameScoreState.history.selection.difficulty aliases
+        // g_ReplayDifficulty / g_EnemyDifficulty / g_EnemySpawnLayerIndex in
+        // ProductData.asm. Keep the separate Rust owners in sync.
+        let difficulty = (*score).history.selection.difficulty;
+        crate::ReplayManager::g_ReplayDifficulty = difficulty;
+        crate::Enemy::g_EnemyDifficulty = difficulty;
+        crate::Enemy::g_EnemySpawnLayerIndex = difficulty;
         let statistics = g_GameStatisticsRows;
         let group = (*score)
             .history
@@ -823,8 +840,9 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
     (*manager).drawChain = element as *mut GameChainElementView;
 
     (*manager).configuration = (*supervisor).configuration;
-    (*manager).stageResourceIndex = if !g_GameStageUpdate.is_null() {
-        (*g_GameStageUpdate).resourceIndex
+    let stage_update = current_stage_update();
+    (*manager).stageResourceIndex = if !stage_update.is_null() {
+        (*stage_update).resourceIndex
     } else {
         0
     };
@@ -839,8 +857,8 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
         if replay.is_null() {
             failed = true;
         } else {
-            let menu_path = if !g_GameStageUpdate.is_null() {
-                (*g_GameStageUpdate).menuPath.as_deref().unwrap_or("")
+            let menu_path = if !stage_update.is_null() {
+                (*stage_update).menuPathStr().unwrap_or("")
             } else {
                 ""
             };
@@ -869,8 +887,8 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
         if !g_GuiView.is_null() {
             (*g_GuiView).LoadData();
         }
-        let menu_path = if !g_GameStageUpdate.is_null() {
-            (*g_GameStageUpdate).menuPath.as_deref().unwrap_or("")
+        let menu_path = if !stage_update.is_null() {
+            (*stage_update).menuPathStr().unwrap_or("")
         } else {
             ""
         };
@@ -881,11 +899,8 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
     }
 
     if ((*startup).runtimeFlags & 9) == 0 {
-        let enemy_path = if !g_GameStageUpdate.is_null() {
-            (*g_GameStageUpdate)
-                .enemyPath
-                .clone()
-                .unwrap_or_default()
+        let enemy_path = if !stage_update.is_null() {
+            (*stage_update).enemyPathStr().unwrap_or("").to_string()
         } else {
             String::new()
         };
@@ -907,10 +922,9 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
 
     if ((*startup).runtimeFlags & 0x20) == 0 {
         GamePrepareDummyMusic();
-        if !g_GameStageUpdate.is_null() {
-            let paths = &(*g_GameStageUpdate).musicPaths;
-            FrontEndLoadMusic(0, paths[0].as_deref().unwrap_or(""));
-            FrontEndLoadMusic(1, paths[1].as_deref().unwrap_or(""));
+        if !stage_update.is_null() {
+            FrontEndLoadMusic(0, (*stage_update).musicPathStr(0).unwrap_or(""));
+            FrontEndLoadMusic(1, (*stage_update).musicPathStr(1).unwrap_or(""));
         }
     }
 
@@ -959,7 +973,7 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
     let replayModeFlag: u8 = 2;
     let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
     let nextMode = (*supervisor).nextGameMode;
-    let score = core::ptr::addr_of_mut!((*startup).score);
+    let score = core::ptr::addr_of_mut!(g_GameScoreState);
 
     if nextMode == 10 {
         let ascii = g_AsciiManagerView;
