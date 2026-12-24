@@ -11763,8 +11763,10 @@ mod anm_loading_tests {
                 std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
             assert!(!manager_ptr.is_null());
             g_AnmRenderManagerView = manager_ptr;
+            eprintln!("[anmtest] marker 1 before LoadAnm(5)");
 
             let loaded = (*manager_ptr).LoadAnm(5, "test.anm");
+            eprintln!("[anmtest] marker 2 after LoadAnm(5)");
             assert!(!loaded.is_null());
             assert_eq!((*manager_ptr).loadedAnms[5], loaded);
             assert_eq!((*loaded).anmFileIndex, 5);
@@ -11801,28 +11803,38 @@ mod anm_loading_tests {
             assert_eq!(script, expectedScript);
 
             // PreloadAnm returns an existing slot immediately.
+            eprintln!("[anmtest] marker 3 before PreloadAnm(5)");
             assert_eq!((*manager_ptr).PreloadAnm(5, "ignored.anm"), loaded);
+            eprintln!("[anmtest] marker 4 before PreloadAnm(7)");
 
             // PreloadAnm on a free slot runs the synchronous web drain.
             let preloaded = (*manager_ptr).PreloadAnm(7, "test.anm");
+            eprintln!("[anmtest] marker 5 after PreloadAnm(7)");
             assert!(!preloaded.is_null());
             assert_eq!((*preloaded).pendingLoadCount, 0);
             assert_eq!((*preloaded).totalSprites, 1);
+            eprintln!("[anmtest] marker 6 before ReleaseAnm(7)");
             (*manager_ptr).ReleaseAnm(7);
+            eprintln!("[anmtest] marker 7 after ReleaseAnm(7)");
             assert!((*manager_ptr).loadedAnms[7].is_null());
 
             // AnmLoadedView::Release clears its owned tables.
             let toRelease = (*manager_ptr).LoadAnm(6, "test.anm");
+            eprintln!("[anmtest] marker 8 after LoadAnm(6)");
             assert!(!toRelease.is_null());
             (*toRelease).Release();
+            eprintln!("[anmtest] marker 9 after toRelease.Release");
             assert!((*toRelease).rawData.is_null());
             assert!((*toRelease).textures.is_null());
             assert!((*toRelease).sprites.is_null());
             assert!((*toRelease).scripts.is_null());
             (*manager_ptr).loadedAnms[6] = null_mut();
+            eprintln!("[anmtest] marker 10 before drop(toRelease)");
             drop(Box::from_raw(toRelease));
+            eprintln!("[anmtest] marker 11 before ReleaseAnm(5)");
 
             (*manager_ptr).ReleaseAnm(5);
+            eprintln!("[anmtest] marker 12 after ReleaseAnm(5)");
             assert!((*manager_ptr).loadedAnms[5].is_null());
 
             // ServicePreloadedAnms release branch null-guards the observed
@@ -11830,12 +11842,17 @@ mod anm_loading_tests {
             let pending = Box::into_raw(Box::new(AnmLoadedView::new()));
             (*pending).releasePending = 1;
             (*manager_ptr).loadedAnms[3] = pending;
+            eprintln!("[anmtest] marker 13 before ServicePreloadedAnms");
             assert_eq!(ServicePreloadedAnms(&mut *manager_ptr), 0);
+            eprintln!("[anmtest] marker 14 after ServicePreloadedAnms");
             assert!((*manager_ptr).loadedAnms[3].is_null());
 
             // Null-safe surface/texture helpers on an empty manager.
+            eprintln!("[anmtest] marker 15 before ReleaseSurface");
             (*manager_ptr).ReleaseSurface(0);
+            eprintln!("[anmtest] marker 16 before ApplyTextureAlphaBleed");
             (*manager_ptr).ApplyTextureAlphaBleed(null_mut());
+            eprintln!("[anmtest] marker 17 done");
 
             g_AnmRenderManagerView = savedManager;
             g_Direct3DDevice = savedDevice;
