@@ -24,6 +24,9 @@ pub mod InputKeyboardSnapshot;
 pub mod InputWinmmJoystickCapabilities;
 pub mod InputDirectInputDeviceEnum;
 pub mod InputDirectInputRange;
+pub mod Main;
+pub mod MainDebugRecords;
+pub mod ScriptViewerWorker;
 
 // Compression and archive/image file support
 pub mod Decompress;
@@ -48,9 +51,20 @@ pub mod GuiScore;
 pub mod ReplayTimingSource;
 pub mod SoundFormat;
 pub mod EnemySoundQueue;
+pub mod EclVm;
+pub mod EclWorldAnchor;
+pub mod EnemyGameState;
+pub mod EnemyCancel;
+pub mod EnemyPrimaryResources;
+pub mod ItemResources;
+pub mod ItemPowerDisplay;
+pub mod GameEffectUpdate;
 
 // ANM / render structures (headers batch; .cpp bodies are ported separately)
 pub mod D3d9View;
 pub mod AnmManager;
 pub mod AnmVmId;
 pub mod AnmInt3Scale;
+pub mod AnmLoadedStartScript;
+pub mod AnmVmCreate;
+pub mod AnmVmStartScript;

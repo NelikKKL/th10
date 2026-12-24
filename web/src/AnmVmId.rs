@@ -1,9 +1,10 @@
-// Port of AnmVmId.hpp (inline parts) and the inline helper defined after
-// AnmManager.hpp. The out-of-line methods from AnmVmId.cpp (GetVm, SetInterrupt,
-// SetFlag2, ClearFlag2, Release, SetSprite, SetSpriteWithAnm) belong to a later
-// batch and are intentionally not declared here yet.
+// Port of AnmVmId.hpp (inline parts), the inline helper defined after
+// AnmManager.hpp, and AnmVmId.cpp (GetVm, SetInterrupt, SetFlag2, ClearFlag2,
+// Release, SetSprite, SetSpriteWithAnm).
 
-use crate::AnmManager::g_AnmRenderManagerView;
+use core::ptr::null_mut;
+
+use crate::AnmManager::{g_AnmRenderManagerView, AnmLoadedView, AnmVmView};
 
 // C++ nested tag: AnmVmIdView::Uninitialized.
 // Rust has no nested types outside traits, so the tag lives at module level.
@@ -62,17 +63,153 @@ impl AnmVmIdView {
         previous
     }
 
+    // AnmVmId.cpp: AnmVmIdView::GetVm
+    pub fn GetVm(&mut self) -> *mut AnmVmView {
+        let manager = unsafe { g_AnmRenderManagerView };
+        let vm = if manager.is_null() {
+            null_mut()
+        } else {
+            unsafe { (*manager).FindVm(*self) }
+        };
+        if vm.is_null() {
+            self.value = 0;
+        }
+        vm
+    }
+
+    // AnmVmId.cpp: AnmVmIdView::SetInterrupt
+    pub fn SetInterrupt(&self, interrupt: i16) {
+        let manager = unsafe { g_AnmRenderManagerView };
+        if manager.is_null() {
+            return;
+        }
+        let vmId = AnmVmIdView::from_value(self.value);
+        let vm = unsafe { (*manager).FindVm(vmId) };
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            (*vm).pendingInterrupt = interrupt;
+            if !(*vm).layerNode.previous.is_null() {
+                return;
+            }
+            let mut node = (*vm).layerNode.next;
+            while !node.is_null() {
+                let child = (*node).owner as *mut AnmVmView;
+                if !child.is_null() {
+                    (*child).pendingInterrupt = interrupt;
+                }
+                node = (*node).next;
+            }
+        }
+    }
+
+    // AnmVmId.cpp: AnmVmIdView::SetFlag2
+    pub fn SetFlag2(&self) {
+        let manager = unsafe { g_AnmRenderManagerView };
+        if manager.is_null() {
+            return;
+        }
+        let vm = unsafe { (*manager).FindVm(*self) };
+        if vm.is_null() {
+            return;
+        }
+        const mask: u32 = 2u32;
+        unsafe {
+            (*vm).flags35C |= mask;
+            if !(*vm).layerNode.previous.is_null() {
+                return;
+            }
+            let mut node = (*vm).layerNode.next;
+            while !node.is_null() {
+                let child = (*node).owner as *mut AnmVmView;
+                if !child.is_null() {
+                    (*child).flags35C |= mask;
+                }
+                node = (*node).next;
+            }
+        }
+    }
+
+    // AnmVmId.cpp: AnmVmIdView::ClearFlag2
+    pub fn ClearFlag2(&self) {
+        let manager = unsafe { g_AnmRenderManagerView };
+        if manager.is_null() {
+            return;
+        }
+        let vm = unsafe { (*manager).FindVm(*self) };
+        if vm.is_null() {
+            return;
+        }
+        const mask: u32 = 0xffff_fffdu32;
+        unsafe {
+            (*vm).flags35C &= mask;
+            if !(*vm).layerNode.previous.is_null() {
+                return;
+            }
+            let mut node = (*vm).layerNode.next;
+            while !node.is_null() {
+                let child = (*node).owner as *mut AnmVmView;
+                if !child.is_null() {
+                    (*child).flags35C &= mask;
+                }
+                node = (*node).next;
+            }
+        }
+    }
+
+    // AnmVmId.cpp: AnmVmIdView::Release
+    pub fn Release(&mut self) {
+        let manager = unsafe { g_AnmRenderManagerView };
+        if !manager.is_null() {
+            unsafe {
+                (*manager).MarkVmForDeletion(*self);
+            }
+        }
+        self.value = 0;
+    }
+
+    // AnmVmId.cpp: AnmVmIdView::SetSprite
+    pub fn SetSprite(&self, spriteIndex: i32) {
+        let manager = unsafe { g_AnmRenderManagerView };
+        if manager.is_null() {
+            return;
+        }
+        let vm = unsafe { (*manager).FindVm(*self) };
+        if vm.is_null() {
+            return;
+        }
+        let anm = unsafe { (*vm).anmFile };
+        if !anm.is_null() {
+            unsafe {
+                (*anm).SetSprite(vm, spriteIndex);
+            }
+        }
+    }
+
+    // AnmVmId.cpp: AnmVmIdView::SetSpriteWithAnm
+    pub fn SetSpriteWithAnm(&self, loaded: *mut AnmLoadedView, spriteIndex: i32) {
+        let manager = unsafe { g_AnmRenderManagerView };
+        if manager.is_null() {
+            return;
+        }
+        let vm = unsafe { (*manager).FindVm(*self) };
+        if vm.is_null() || loaded.is_null() {
+            return;
+        }
+        unsafe {
+            (*loaded).SetSprite(vm, spriteIndex);
+        }
+    }
+
     // Defined after AnmManager.hpp (inline in the header):
     // Marks the VM for deletion and clears this id.
     pub fn MarkForDeletionAndClear(&mut self) {
         let manager = unsafe { g_AnmRenderManagerView };
-        if manager.is_null() {
-            todo!(
-                "AnmManager.cpp: g_AnmRenderManagerView is not initialized (MarkVmForDeletion not ported yet)"
-            );
-        }
-        unsafe {
-            (*manager).MarkVmForDeletion(*self);
+        if !manager.is_null() {
+            unsafe {
+                (*manager).MarkVmForDeletion(*self);
+            }
         }
         self.value = 0;
     }

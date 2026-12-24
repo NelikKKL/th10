@@ -1,10 +1,10 @@
-// Port of AnmManager.hpp (types, enums, constants, inline methods and globals).
-//
-// Out-of-line methods declared in AnmManager.hpp and implemented in
-// AnmManager.cpp are intentionally not ported in this batch. A few of them are
-// declared below as todo!() placeholders only because inline bodies from the
-// header call them (AnmMatrixView::SetIdentity, AnmVmTimerView::Initialize /
-// Add, AnmVmLayerNodeView::InsertAfter, AnmRenderManagerView::MarkVmForDeletion).
+// Port of AnmManager.hpp (types, enums, constants, inline methods and globals)
+// plus selected concrete helpers ported from AnmManager.cpp:
+// AnmVmTimerView::Initialize/Add, AnmMatrixView::SetIdentity,
+// AnmVmLayerNodeView::InsertAfter, AnmRenderManagerView::FindVm and
+// MarkVmForDeletion. Interpreter/resource-loading methods (ExecuteScript,
+// AnmLoadedView::SetSprite, SetAndExecuteScriptIndex) remain todo!() stubs
+// for the next batch.
 
 use core::ffi::c_void;
 use core::ops::{Add, AddAssign, Mul, Sub};
@@ -732,14 +732,26 @@ impl AnmVmTimerView {
         }
     }
 
-    // Declared in AnmManager.hpp, implemented in AnmManager.cpp (not ported yet).
+    // AnmManager.cpp: AnmVmTimerView::Initialize
     pub fn Initialize(&mut self) {
-        todo!("AnmManager.cpp: AnmVmTimerView::Initialize not ported yet")
+        self.current = 0;
+        self.previous = -999999;
+        self.subframe = 0.0f32;
     }
 
-    // Declared in AnmManager.hpp, implemented in AnmManager.cpp (not ported yet).
+    // AnmManager.cpp: AnmVmTimerView::Add
     pub fn Add(&mut self, value: f32) {
-        todo!("AnmManager.cpp: AnmVmTimerView::Add not ported yet")
+        self.previous = self.current;
+        if self.scale.is_null() {
+            return;
+        }
+        let scale = unsafe { *self.scale };
+        if scale > 0.99f32 && scale < 1.01f32 {
+            self.subframe += value;
+        } else {
+            self.subframe += value * scale;
+        }
+        self.current = self.subframe as i32;
     }
 
     pub fn Decrement(&mut self, value: i32) {
@@ -835,10 +847,24 @@ impl AnmMatrixView {
         Self { values: [0.0; 16] }
     }
 
-    // Declared in AnmManager.hpp, implemented in AnmManager.cpp (not ported yet).
-    // Required by inline AnmVmView::Initialize from AnmVmInitialize.inl.
+    // AnmManager.cpp: AnmMatrixView::SetIdentity
     pub fn SetIdentity(&mut self) {
-        todo!("AnmManager.cpp: AnmMatrixView::SetIdentity not ported yet")
+        self.values[1] = 0.0f32;
+        self.values[2] = 0.0f32;
+        self.values[3] = 0.0f32;
+        self.values[4] = 0.0f32;
+        self.values[6] = 0.0f32;
+        self.values[7] = 0.0f32;
+        self.values[8] = 0.0f32;
+        self.values[9] = 0.0f32;
+        self.values[11] = 0.0f32;
+        self.values[12] = 0.0f32;
+        self.values[13] = 0.0f32;
+        self.values[14] = 0.0f32;
+        self.values[0] = 1.0f32;
+        self.values[5] = 1.0f32;
+        self.values[10] = 1.0f32;
+        self.values[15] = 1.0f32;
     }
 }
 
@@ -855,11 +881,16 @@ pub struct AnmVmLayerNodeView {
 }
 
 impl AnmVmLayerNodeView {
-    // Declared in AnmManager.hpp, implemented in AnmManager.cpp (not ported yet).
-    // Required by inline AddVmToPrimaryBack.
+    // AnmManager.cpp: AnmVmLayerNodeView::InsertAfter
     pub fn InsertAfter(&mut self, node: *mut AnmVmLayerNodeView) {
-        let _ = node;
-        todo!("AnmManager.cpp: AnmVmLayerNodeView::InsertAfter not ported yet")
+        unsafe {
+            if !self.next.is_null() {
+                (*node).next = self.next;
+                (*self.next).previous = node;
+            }
+            self.next = node;
+            (*node).previous = self as *mut AnmVmLayerNodeView;
+        }
     }
 }
 
@@ -1320,6 +1351,20 @@ pub struct AnmLoadedView {
     pub mapData: *mut c_void,
 }
 
+impl AnmLoadedView {
+    // AnmManager.cpp: AnmLoadedView::SetSprite (not ported in this batch).
+    pub fn SetSprite(&mut self, vm: *mut AnmVmView, spriteIndex: i32) -> i32 {
+        let _ = (vm, spriteIndex);
+        todo!("AnmManager.cpp: AnmLoadedView::SetSprite not ported yet")
+    }
+
+    // AnmManager.cpp: AnmLoadedView::SetAndExecuteScriptIndex (not ported in this batch).
+    pub fn SetAndExecuteScriptIndex(&mut self, vm: *mut AnmVmView, scriptIndex: i32) {
+        let _ = (vm, scriptIndex);
+        todo!("AnmManager.cpp: AnmLoadedView::SetAndExecuteScriptIndex not ported yet")
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct AnmTextureEntryView {
@@ -1612,11 +1657,62 @@ pub struct AnmRenderManagerView {
 }
 
 impl AnmRenderManagerView {
-    // Declared in AnmManager.hpp, implemented in AnmManager.cpp (not ported yet).
-    // Required by inline AnmVmIdView::MarkForDeletionAndClear.
+    // AnmManager.cpp: AnmRenderManagerView::FindVm
+    pub fn FindVm(&self, id: AnmVmIdView) -> *mut AnmVmView {
+        if id.value == 0 {
+            return null_mut();
+        }
+        unsafe {
+            let mut node = self.primaryVmListHead;
+            while !node.is_null() {
+                let owner = (*node).owner as *mut AnmVmView;
+                if !owner.is_null() && (*owner).id == id.value {
+                    return owner;
+                }
+                node = (*node).next;
+            }
+
+            node = self.secondaryVmListHead;
+            while !node.is_null() {
+                let owner = (*node).owner as *mut AnmVmView;
+                if !owner.is_null() && (*owner).id == id.value {
+                    return owner;
+                }
+                node = (*node).next;
+            }
+        }
+        null_mut()
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::MarkVmForDeletion
     pub fn MarkVmForDeletion(&mut self, id: AnmVmIdView) {
-        let _ = id;
-        todo!("AnmManager.cpp: AnmRenderManagerView::MarkVmForDeletion not ported yet")
+        let vm = self.FindVm(id);
+        if vm.is_null() {
+            return;
+        }
+
+        const deletionFlag: u32 = 0x0400_0000u32;
+        unsafe {
+            (*vm).flags35C |= deletionFlag;
+            if !(*vm).layerNode.previous.is_null() {
+                return;
+            }
+
+            let mut node = (*vm).layerNode.next;
+            while !node.is_null() {
+                let child = (*node).owner as *mut AnmVmView;
+                if !child.is_null() {
+                    (*child).flags35C |= deletionFlag;
+                }
+                node = (*node).next;
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::ExecuteScript (interpreter not ported yet).
+    pub fn ExecuteScript(vm: *mut AnmVmView) -> i32 {
+        let _ = vm;
+        todo!("AnmManager.cpp: AnmRenderManagerView::ExecuteScript not ported yet")
     }
 }
 
@@ -2074,5 +2170,153 @@ mod tests {
             core::mem::offset_of!(AnmRenderManagerView, useMixColor),
             0x73245c
         );
+    }
+
+    #[test]
+    fn vm_timer_initialize_and_add() {
+        let mut timer = AnmVmTimerView::new();
+        let mut scale: f32 = 1.0;
+        timer.scale = &mut scale as *mut f32;
+        timer.flags = 5;
+        timer.current = 9;
+        timer.previous = 9;
+        timer.subframe = 9.0;
+        timer.Initialize();
+        assert_eq!(timer.current, 0);
+        assert_eq!(timer.previous, -999999);
+        assert_eq!(timer.subframe, 0.0);
+        assert_eq!(timer.flags, 5);
+        assert_eq!(timer.scale, &mut scale as *mut f32);
+
+        timer.current = 5;
+        timer.previous = 0;
+        timer.subframe = 5.0;
+        timer.Add(0.5);
+        assert_eq!(timer.previous, 5);
+        assert_eq!(timer.current, 5);
+        assert!((timer.subframe - 5.5).abs() < 0.0001);
+
+        timer.Add(0.75);
+        assert_eq!(timer.previous, 5);
+        assert_eq!(timer.current, 6);
+        assert!((timer.subframe - 6.25).abs() < 0.0001);
+
+        let mut slow = AnmVmTimerView::new();
+        let mut half: f32 = 0.5;
+        slow.scale = &mut half as *mut f32;
+        slow.current = 0;
+        slow.previous = 0;
+        slow.subframe = 0.0;
+        slow.Add(4.0);
+        assert_eq!(slow.previous, 0);
+        assert_eq!(slow.current, 2);
+        assert_eq!(slow.subframe, 2.0);
+
+        // Decrement goes through Add with a negated value.
+        slow.current = 2;
+        slow.previous = 0;
+        slow.subframe = 2.0;
+        slow.Decrement(4);
+        assert_eq!(slow.previous, 2);
+        assert_eq!(slow.current, 0);
+        assert_eq!(slow.subframe, 0.0);
+    }
+
+    #[test]
+    fn matrix_set_identity_and_layer_insert_after() {
+        let mut matrix = AnmMatrixView::new();
+        matrix.values = [3.0; 16];
+        matrix.SetIdentity();
+        for i in 0..16 {
+            let expected = if (i % 5) == 0 { 1.0 } else { 0.0 };
+            assert_eq!(matrix.values[i], expected);
+        }
+
+        let mut a = AnmVmLayerNodeView {
+            owner: null_mut(),
+            next: null_mut(),
+            previous: null_mut(),
+        };
+        let mut b = AnmVmLayerNodeView {
+            owner: null_mut(),
+            next: null_mut(),
+            previous: null_mut(),
+        };
+        let mut c = AnmVmLayerNodeView {
+            owner: null_mut(),
+            next: null_mut(),
+            previous: null_mut(),
+        };
+        let mut d = AnmVmLayerNodeView {
+            owner: null_mut(),
+            next: null_mut(),
+            previous: null_mut(),
+        };
+        unsafe {
+            let ap = &mut a as *mut AnmVmLayerNodeView;
+            let bp = &mut b as *mut AnmVmLayerNodeView;
+            let cp = &mut c as *mut AnmVmLayerNodeView;
+            let dp = &mut d as *mut AnmVmLayerNodeView;
+
+            (*ap).InsertAfter(bp);
+            assert_eq!((*ap).next, bp);
+            assert_eq!((*bp).previous, ap);
+            assert!((*bp).next.is_null());
+
+            // Inserting after a node with a successor splices it in between.
+            (*ap).InsertAfter(cp);
+            assert_eq!((*ap).next, cp);
+            assert_eq!((*cp).previous, ap);
+            assert_eq!((*cp).next, bp);
+            assert_eq!((*bp).previous, cp);
+
+            // Inserting after a tail node (next == NULL) just appends.
+            (*bp).InsertAfter(dp);
+            assert_eq!((*bp).next, dp);
+            assert_eq!((*dp).previous, bp);
+            assert!((*dp).next.is_null());
+            assert_eq!((*cp).next, bp);
+        }
+    }
+
+    #[test]
+    fn vm_initialize_uses_real_helpers() {
+        let mut vm: AnmVmView = unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        let saved_pos = AnmFloat3View::from_xyz(12.0, 34.0, 56.0);
+        vm.positionOffset = saved_pos;
+        vm.renderLayer = 7;
+        vm.flags35C = 0xffff_ffff;
+        vm.scaleX = 5.0;
+        vm.scaleY = 6.0;
+        vm.primaryColor = AnmColorView::from_value(0);
+        vm.scriptTimer.current = 99;
+        vm.scriptTimer.previous = 99;
+        vm.scriptTimer.subframe = 3.5;
+
+        vm.Initialize();
+
+        assert_eq!(vm.positionOffset, saved_pos);
+        assert_eq!(vm.renderLayer, 7);
+        assert_eq!(vm.flagsLow16(), 7);
+        assert_eq!(vm.scaleX, 1.0);
+        assert_eq!(vm.scaleY, 1.0);
+        assert_eq!(unsafe { vm.primaryColor.value }, 0xffff_ffff);
+        assert_eq!(vm.scriptTimer.current, 0);
+        assert_eq!(vm.scriptTimer.previous, -999999);
+        assert_eq!(vm.scriptTimer.subframe, 0.0);
+        assert_eq!(vm.matrix23C.values[0], 1.0);
+        assert_eq!(vm.matrix23C.values[5], 1.0);
+        assert_eq!(vm.matrix23C.values[10], 1.0);
+        assert_eq!(vm.matrix23C.values[15], 1.0);
+        assert_eq!(vm.matrix23C.values[1], 0.0);
+        assert_eq!(vm.matrix23C.values[14], 0.0);
+
+        let vm_ptr = &mut vm as *mut AnmVmView as *mut c_void;
+        assert_eq!(vm.managerNode.owner, vm_ptr);
+        assert_eq!(vm.layerNode.owner, vm_ptr);
+        assert!(vm.managerNode.next.is_null());
+        assert!(vm.managerNode.previous.is_null());
+        assert!(vm.layerNode.next.is_null());
+        assert!(vm.layerNode.previous.is_null());
     }
 }

@@ -14,6 +14,30 @@ pub type DWORD = u32;
 pub type LONG = i32;
 pub type HANDLE = u64;
 
+// Minimal Win32 scalar/handle aliases used by Main.hpp and other header views.
+// HWND/HINSTANCE are pointer-sized handles; on the wasm32 target they are 4
+// bytes, matching the original x86 layout.
+pub type HWND = usize;
+pub type HINSTANCE = usize;
+pub type UINT = u32;
+pub type WPARAM = usize;
+pub type LPARAM = isize;
+pub type LRESULT = isize;
+
+// Win32 LARGE_INTEGER is a union of LowPart/HighPart and QuadPart; only
+// QuadPart is used by the reconstructed sources.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LARGE_INTEGER {
+    pub QuadPart: i64,
+}
+
+impl LARGE_INTEGER {
+    pub const fn new() -> Self {
+        Self { QuadPart: 0 }
+    }
+}
+
 pub const TRUE: BOOL = 1;
 pub const FALSE: BOOL = 0;
 pub const GENERIC_READ: DWORD = 0x8000_0000;
@@ -30,14 +54,22 @@ pub const FILE_END: DWORD = 2;
 pub const INVALID_HANDLE_VALUE: HANDLE = u64::MAX;
 pub const MAX_PATH: usize = 260;
 
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CRITICAL_SECTION {
     pub lock_count: i32,
+    // x86 Win32 CRITICAL_SECTION is 24 bytes; padding keeps layouts that embed
+    // CRITICAL_SECTION (e.g. MainSupervisorView.criticalSections[7]) aligned
+    // with the observed original offsets.
+    pub _padding: [u8; 20],
 }
 
 impl CRITICAL_SECTION {
     pub const fn new() -> Self {
-        Self { lock_count: 0 }
+        Self {
+            lock_count: 0,
+            _padding: [0; 20],
+        }
     }
 }
 
