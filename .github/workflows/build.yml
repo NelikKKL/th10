@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          cargo test --manifest-path web/Cargo.toml --all-targets --no-fail-fast 2>&1 | tee /tmp/cargo-test.log
+          cargo test --manifest-path web/Cargo.toml --all-targets --no-fail-fast -- --test-threads=1 --nocapture 2>&1 | tee /tmp/cargo-test.log
           status=${PIPESTATUS[0]}
           {
             echo "## cargo test result: exit ${status}"
