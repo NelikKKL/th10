@@ -348,7 +348,9 @@ bgm) через `web_register_resource`/VFS.
 
 ### ECL, геймплей, статистика, replay
 
-- [x] EclWorldAnchor
+- [x] EclWorldAnchor, Chain (`.hpp`+`.cpp` полностью: списки задач,
+      `RegisterCalc/RegisterDraw`, `MainRunCalcChain`/`MainRunDrawChain`,
+      глобалы `g_Chain`/`g_CriticalSections`/`g_ChainNestCounter`)
 - [~] EclVm (типы/enum/структуры из `EclVm.hpp`; `EclVm.cpp` ещё нет)
 - [~] EnemyGameState, EnemyCancel, ItemPowerDisplay (типы/заглушки; `.cpp` позже)
 - [x] EnemyPrimaryResources, ItemResources (header-view/глобал)

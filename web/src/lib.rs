@@ -59,6 +59,7 @@ pub mod EnemyPrimaryResources;
 pub mod ItemResources;
 pub mod ItemPowerDisplay;
 pub mod GameEffectUpdate;
+pub mod Chain;
 
 // ANM / render structures (headers batch; .cpp bodies are ported separately)
 pub mod D3d9View;
