@@ -84,6 +84,23 @@ pub mod AnmInt3Scale;
 pub mod AnmLoadedStartScript;
 pub mod AnmVmCreate;
 pub mod AnmVmStartScript;
+pub mod AnmDrawCallbacks;
+pub mod AnmRectangle;
+pub mod AnmSpecialVmCreate;
+pub mod AnmVmVertexBuffer;
+pub mod DecomphelpLeafTypes;
+pub mod StageAnimationSlots;
+pub mod StageCameraDefaults;
+pub mod StageDraw;
+pub mod StageLifecycle;
+pub mod StageScript;
+
+// Text rendering and transitions
+pub mod TextRenderer;
+pub mod TextBufferInvertAlpha;
+pub mod TextFontRelease;
+pub mod TextSurfaceComposite;
+pub mod TransitionEffect;
 
 // Gameplay: enemies, bullets, items, UI
 pub mod Enemy;
@@ -98,6 +115,7 @@ pub mod BulletRuntime;
 pub mod BulletDraw;
 pub mod BulletLifecycle;
 pub mod BulletCancelArea;
+pub mod Player;
 pub mod Gui;
 pub mod GuiDraw;
 pub mod GuiMessage;

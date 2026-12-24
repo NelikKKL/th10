@@ -395,6 +395,222 @@ impl D3d9DeviceView {
             }
         }
     }
+
+    // Thin null-safe vtable wrappers used by the AnmManager draw path. They
+    // keep the D3D9 call sites readable while preserving the original slots.
+    pub fn SetRenderState(&mut self, state: u32, value: u32) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).SetRenderState {
+                Some(f) => f(self as *mut D3d9DeviceView, state, value),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn SetSamplerState(&mut self, sampler: u32, state: u32, value: u32) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).SetSamplerState {
+                Some(f) => f(self as *mut D3d9DeviceView, sampler, state, value),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn SetTextureStageState(&mut self, stage: u32, state: u32, value: u32) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).SetTextureStageState {
+                Some(f) => f(self as *mut D3d9DeviceView, stage, state, value),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn SetFVF(&mut self, fvf: u32) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).SetFVF {
+                Some(f) => f(self as *mut D3d9DeviceView, fvf),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn SetTransform(&mut self, state: u32, matrix: *const c_void) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).SetTransform {
+                Some(f) => f(self as *mut D3d9DeviceView, state, matrix),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn DrawPrimitiveUP(
+        &mut self,
+        primitiveType: u32,
+        primitiveCount: u32,
+        vertices: *const c_void,
+        stride: u32,
+    ) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).DrawPrimitiveUP {
+                Some(f) => f(
+                    self as *mut D3d9DeviceView,
+                    primitiveType,
+                    primitiveCount,
+                    vertices,
+                    stride,
+                ),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn DrawPrimitive(
+        &mut self,
+        primitiveType: u32,
+        startVertex: u32,
+        primitiveCount: u32,
+    ) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).DrawPrimitive {
+                Some(f) => f(
+                    self as *mut D3d9DeviceView,
+                    primitiveType,
+                    startVertex,
+                    primitiveCount,
+                ),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn SetStreamSource(
+        &mut self,
+        stream: u32,
+        streamData: *mut c_void,
+        offsetInBytes: u32,
+        stride: u32,
+    ) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).SetStreamSource {
+                Some(f) => f(
+                    self as *mut D3d9DeviceView,
+                    stream,
+                    streamData,
+                    offsetInBytes,
+                    stride,
+                ),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn SetVertexShader(&mut self, vertexShader: *mut c_void) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).SetVertexShader {
+                Some(f) => f(self as *mut D3d9DeviceView, vertexShader),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn SetViewport(&mut self, viewport: *const c_void) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).SetViewport {
+                Some(f) => f(self as *mut D3d9DeviceView, viewport),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn CreateVertexBuffer(
+        &mut self,
+        length: u32,
+        usage: u32,
+        fvf: u32,
+        pool: u32,
+        vertexBuffer: *mut *mut D3d9VertexBufferView,
+        sharedHandle: *mut c_void,
+    ) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).CreateVertexBuffer {
+                Some(f) => f(
+                    self as *mut D3d9DeviceView,
+                    length,
+                    usage,
+                    fvf,
+                    pool,
+                    vertexBuffer,
+                    sharedHandle,
+                ),
+                None => -1,
+            }
+        }
+    }
+}
+
+impl D3d9VertexBufferView {
+    pub fn Lock(
+        &mut self,
+        offset: u32,
+        size: u32,
+        data: *mut *mut c_void,
+        flags: u32,
+    ) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).Lock {
+                Some(f) => f(self as *mut D3d9VertexBufferView, offset, size, data, flags),
+                None => -1,
+            }
+        }
+    }
+
+    pub fn Unlock(&mut self) -> i32 {
+        unsafe {
+            if self.vtable.is_null() {
+                return -1;
+            }
+            match (*self.vtable).Unlock {
+                Some(f) => f(self as *mut D3d9VertexBufferView),
+                None => -1,
+            }
+        }
+    }
 }
 
 // D3d9ViewConstants / D3D9_VIEW_* constants.

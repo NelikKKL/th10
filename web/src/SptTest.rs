@@ -183,13 +183,8 @@ impl ScriptViewerWorkerView {
     }
 }
 
-impl EclVmScriptDatabase {
-    // EclVm.cpp: EclVmScriptDatabase::CreateHost (not ported yet).
-    pub fn CreateHost(&mut self, name: *const u8) -> *mut EnemyEclHostBaseView {
-        let _ = name;
-        todo!("EclVm.cpp: EclVmScriptDatabase::CreateHost not ported yet")
-    }
-}
+// EclVmScriptDatabase::CreateHost is implemented in Enemy.rs (Enemy.cpp
+// target 0x00450500); the previous local todo!() stub was removed.
 
 // The real loader callback42BE10 ignores the context; declared dependency only.
 pub unsafe extern "C" fn SptTestLoadCallback() -> i32 {

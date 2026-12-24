@@ -6,10 +6,12 @@
 // AnmVm*InterpolationView evaluators, AnmRenderManagerView VM list/update/
 // allocation/removal helpers, AnmLoadedView::SetSprite,
 // SetAndExecuteScriptIndex, SetAndExecuteScriptIdx, AnmVmTimerView::Initialize/
-// Add, AnmMatrixView::SetIdentity, AnmVmLayerNodeView::InsertAfter and
-// AnmRenderManagerView::FindVm/MarkVmForDeletion. The interpreter
-// (ExecuteScript), draw path and ANM resource loading remain todo!() stubs
-// for the next batch.
+// Add, AnmMatrixView::SetIdentity, AnmVmLayerNodeView::InsertAfter,
+// AnmRenderManagerView::FindVm/MarkVmForDeletion, the complete ANM interpreter
+// (ExecuteScript), draw path (Draw/DrawInner/Draw2D/Draw3D/DrawMode6/7/...,
+// FlushVertexBuffer/SetupVertexBuffer, D3DX math), PulsingRadialTrail callbacks
+// and AsciiManagerView (initialize/queues/string draw). Only
+// AnmRenderManagerView::ReleaseAnm (ANM resource loading) remains a todo!().
 
 use core::ffi::c_void;
 use core::ops::{Add, AddAssign, Mul, Sub};
@@ -19,6 +21,15 @@ use crate::AnmVmId::AnmVmIdView;
 use crate::Rng::{g_AlternateRngView, g_RngView, RngView};
 use crate::D3d9View::{
     D3d9DeviceView, D3d9ImageInfoView, D3d9SurfaceView, D3d9TextureView, D3d9VertexBufferView,
+    D3D9_VIEW_BLEND_INVSRCALPHA, D3D9_VIEW_BLEND_ONE, D3D9_VIEW_FVF_DIFFUSE, D3D9_VIEW_FVF_TEX1,
+    D3D9_VIEW_FVF_XYZ, D3D9_VIEW_FVF_XYZRHW, D3D9_VIEW_POOL_MANAGED, D3D9_VIEW_PT_TRIANGLEFAN,
+    D3D9_VIEW_PT_TRIANGLELIST, D3D9_VIEW_PT_TRIANGLESTRIP, D3D9_VIEW_RS_DESTBLEND,
+    D3D9_VIEW_RS_TEXTUREFACTOR, D3D9_VIEW_RS_ZWRITEENABLE, D3D9_VIEW_SAMP_MAGFILTER,
+    D3D9_VIEW_SAMP_MINFILTER, D3D9_VIEW_TEXF_LINEAR, D3D9_VIEW_TEXF_POINT,
+    D3D9_VIEW_TOP_MODULATE, D3D9_VIEW_TOP_SELECTARG1, D3D9_VIEW_TA_DIFFUSE,
+    D3D9_VIEW_TA_TEXTURE, D3D9_VIEW_TA_TFACTOR, D3D9_VIEW_TS_TEXTURE0, D3D9_VIEW_TS_WORLD,
+    D3D9_VIEW_TSS_ALPHAARG1, D3D9_VIEW_TSS_ALPHAARG2, D3D9_VIEW_TSS_ALPHAOP,
+    D3D9_VIEW_TSS_COLORARG1, D3D9_VIEW_TSS_COLORARG2, D3D9_VIEW_TSS_COLOROP,
 };
 
 // ---------------------------------------------------------------------------
@@ -3748,11 +3759,171 @@ impl AnmLoadedView {
 }
 
 impl AnmVmView {
-    // AnmManager.cpp: AnmVmView::InitializePulsingRadialTrail (not ported yet;
-    // called only by ANM_OP_RENDER_MODE == 10).
+    // AnmManager.cpp: AnmVmView::InitializePulsingRadialTrail (target 0x004452F0).
+    // Allocates the 33-vertex radial fan payload and installs its update/draw
+    // callbacks. Called only by ANM_OP_RENDER_MODE == 10.
     pub fn InitializePulsingRadialTrail(&mut self) -> i32 {
-        todo!("AnmManager.cpp: AnmVmView::InitializePulsingRadialTrail not ported yet")
+        unsafe {
+            if !self.generatedVertices.is_null() {
+                // TODO(AnmManager.cpp): free(generatedVertices) with the layout
+                // matching the allocation site (ANM_OP_ALLOC_VERTICES uses a
+                // size derived from generatedVertexCount).
+                self.generatedVertices = null_mut();
+            }
+
+            let layout = std::alloc::Layout::new::<PulsingRadialTrailDataView>();
+            let ptr = std::alloc::alloc_zeroed(layout) as *mut PulsingRadialTrailDataView;
+            self.generatedVertices = ptr as *mut c_void;
+            self.positionCallback = Some(UpdatePulsingRadialTrail);
+            self.drawCallback = Some(DrawPulsingRadialTrail);
+
+            let data = &mut *ptr;
+            data.uvVelocity.x = (*core::ptr::addr_of_mut!(g_RngView))
+                .GetRandomF32Signed()
+                * (1.0f32 / 120.0f32);
+            data.uvVelocity.y = (*core::ptr::addr_of_mut!(g_RngView))
+                .GetRandomF32Signed()
+                * (1.0f32 / 120.0f32);
+
+            let mut angle = -3.1415927f32;
+            let mut vertex = data.vertices.as_mut_ptr();
+            let start = self.position + self.positionOffset;
+            (*vertex).x = start.x;
+            (*vertex).y = start.y;
+            (*vertex).z = start.z;
+            (*vertex).rhw = 1.0f32;
+            (*vertex).uv.x = 0.5f32;
+            (*vertex).uv.y = 0.5f32;
+            vertex = vertex.add(1);
+
+            let mut radialVelocity = (*core::ptr::addr_of_mut!(g_RngView))
+                .GetRandomF32Signed()
+                * (1.0f32 / 15.0f32);
+            let mut i = 1;
+            while i < 32 {
+                if angle >= 3.1415927f32 {
+                    angle -= 6.2831855f32;
+                }
+
+                (*vertex).rhw = 1.0f32;
+                let mut direction = AnmFloat3View::new();
+                direction.FromAngleMagnitude(angle, 0.5f32);
+                (*vertex).z = 0.0f32;
+                (*vertex).uv.x = direction.x + 0.5f32;
+                (*vertex).uv.y = direction.y + 0.5f32;
+
+                data.radii[i] = (*core::ptr::addr_of_mut!(g_RngView))
+                    .GetRandomF32Signed()
+                    * 8.0f32
+                    + 80.0f32;
+                data.radialVelocities[i] = radialVelocity;
+                radialVelocity += (*core::ptr::addr_of_mut!(g_RngView))
+                    .GetRandomF32Signed()
+                    * (1.0f32 / 30.0f32);
+                if radialVelocity < -(1.0f32 / 15.0f32) {
+                    radialVelocity = -(1.0f32 / 15.0f32);
+                } else if radialVelocity > (1.0f32 / 15.0f32) {
+                    radialVelocity = 1.0f32 / 15.0f32;
+                }
+
+                let mut position = AnmFloat3View::new();
+                position.FromAngleMagnitude(angle, data.radii[i]);
+                let position = position + (self.position + self.positionOffset);
+                (*vertex).x = position.x;
+                (*vertex).y = position.y;
+                (*vertex).z = position.z;
+                vertex = vertex.add(1);
+                angle += 0.2026834041f32;
+                i += 1;
+            }
+
+            0
+        }
     }
+}
+
+// AnmManager.cpp: UpdatePulsingRadialTrail (target 0x00445620).
+// Advances the ring radii and scrolls its UVs. TH10 uses the X velocity for
+// both U and V, including the center vertex.
+pub unsafe extern "system" fn UpdatePulsingRadialTrail(vm: *mut AnmVmView) -> i32 {
+    if vm.is_null() {
+        return 0;
+    }
+    let data = (*vm).generatedVertices as *mut PulsingRadialTrailDataView;
+    if data.is_null() {
+        return 0;
+    }
+    let angleStep = 0.2026834041f32;
+    let mut angle = -3.1415927f32;
+    let add = (*vm).position + (*vm).positionOffset;
+    let vertex = (*data).vertices.as_mut_ptr();
+
+    (*vertex).x = add.x;
+    (*vertex).y = add.y;
+    (*vertex).z = add.z;
+
+    (*vertex).uv.x += (*data).uvVelocity.x;
+    if (*vertex).uv.x < 0.0f32 {
+        for j in 0..33 {
+            (*data).vertices[j].uv.x += 1.0f32;
+        }
+    }
+    (*vertex).uv.y += (*data).uvVelocity.x;
+    if (*vertex).uv.y < 0.0f32 {
+        for j in 0..33 {
+            (*data).vertices[j].uv.y += 1.0f32;
+        }
+    }
+    (*vertex).set_color((*vm).primaryColor.raw());
+    let mut v = vertex.add(1);
+
+    let mut i = 1;
+    while i < 32 {
+        (*v).uv.x += (*data).uvVelocity.x;
+        if (*v).uv.x < 0.0f32 {
+            for j in 0..33 {
+                (*data).vertices[j].uv.x += 1.0f32;
+            }
+        }
+        (*v).uv.y += (*data).uvVelocity.x;
+        if (*v).uv.y < 0.0f32 {
+            for j in 0..33 {
+                (*data).vertices[j].uv.y += 1.0f32;
+            }
+        }
+
+        (*v).set_color((*vm).primaryColor.raw());
+        (*v).diffuse.set_alpha(0);
+        (*data).radii[i] += (*data).radialVelocities[i];
+        let mut polar = AnmFloat3View::new();
+        polar.FromAngleMagnitude(angle, (*data).radii[i]);
+        // FromAngleMagnitude writes only X/Y; the original += on the vertex's
+        // Float3 view adds the position Z to the existing vertex Z as well.
+        (*v).x = polar.x;
+        (*v).y = polar.y;
+        (*v).x += add.x;
+        (*v).y += add.y;
+        (*v).z += add.z;
+        v = v.add(1);
+        angle += angleStep;
+        i += 1;
+    }
+
+    *v = (*data).vertices[1];
+    0
+}
+
+// AnmManager.cpp: DrawPulsingRadialTrail (target 0x00445880).
+// Submits the generated fan as 31 triangles.
+pub unsafe extern "system" fn DrawPulsingRadialTrail(vm: *mut AnmVmView) -> i32 {
+    if !vm.is_null() {
+        let data = (*vm).generatedVertices as *mut PulsingRadialTrailDataView;
+        let manager = g_AnmRenderManagerView;
+        if !manager.is_null() && !data.is_null() {
+            (*manager).DrawTexturedTriangleFan(vm, (*data).vertices.as_mut_ptr(), 33);
+        }
+    }
+    0
 }
 
 // VM tree/list management, lifecycle and update helpers from AnmManager.cpp.
@@ -4367,6 +4538,2386 @@ pub fn PlayerMarkManagedVmPendingWithManager(manager: *mut AnmRenderManagerView,
     unsafe {
         (*manager).MarkVmForDeletion(AnmVmIdView::from_value(vmId as i32));
     }
+}
+
+// ---------------------------------------------------------------------------
+// AnmManager.cpp: draw path (targets 0x004423C0..0x0044526C), thumbnails of
+// the D3DX math and the AsciiManagerView text queue/string renderer.
+// D3D9 calls go through the D3d9View vtables (guarded for a null device so
+// offline tests do not invoke Direct3D).
+// ---------------------------------------------------------------------------
+
+pub const g_AnmHalfPixel: f32 = 0.5f32;
+
+// AnmManager.cpp: MixAnmColor (target 0x004423C0).
+// Multiplies two color channels with 7-bit normalization and saturates to one
+// byte.
+pub fn MixAnmColor(source: u8, multiplier: u8) -> u8 {
+    let mut mixed = (source as u32 * multiplier as u32) / 128u32;
+    if mixed >= 256u32 {
+        mixed = 255u32;
+    }
+    mixed as u8
+}
+
+#[inline]
+fn anm_set_render_state(state: u32, value: u32) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).SetRenderState(state, value);
+        }
+    }
+}
+
+#[inline]
+fn anm_set_sampler_state(sampler: u32, state: u32, value: u32) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).SetSamplerState(sampler, state, value);
+        }
+    }
+}
+
+#[inline]
+fn anm_set_tss(stage: u32, state: u32, value: u32) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).SetTextureStageState(stage, state, value);
+        }
+    }
+}
+
+#[inline]
+fn anm_set_fvf(fvf: u32) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).SetFVF(fvf);
+        }
+    }
+}
+
+#[inline]
+fn anm_set_transform(state: u32, matrix: *const c_void) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).SetTransform(state, matrix);
+        }
+    }
+}
+
+#[inline]
+fn anm_draw_primitive_up(
+    primitiveType: u32,
+    primitiveCount: u32,
+    vertices: *const c_void,
+    stride: u32,
+) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).DrawPrimitiveUP(primitiveType, primitiveCount, vertices, stride);
+        }
+    }
+}
+
+#[inline]
+fn anm_draw_primitive(primitiveType: u32, startVertex: u32, primitiveCount: u32) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).DrawPrimitive(primitiveType, startVertex, primitiveCount);
+        }
+    }
+}
+
+#[inline]
+fn anm_set_stream_source(stream: u32, data: *mut c_void, offset: u32, stride: u32) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).SetStreamSource(stream, data, offset, stride);
+        }
+    }
+}
+
+#[inline]
+fn anm_set_texture(stage: u32, texture: *mut c_void) {
+    unsafe {
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).SetTexture(stage, texture);
+        }
+    }
+}
+
+// Standard D3DX9 row-major matrix / vector helpers (no D3DX dependency).
+fn d3dx_matrix_rotation_x(angle: f32) -> AnmMatrixView {
+    let sine = (angle as f64).sin() as f32;
+    let cosine = (angle as f64).cos() as f32;
+    let mut m = AnmMatrixView::new();
+    m.values[0] = 1.0f32;
+    m.values[5] = cosine;
+    m.values[6] = sine;
+    m.values[9] = -sine;
+    m.values[10] = cosine;
+    m.values[15] = 1.0f32;
+    m
+}
+
+fn d3dx_matrix_rotation_y(angle: f32) -> AnmMatrixView {
+    let sine = (angle as f64).sin() as f32;
+    let cosine = (angle as f64).cos() as f32;
+    let mut m = AnmMatrixView::new();
+    m.values[0] = cosine;
+    m.values[2] = -sine;
+    m.values[5] = 1.0f32;
+    m.values[8] = sine;
+    m.values[10] = cosine;
+    m.values[15] = 1.0f32;
+    m
+}
+
+fn d3dx_matrix_rotation_z(angle: f32) -> AnmMatrixView {
+    let sine = (angle as f64).sin() as f32;
+    let cosine = (angle as f64).cos() as f32;
+    let mut m = AnmMatrixView::new();
+    m.values[0] = cosine;
+    m.values[1] = sine;
+    m.values[4] = -sine;
+    m.values[5] = cosine;
+    m.values[10] = 1.0f32;
+    m.values[15] = 1.0f32;
+    m
+}
+
+// D3DXMatrixMultiply (out = a * b, row-major storage).
+fn d3dx_matrix_multiply(a: &AnmMatrixView, b: &AnmMatrixView) -> AnmMatrixView {
+    let mut out = AnmMatrixView::new();
+    let mut row = 0usize;
+    while row < 4 {
+        let mut col = 0usize;
+        while col < 4 {
+            out.values[row * 4 + col] = a.values[row * 4] * b.values[col]
+                + a.values[row * 4 + 1] * b.values[4 + col]
+                + a.values[row * 4 + 2] * b.values[8 + col]
+                + a.values[row * 4 + 3] * b.values[12 + col];
+            col += 1;
+        }
+        row += 1;
+    }
+    out
+}
+
+// D3DXVec3TransformCoord.
+fn d3dx_vec3_transform_coord(v: &AnmFloat3View, m: &AnmMatrixView) -> AnmFloat3View {
+    let x = v.x;
+    let y = v.y;
+    let z = v.z;
+    let w = x * m.values[3] + y * m.values[7] + z * m.values[11] + m.values[15];
+    AnmFloat3View::from_xyz(
+        (x * m.values[0] + y * m.values[4] + z * m.values[8] + m.values[12]) / w,
+        (x * m.values[1] + y * m.values[5] + z * m.values[9] + m.values[13]) / w,
+        (x * m.values[2] + y * m.values[6] + z * m.values[10] + m.values[14]) / w,
+    )
+}
+
+// D3DXVec3Project.
+fn d3dx_vec3_project(
+    p: &AnmFloat3View,
+    viewport: &AnmViewportView,
+    proj: &AnmMatrixView,
+    view: &AnmMatrixView,
+    world: &AnmMatrixView,
+) -> AnmFloat3View {
+    let mut v = d3dx_vec3_transform_coord(p, world);
+    v = d3dx_vec3_transform_coord(&v, view);
+    v = d3dx_vec3_transform_coord(&v, proj);
+    AnmFloat3View::from_xyz(
+        (v.x + 1.0f32) * (viewport.width as f32) / 2.0f32 + viewport.x as f32,
+        (-v.y + 1.0f32) * (viewport.height as f32) / 2.0f32 + viewport.y as f32,
+        v.z * (viewport.maxZ - viewport.minZ) + viewport.minZ,
+    )
+}
+
+// D3DXVec4Transform.
+fn d3dx_vec4_transform(v: &AnmFloat4View, m: &AnmMatrixView) -> AnmFloat4View {
+    AnmFloat4View::from_xyzw(
+        v.x * m.values[0] + v.y * m.values[4] + v.z * m.values[8] + v.w * m.values[12],
+        v.x * m.values[1] + v.y * m.values[5] + v.z * m.values[9] + v.w * m.values[13],
+        v.x * m.values[2] + v.y * m.values[6] + v.z * m.values[10] + v.w * m.values[14],
+        v.x * m.values[3] + v.y * m.values[7] + v.z * m.values[11] + v.w * m.values[15],
+    )
+}
+
+// AnmManager.cpp: static __forceinline float AnmFloat3Length(...)
+fn AnmFloat3Length(value: &AnmFloat3View) -> f32 {
+    let sum = value.x * value.x + value.y * value.y + value.z * value.z;
+    (sum as f64).sqrt() as f32
+}
+
+// AnmManager.cpp: AnmRenderManagerView::TranslateRotation (target 0x00443680).
+// Applies the renderer's 2D rotation and translation to one shared vertex.
+pub fn TranslateRotation(
+    vertex: &mut AnmRenderVertexView,
+    x: f32,
+    y: f32,
+    sine: f32,
+    cosine: f32,
+    xOffset: f32,
+    yOffset: f32,
+) {
+    vertex.x = x * cosine - y * sine + xOffset;
+    vertex.y = x * sine + y * cosine + yOffset;
+}
+
+impl AnmRenderManagerView {
+    // AnmManager.cpp: AnmRenderManagerView::ReleaseAnm
+    // (ANM resource loading is not ported in this batch. PreloadAnm already
+    // exists as an inherent stub in BulletManager.rs, so it is not duplicated
+    // here; AsciiManagerView::Initialize calls that stub.)
+    pub fn ReleaseAnm(&mut self, index: i32) {
+        let _ = index;
+        todo!("AnmManager.cpp: AnmRenderManagerView::ReleaseAnm not ported yet")
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::SetupVertexBuffer (target 0x004462F0)
+    // Builds the fixed -128..+128 XYZ/UV quad, mirrors it to the background
+    // quad storage, uploads it into a managed vertex buffer and binds the
+    // stream with a 0x14-byte stride.
+    pub fn SetupVertexBuffer(&mut self) {
+        unsafe {
+            let q = self.untexturedVertices.as_mut_ptr();
+            (*q.add(0)).x = -128.0f32;
+            (*q.add(2)).x = -128.0f32;
+            (*q.add(3)).x = 128.0f32;
+            (*q.add(1)).x = 128.0f32;
+            (*q.add(0)).y = -128.0f32;
+            (*q.add(1)).y = -128.0f32;
+            (*q.add(3)).y = 128.0f32;
+            (*q.add(2)).y = 128.0f32;
+            (*q.add(3)).z = 0.0f32;
+            (*q.add(2)).z = 0.0f32;
+            (*q.add(1)).z = 0.0f32;
+            (*q.add(0)).z = 0.0f32;
+            (*q.add(2)).u = 0.0f32;
+            (*q.add(0)).u = 0.0f32;
+            (*q.add(3)).u = 1.0f32;
+            (*q.add(1)).u = 1.0f32;
+            (*q.add(1)).v = 0.0f32;
+            (*q.add(0)).v = 0.0f32;
+            (*q.add(3)).v = 1.0f32;
+            (*q.add(2)).v = 1.0f32;
+
+            let bg = g_AnmBackgroundQuadVertices.as_mut_ptr();
+            for i in 0..4 {
+                (*bg.add(i)).x = (*q.add(i)).x;
+                (*bg.add(i)).y = (*q.add(i)).y;
+                (*bg.add(i)).z = (*q.add(i)).z;
+                (*bg.add(i)).u = (*q.add(i)).u;
+                (*bg.add(i)).v = (*q.add(i)).v;
+            }
+
+            let bytes = core::mem::size_of::<[AnmUntexturedVertexView; 4]>() as u32;
+            let device = g_Direct3DDevice;
+            if !device.is_null() {
+                (*device).CreateVertexBuffer(
+                    bytes,
+                    0,
+                    D3D9_VIEW_FVF_XYZ | D3D9_VIEW_FVF_TEX1,
+                    D3D9_VIEW_POOL_MANAGED,
+                    &mut self.quadVertexBuffer,
+                    null_mut(),
+                );
+                let vb = self.quadVertexBuffer;
+                if !vb.is_null() {
+                    let mut locked: *mut c_void = null_mut();
+                    (*vb).Lock(0, 0, &mut locked, 0);
+                    if !locked.is_null() {
+                        ptr::copy_nonoverlapping(
+                            self.untexturedVertices.as_ptr() as *const u8,
+                            locked as *mut u8,
+                            bytes as usize,
+                        );
+                    }
+                    (*vb).Unlock();
+                }
+                (*device).SetStreamSource(
+                    0,
+                    self.quadVertexBuffer as *mut c_void,
+                    0,
+                    core::mem::size_of::<AnmUntexturedVertexView>() as u32,
+                );
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawLayer (target 0x00448980)
+    // Walks one transient layer. Removal-marked VMs are not drawn; each
+    // surviving VM may update its generated draw payload first.
+    pub fn DrawLayer(&mut self, layer: i32) -> i32 {
+        unsafe {
+            let mut vm = self.drawLayerSentinels[layer as usize].nextInDrawLayer;
+            while !vm.is_null() {
+                if ((*vm).flags35C & 0x0400_0000u32) == 0 {
+                    if let Some(drawCallback) = (*vm).drawCallback {
+                        drawCallback(vm);
+                    }
+                    self.Draw(vm);
+                }
+                vm = (*vm).nextInDrawLayer;
+            }
+        }
+        1
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::SetRenderStateForVm3D (0x004423E0)
+    pub fn SetRenderStateForVm3D(&mut self, vm: *mut AnmVmView) {
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            if self.currentBlendMode as u32 != (*vm).blendMode() {
+                self.FlushVertexBuffer();
+                self.currentBlendMode = (*vm).blendMode() as u8;
+                match self.currentBlendMode {
+                    0 => anm_set_render_state(
+                        D3D9_VIEW_RS_DESTBLEND,
+                        D3D9_VIEW_BLEND_INVSRCALPHA,
+                    ),
+                    1 => anm_set_render_state(
+                        D3D9_VIEW_RS_DESTBLEND,
+                        D3D9_VIEW_BLEND_ONE,
+                    ),
+                    2 => anm_set_render_state(
+                        D3D9_VIEW_RS_DESTBLEND,
+                        D3D9_VIEW_BLEND_ONE,
+                    ),
+                    _ => {}
+                }
+            }
+
+            let mut color = if (*vm).useSecondaryColor() != 0 {
+                (*vm).secondaryColor
+            } else {
+                (*vm).primaryColor
+            };
+            if self.useMixColor != 0 {
+                let mix = self.mixColor;
+                let red = color.red();
+                let green = color.green();
+                let blue = color.blue();
+                let alpha = color.alpha();
+                color.set_red(MixAnmColor(red, mix.red()));
+                color.set_green(MixAnmColor(green, mix.green()));
+                color.set_blue(MixAnmColor(blue, mix.blue()));
+                color.set_alpha(MixAnmColor(alpha, mix.alpha()));
+            }
+
+            if self.currentTextureFactor != color.raw() {
+                self.FlushVertexBuffer();
+                self.currentTextureFactor = color.raw();
+                anm_set_render_state(D3D9_VIEW_RS_TEXTUREFACTOR, self.currentTextureFactor);
+            }
+
+            if self.currentTextureFilter as u32 != (*vm).usePointTextureFilter() {
+                self.FlushVertexBuffer();
+                self.currentTextureFilter = (*vm).usePointTextureFilter() as u8;
+
+                if self.currentTextureFilter == 0 {
+                    anm_set_sampler_state(
+                        0,
+                        D3D9_VIEW_SAMP_MAGFILTER,
+                        D3D9_VIEW_TEXF_LINEAR,
+                    );
+                    anm_set_sampler_state(
+                        0,
+                        D3D9_VIEW_SAMP_MINFILTER,
+                        D3D9_VIEW_TEXF_LINEAR,
+                    );
+                } else {
+                    anm_set_sampler_state(
+                        0,
+                        D3D9_VIEW_SAMP_MAGFILTER,
+                        D3D9_VIEW_TEXF_POINT,
+                    );
+                    anm_set_sampler_state(
+                        0,
+                        D3D9_VIEW_SAMP_MINFILTER,
+                        D3D9_VIEW_TEXF_POINT,
+                    );
+                }
+            }
+
+            self.renderStateChangesThisFrame = self.renderStateChangesThisFrame.wrapping_add(1);
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::SetRenderStateForVm (0x004425A0)
+    pub fn SetRenderStateForVm(&mut self, vm: *mut AnmVmView) {
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            if self.currentBlendMode as u32 != (*vm).blendMode() {
+                self.FlushVertexBuffer();
+                self.currentBlendMode = (*vm).blendMode() as u8;
+                match self.currentBlendMode {
+                    0 => anm_set_render_state(
+                        D3D9_VIEW_RS_DESTBLEND,
+                        D3D9_VIEW_BLEND_INVSRCALPHA,
+                    ),
+                    1 => anm_set_render_state(
+                        D3D9_VIEW_RS_DESTBLEND,
+                        D3D9_VIEW_BLEND_ONE,
+                    ),
+                    _ => {}
+                }
+            }
+
+            if self.currentTextureFilter as u32 != (*vm).usePointTextureFilter() {
+                self.FlushVertexBuffer();
+                self.currentTextureFilter = (*vm).usePointTextureFilter() as u8;
+
+                if self.currentTextureFilter == 0 {
+                    anm_set_sampler_state(
+                        0,
+                        D3D9_VIEW_SAMP_MAGFILTER,
+                        D3D9_VIEW_TEXF_LINEAR,
+                    );
+                    anm_set_sampler_state(
+                        0,
+                        D3D9_VIEW_SAMP_MINFILTER,
+                        D3D9_VIEW_TEXF_LINEAR,
+                    );
+                } else {
+                    anm_set_sampler_state(
+                        0,
+                        D3D9_VIEW_SAMP_MAGFILTER,
+                        D3D9_VIEW_TEXF_POINT,
+                    );
+                    anm_set_sampler_state(
+                        0,
+                        D3D9_VIEW_SAMP_MINFILTER,
+                        D3D9_VIEW_TEXF_POINT,
+                    );
+                }
+            }
+
+            self.renderStateChangesThisFrame = self.renderStateChangesThisFrame.wrapping_add(1);
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawInner (target 0x00442670)
+    pub fn DrawInner(&mut self, vm: *mut AnmVmView, flags: i32) -> i32 {
+        if vm.is_null() {
+            return 0;
+        }
+        unsafe {
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            let shakeX = self.screenShakeX;
+            let shakeY = self.screenShakeY;
+            for i in 0..4 {
+                (*q.add(i)).x += shakeX;
+                (*q.add(i)).y += shakeY;
+            }
+
+            if (flags & 1) != 0 {
+                // Non-x86 branch of the original inline block (the x87 asm
+                // path is target-specific FRNDINT/fsub, equivalent to
+                // floor(x + 0.5) - 0.5 for the values used here).
+                let maxX = ((*q.add(0)).x + 0.5f32).floor() - g_AnmHalfPixel;
+                let minX = ((*q.add(1)).x + 0.5f32).floor() - g_AnmHalfPixel;
+                let maxY = ((*q.add(0)).y + 0.5f32).floor() - g_AnmHalfPixel;
+                let minY = ((*q.add(2)).y + 0.5f32).floor() - g_AnmHalfPixel;
+                (*q.add(2)).y = minY;
+                (*q.add(3)).y = minY;
+                (*q.add(0)).y = maxY;
+                (*q.add(1)).y = maxY;
+                (*q.add(1)).x = minX;
+                (*q.add(3)).x = minX;
+                (*q.add(0)).x = maxX;
+                (*q.add(2)).x = maxX;
+            }
+
+            let sprite = (*vm).loadedSprite;
+            if sprite.is_null() {
+                return 0;
+            }
+            let uStart = (*sprite).uStart + (*vm).uvScrollX;
+            let uEnd = (*sprite).uEnd + (*vm).uvScrollX;
+            let vStart = (*sprite).vStart + (*vm).uvScrollY;
+            let vEnd = (*sprite).vEnd + (*vm).uvScrollY;
+            (*q.add(0)).uv.x = uStart;
+            (*q.add(2)).uv.x = uStart;
+            (*q.add(1)).uv.x = uEnd;
+            (*q.add(3)).uv.x = uEnd;
+            (*q.add(0)).uv.y = vStart;
+            (*q.add(1)).uv.y = vStart;
+            (*q.add(2)).uv.y = vEnd;
+            (*q.add(3)).uv.y = vEnd;
+
+            let mut maxX = if (*q.add(0)).x > (*q.add(1)).x {
+                (*q.add(0)).x
+            } else {
+                (*q.add(1)).x
+            };
+            let v2x = (*q.add(2)).x;
+            if v2x > maxX {
+                maxX = v2x;
+            }
+            let v3x = (*q.add(3)).x;
+            if v3x > maxX {
+                maxX = v3x;
+            }
+
+            let mut maxY = if (*q.add(0)).y > (*q.add(1)).y {
+                (*q.add(0)).y
+            } else {
+                (*q.add(1)).y
+            };
+            let v2y = (*q.add(2)).y;
+            if v2y > maxY {
+                maxY = v2y;
+            }
+            let v3y = (*q.add(3)).y;
+            if v3y > maxY {
+                maxY = v3y;
+            }
+
+            let mut minX = if (*q.add(0)).x < (*q.add(1)).x {
+                (*q.add(0)).x
+            } else {
+                (*q.add(1)).x
+            };
+            if v2x < minX {
+                minX = v2x;
+            }
+            if v3x < minX {
+                minX = v3x;
+            }
+
+            let mut minY = if (*q.add(0)).y < (*q.add(1)).y {
+                (*q.add(0)).y
+            } else {
+                (*q.add(1)).y
+            };
+            if v2y < minY {
+                minY = v2y;
+            }
+            if v3y < minY {
+                minY = v3y;
+            }
+
+            let viewportOwner = g_AnmViewportOwner;
+            if !viewportOwner.is_null() {
+                let vp = (*viewportOwner).viewport;
+                if maxX < vp.x as f32
+                    || maxY < vp.y as f32
+                    || minX > vp.x.wrapping_add(vp.width) as f32
+                    || minY > vp.y.wrapping_add(vp.height) as f32
+                {
+                    return 0;
+                }
+            }
+
+            let texture = (*sprite).texture as *mut c_void;
+            if self.currentTexture != texture {
+                self.currentTexture = texture;
+                self.FlushVertexBuffer();
+                anm_set_texture(0, self.currentTexture);
+            }
+
+            if self.currentVertexShader != 1 {
+                self.FlushVertexBuffer();
+                self.currentVertexShader = 1;
+            }
+
+            if (flags & 2) == 0 {
+                let mut color = if (*vm).useSecondaryColor() != 0 {
+                    (*vm).secondaryColor
+                } else {
+                    (*vm).primaryColor
+                };
+                if self.useMixColor != 0 {
+                    let mix = self.mixColor;
+                    let red = color.red();
+                    let green = color.green();
+                    let blue = color.blue();
+                    let alpha = color.alpha();
+                    color.set_red(MixAnmColor(red, mix.red()));
+                    color.set_green(MixAnmColor(green, mix.green()));
+                    color.set_blue(MixAnmColor(blue, mix.blue()));
+                    color.set_alpha(MixAnmColor(alpha, mix.alpha()));
+                }
+                for i in 0..4 {
+                    (*q.add(i)).set_color(color.raw());
+                }
+            }
+
+            self.SetRenderStateForVm(vm);
+            self.AddSpriteToDrawBuffer(q);
+            0
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::ClearVertexBuffer (0x00442F30)
+    pub fn ClearVertexBuffer(&mut self) {
+        self.spritesToDraw = 0;
+        let base = self.vertexBuffer.as_mut_ptr();
+        self.vertexBufferStart = base;
+        self.vertexBufferEnd = base;
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::FlushVertexBuffer (0x00442F50)
+    pub fn FlushVertexBuffer(&mut self) {
+        if self.spritesToDraw == 0 {
+            return;
+        }
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAARG2, D3D9_VIEW_TA_DIFFUSE);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLORARG2, D3D9_VIEW_TA_DIFFUSE);
+        anm_set_fvf(D3D9_VIEW_FVF_XYZRHW | D3D9_VIEW_FVF_DIFFUSE | D3D9_VIEW_FVF_TEX1);
+        anm_draw_primitive_up(
+            D3D9_VIEW_PT_TRIANGLELIST,
+            self.spritesToDraw.wrapping_mul(2),
+            self.vertexBufferStart as *const c_void,
+            core::mem::size_of::<AnmRenderVertexView>() as u32,
+        );
+        self.vertexBufferStart = self.vertexBufferEnd;
+        self.spritesToDraw = 0;
+        self.flushesThisFrame = self.flushesThisFrame.wrapping_add(1);
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::AddSpriteToDrawBuffer (0x00442FE0)
+    pub fn AddSpriteToDrawBuffer(&mut self, vertices: *mut AnmRenderVertexView) -> i32 {
+        if vertices.is_null() {
+            return 0;
+        }
+        unsafe {
+            let end = self.vertexBufferEnd;
+            if end.is_null() {
+                return 0;
+            }
+            *end.add(0) = *vertices.add(0);
+            *end.add(1) = *vertices.add(1);
+            *end.add(2) = *vertices.add(2);
+            *end.add(3) = *vertices.add(1);
+            *end.add(4) = *vertices.add(2);
+            *end.add(5) = *vertices.add(3);
+            self.vertexBufferEnd = end.add(6);
+            self.spritesToDraw = self.spritesToDraw.wrapping_add(1);
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawNoRotation (target 0x00443080)
+    pub fn DrawNoRotation(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            let spriteWidth = (*vm).spriteWidth * (*vm).scaleX;
+            let spriteHeight = (*vm).spriteHeight * (*vm).scaleY;
+            let spriteHalfHeight = spriteHeight * 0.5f32;
+
+            match (*vm).renderStateA() {
+                1 => {
+                    (*q.add(0)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x;
+                    (*q.add(2)).x = (*q.add(0)).x;
+                    (*q.add(1)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x
+                        + spriteWidth;
+                    (*q.add(3)).x = (*q.add(1)).x;
+                }
+                0 => {
+                    let x = ((*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x
+                        - spriteWidth * 0.5f32)
+                        .floor();
+                    (*q.add(0)).x = x;
+                    (*q.add(2)).x = x;
+                    (*q.add(1)).x = x + spriteWidth;
+                    (*q.add(3)).x = x + spriteWidth;
+                }
+                2 => {
+                    (*q.add(0)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x
+                        - spriteWidth;
+                    (*q.add(2)).x = (*q.add(0)).x;
+                    (*q.add(1)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x;
+                    (*q.add(3)).x = (*q.add(1)).x;
+                }
+                _ => {}
+            }
+
+            match (*vm).renderStateB() {
+                1 => {
+                    (*q.add(0)).y = (*vm).position.y
+                        + (*vm).positionOffset.y
+                        + (*vm).alternatePosition.y;
+                    (*q.add(1)).y = (*q.add(0)).y;
+                    (*q.add(2)).y = (*vm).position.y
+                        + (*vm).positionOffset.y
+                        + (*vm).alternatePosition.y
+                        + spriteHeight;
+                    (*q.add(3)).y = (*q.add(2)).y;
+                }
+                0 => {
+                    let y = ((*vm).position.y
+                        + (*vm).positionOffset.y
+                        + (*vm).alternatePosition.y
+                        - spriteHalfHeight)
+                        .floor();
+                    (*q.add(0)).y = y;
+                    (*q.add(1)).y = y;
+                    (*q.add(2)).y = y + spriteHeight;
+                    (*q.add(3)).y = y + spriteHeight;
+                }
+                2 => {
+                    (*q.add(0)).y = (*vm).position.y
+                        + (*vm).positionOffset.y
+                        + (*vm).alternatePosition.y
+                        - spriteHeight;
+                    (*q.add(1)).y = (*q.add(0)).y;
+                    (*q.add(2)).y = (*vm).position.y
+                        + (*vm).positionOffset.y
+                        + (*vm).alternatePosition.y;
+                    (*q.add(3)).y = (*q.add(2)).y;
+                }
+                _ => {}
+            }
+
+            let z = (*vm).alternatePosition.z + (*vm).positionOffset.z + (*vm).position.z;
+            (*q.add(0)).z = z;
+            (*q.add(1)).z = z;
+            (*q.add(2)).z = z;
+            (*q.add(3)).z = z;
+            self.DrawInner(vm, 1)
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawNoRotationNoRound (0x00443290)
+    pub fn DrawNoRotationNoRound(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            let spriteWidth = (*vm).spriteWidth * (*vm).scaleX;
+            let spriteHeight = (*vm).spriteHeight * (*vm).scaleY;
+            let spriteHalfHeight = spriteHeight * 0.5f32;
+
+            match (*vm).renderStateA() {
+                1 => {
+                    (*q.add(0)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x;
+                    (*q.add(2)).x = (*q.add(0)).x;
+                    (*q.add(1)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x
+                        + spriteWidth;
+                    (*q.add(3)).x = (*q.add(1)).x;
+                }
+                0 => {
+                    (*q.add(0)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x
+                        - spriteWidth * 0.5f32;
+                    (*q.add(2)).x = (*q.add(0)).x;
+                    (*q.add(1)).x = (*q.add(0)).x + spriteWidth;
+                    (*q.add(3)).x = (*q.add(1)).x;
+                }
+                2 => {
+                    (*q.add(0)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x
+                        - spriteWidth;
+                    (*q.add(2)).x = (*q.add(0)).x;
+                    (*q.add(1)).x = (*vm).position.x
+                        + (*vm).positionOffset.x
+                        + (*vm).alternatePosition.x;
+                    (*q.add(3)).x = (*q.add(1)).x;
+                }
+                _ => {}
+            }
+
+            match (*vm).renderStateB() {
+                1 => {
+                    let mut y = (*vm).alternatePosition.y;
+                    y += (*vm).position.y;
+                    y += (*vm).positionOffset.y;
+                    (*q.add(0)).y = y;
+                    (*q.add(1)).y = y;
+                    let mut y = (*vm).alternatePosition.y;
+                    y += (*vm).position.y;
+                    y += spriteHeight;
+                    y += (*vm).positionOffset.y;
+                    (*q.add(2)).y = y;
+                    (*q.add(3)).y = y;
+                }
+                0 => {
+                    let y = (*vm).position.y
+                        + (*vm).positionOffset.y
+                        + (*vm).alternatePosition.y
+                        - spriteHalfHeight;
+                    (*q.add(0)).y = y;
+                    (*q.add(1)).y = y;
+                    (*q.add(2)).y = y + spriteHeight;
+                    (*q.add(3)).y = y + spriteHeight;
+                }
+                2 => {
+                    let mut y = (*vm).alternatePosition.y;
+                    y += (*vm).position.y;
+                    y += (*vm).positionOffset.y;
+                    y -= spriteHeight;
+                    (*q.add(0)).y = y;
+                    (*q.add(1)).y = y;
+                    let mut y = (*vm).alternatePosition.y;
+                    y += (*vm).position.y;
+                    y += (*vm).positionOffset.y;
+                    (*q.add(2)).y = y;
+                    (*q.add(3)).y = y;
+                }
+                _ => {}
+            }
+
+            // TH10's no-round path intentionally reads alternatePosition.y
+            // here; the rounded sibling above reads alternatePosition.z.
+            let z = (*vm).alternatePosition.y + (*vm).positionOffset.z + (*vm).position.z;
+            (*q.add(0)).z = z;
+            (*q.add(1)).z = z;
+            (*q.add(2)).z = z;
+            (*q.add(3)).z = z;
+            self.DrawInner(vm, 0)
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::Draw2D (target 0x004436C0)
+    pub fn Draw2D(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            if (*vm).rotation.z == 0.0f32 {
+                return self.DrawNoRotationNoRound(vm);
+            }
+
+            let rotation = (*vm).rotation.z;
+            let cosine = (rotation as f64).cos() as f32;
+            let sine = (rotation as f64).sin() as f32;
+
+            let xOffset = (*vm).alternatePosition.x
+                + (*vm).positionOffset.x
+                + (*vm).position.x;
+            let yOffset = (*vm).alternatePosition.y
+                + (*vm).positionOffset.y
+                + (*vm).position.y;
+            let spriteWidth = (*vm).spriteWidth * (*vm).scaleX;
+            let spriteHeight = (*vm).spriteHeight * (*vm).scaleY;
+
+            let mut vertexX = [0.0f32; 4];
+            let mut vertexY = [0.0f32; 4];
+            match (*vm).renderStateA() {
+                1 => {
+                    vertexX[0] = 0.0f32;
+                    vertexX[2] = 0.0f32;
+                    vertexX[1] = spriteWidth;
+                    vertexX[3] = spriteWidth;
+                }
+                0 => {
+                    vertexX[0] = -spriteWidth * 0.5f32;
+                    vertexX[2] = -spriteWidth * 0.5f32;
+                    vertexX[1] = spriteWidth * 0.5f32;
+                    vertexX[3] = spriteWidth * 0.5f32;
+                }
+                2 => {
+                    vertexX[0] = -spriteWidth;
+                    vertexX[2] = -spriteWidth;
+                    vertexX[1] = 0.0f32;
+                    vertexX[3] = 0.0f32;
+                }
+                _ => {}
+            }
+            match (*vm).renderStateB() {
+                1 => {
+                    vertexY[0] = 0.0f32;
+                    vertexY[1] = 0.0f32;
+                    vertexY[2] = spriteHeight;
+                    vertexY[3] = spriteHeight;
+                }
+                0 => {
+                    vertexY[0] = -spriteHeight * 0.5f32;
+                    vertexY[1] = -spriteHeight * 0.5f32;
+                    vertexY[2] = spriteHeight * 0.5f32;
+                    vertexY[3] = spriteHeight * 0.5f32;
+                }
+                2 => {
+                    vertexY[0] = -spriteHeight;
+                    vertexY[1] = -spriteHeight;
+                    vertexY[2] = 0.0f32;
+                    vertexY[3] = 0.0f32;
+                }
+                _ => {}
+            }
+
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            for i in 0..4 {
+                TranslateRotation(
+                    &mut *q.add(i),
+                    vertexX[i],
+                    vertexY[i],
+                    sine,
+                    cosine,
+                    xOffset,
+                    yOffset,
+                );
+            }
+
+            let z = (*vm).alternatePosition.z + (*vm).positionOffset.z + (*vm).position.z;
+            (*q.add(0)).z = z;
+            (*q.add(1)).z = z;
+            (*q.add(2)).z = z;
+            (*q.add(3)).z = z;
+            self.DrawInner(vm, 0)
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::Draw2DRotatedOrAxisAligned
+    // (target 0x00443910). Instruction-identical to Draw2D in the original.
+    pub fn Draw2DRotatedOrAxisAligned(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            if (*vm).rotation.z == 0.0f32 {
+                return self.DrawNoRotationNoRound(vm);
+            }
+
+            let rotation = (*vm).rotation.z;
+            let cosine = (rotation as f64).cos() as f32;
+            let sine = (rotation as f64).sin() as f32;
+
+            let xOffset = (*vm).alternatePosition.x
+                + (*vm).positionOffset.x
+                + (*vm).position.x;
+            let yOffset = (*vm).alternatePosition.y
+                + (*vm).positionOffset.y
+                + (*vm).position.y;
+            let spriteWidth = (*vm).spriteWidth * (*vm).scaleX;
+            let spriteHeight = (*vm).spriteHeight * (*vm).scaleY;
+
+            let mut vertexX = [0.0f32; 4];
+            let mut vertexY = [0.0f32; 4];
+            match (*vm).renderStateA() {
+                1 => {
+                    vertexX[0] = 0.0f32;
+                    vertexX[2] = 0.0f32;
+                    vertexX[1] = spriteWidth;
+                    vertexX[3] = spriteWidth;
+                }
+                0 => {
+                    vertexX[0] = -spriteWidth * 0.5f32;
+                    vertexX[2] = -spriteWidth * 0.5f32;
+                    vertexX[1] = spriteWidth * 0.5f32;
+                    vertexX[3] = spriteWidth * 0.5f32;
+                }
+                2 => {
+                    vertexX[0] = -spriteWidth;
+                    vertexX[2] = -spriteWidth;
+                    vertexX[1] = 0.0f32;
+                    vertexX[3] = 0.0f32;
+                }
+                _ => {}
+            }
+            match (*vm).renderStateB() {
+                1 => {
+                    vertexY[0] = 0.0f32;
+                    vertexY[1] = 0.0f32;
+                    vertexY[2] = spriteHeight;
+                    vertexY[3] = spriteHeight;
+                }
+                0 => {
+                    vertexY[0] = -spriteHeight * 0.5f32;
+                    vertexY[1] = -spriteHeight * 0.5f32;
+                    vertexY[2] = spriteHeight * 0.5f32;
+                    vertexY[3] = spriteHeight * 0.5f32;
+                }
+                2 => {
+                    vertexY[0] = -spriteHeight;
+                    vertexY[1] = -spriteHeight;
+                    vertexY[2] = 0.0f32;
+                    vertexY[3] = 0.0f32;
+                }
+                _ => {}
+            }
+
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            for i in 0..4 {
+                TranslateRotation(
+                    &mut *q.add(i),
+                    vertexX[i],
+                    vertexY[i],
+                    sine,
+                    cosine,
+                    xOffset,
+                    yOffset,
+                );
+            }
+
+            let z = (*vm).alternatePosition.z + (*vm).positionOffset.z + (*vm).position.z;
+            (*q.add(0)).z = z;
+            (*q.add(1)).z = z;
+            (*q.add(2)).z = z;
+            (*q.add(3)).z = z;
+            self.DrawInner(vm, 0)
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::ProjectCameraFacingQuad
+    // (target 0x00443B60)
+    pub fn ProjectCameraFacingQuad(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            let viewportOwner = g_AnmViewportOwner;
+            if viewportOwner.is_null() {
+                return -1;
+            }
+
+            let rotation = (*vm).rotation.z;
+            let mut cosine = (rotation as f64).cos() as f32;
+            let mut sine = (rotation as f64).sin() as f32;
+
+            let projectedReference = AnmFloat3View::new();
+            let mut worldMatrix = AnmMatrixView::new();
+            worldMatrix.SetIdentity();
+            worldMatrix.values[12] = (*vm).alternatePosition.x
+                + (*vm).positionOffset.x
+                + (*vm).position.x;
+            worldMatrix.values[13] = (*vm).alternatePosition.y
+                + (*vm).positionOffset.y
+                + (*vm).position.y;
+            worldMatrix.values[14] = (*vm).alternatePosition.z
+                + (*vm).positionOffset.z
+                + (*vm).position.z;
+
+            let vp = (*viewportOwner).viewport;
+            let proj = (*viewportOwner).projectionMatrix;
+            let view = (*viewportOwner).viewMatrix;
+            let projectedPosition =
+                d3dx_vec3_project(&projectedReference, &vp, &proj, &view, &worldMatrix);
+            if projectedPosition.z < 0.0f32 || projectedPosition.z > 1.0f32 {
+                return -1;
+            }
+
+            let cameraRight = (*viewportOwner).cameraRight;
+            let origin = d3dx_vec3_project(&cameraRight, &vp, &proj, &view, &worldMatrix);
+
+            let delta = origin - projectedPosition;
+            let mut xOffset = AnmFloat3Length(&delta) * 0.5f32;
+            let spriteWidth = (*vm).spriteWidth * (*vm).scaleX * xOffset;
+            let spriteHeight = (*vm).spriteHeight * (*vm).scaleY * xOffset;
+            xOffset = projectedPosition.x;
+            let yOffset = projectedPosition.y;
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            (*q.add(0)).z = projectedPosition.z;
+            (*q.add(1)).z = projectedPosition.z;
+            (*q.add(2)).z = projectedPosition.z;
+            (*q.add(3)).z = projectedPosition.z;
+
+            cosine = (rotation as f64).cos() as f32;
+            sine = (rotation as f64).sin() as f32;
+
+            let mut vertexX = [0.0f32; 4];
+            let mut vertexY = [0.0f32; 4];
+            match (*vm).renderStateA() {
+                1 => {
+                    vertexX[0] = 0.0f32;
+                    vertexX[2] = 0.0f32;
+                    vertexX[1] = spriteWidth;
+                    vertexX[3] = spriteWidth;
+                }
+                0 => {
+                    vertexX[0] = -spriteWidth * 0.5f32;
+                    vertexX[2] = -spriteWidth * 0.5f32;
+                    vertexX[1] = spriteWidth * 0.5f32;
+                    vertexX[3] = spriteWidth * 0.5f32;
+                }
+                2 => {
+                    vertexX[0] = -spriteWidth;
+                    vertexX[2] = -spriteWidth;
+                    vertexX[1] = 0.0f32;
+                    vertexX[3] = 0.0f32;
+                }
+                _ => {}
+            }
+            match (*vm).renderStateB() {
+                1 => {
+                    vertexY[0] = 0.0f32;
+                    vertexY[1] = 0.0f32;
+                    vertexY[2] = spriteHeight;
+                    vertexY[3] = spriteHeight;
+                }
+                0 => {
+                    vertexY[0] = -spriteHeight * 0.5f32;
+                    vertexY[1] = -spriteHeight * 0.5f32;
+                    vertexY[2] = spriteHeight * 0.5f32;
+                    vertexY[3] = spriteHeight * 0.5f32;
+                }
+                2 => {
+                    vertexY[0] = -spriteHeight;
+                    vertexY[1] = -spriteHeight;
+                    vertexY[2] = 0.0f32;
+                    vertexY[3] = 0.0f32;
+                }
+                _ => {}
+            }
+
+            for i in 0..4 {
+                TranslateRotation(
+                    &mut *q.add(i),
+                    vertexX[i],
+                    vertexY[i],
+                    sine,
+                    cosine,
+                    xOffset,
+                    yOffset,
+                );
+            }
+            0
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawCameraFacingQuad (0x00443F80)
+    pub fn DrawCameraFacingQuad(&mut self, vm: *mut AnmVmView) -> i32 {
+        if self.ProjectCameraFacingQuad(vm) != 0 {
+            return -1;
+        }
+        self.DrawInner(vm, 0)
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawMode6 (target 0x00443FB0)
+    pub fn DrawMode6(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        if self.ProjectCameraFacingQuad(vm) != 0 {
+            return -1;
+        }
+        unsafe {
+            let distanceRange = g_AnmPhotoBlend.nearDistance - g_AnmPhotoBlend.farDistance;
+            let mut color = if (*vm).useSecondaryColor() != 0 {
+                (*vm).secondaryColor
+            } else {
+                (*vm).primaryColor
+            };
+            let cameraDelta = (*vm).position + (*vm).positionOffset
+                + (*vm).alternatePosition
+                - g_AnmBackgroundCameraPosition;
+            let mut distance = AnmFloat3Length(&cameraDelta);
+
+            if self.useMixColor != 0 {
+                let mix = self.mixColor;
+                let red = color.red();
+                let green = color.green();
+                let blue = color.blue();
+                let alpha = color.alpha();
+                color.set_red(MixAnmColor(red, mix.red()));
+                color.set_green(MixAnmColor(green, mix.green()));
+                color.set_blue(MixAnmColor(blue, mix.blue()));
+                color.set_alpha(MixAnmColor(alpha, mix.alpha()));
+            }
+
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            if g_AnmPhotoBlend.nearDistance < distance {
+                distance = (g_AnmPhotoBlend.nearDistance - distance) / distanceRange;
+                if distance >= 1.0f32 {
+                    return -1;
+                }
+
+                let blue = color.blue();
+                let sub = ((blue as i32 - g_AnmPhotoBlend.blue as i32) as f32 * distance) as u8;
+                (*q.add(0)).diffuse.set_blue(blue.wrapping_sub(sub));
+                let green = color.green();
+                let sub = ((green as i32 - g_AnmPhotoBlend.green as i32) as f32 * distance) as u8;
+                (*q.add(0)).diffuse.set_green(green.wrapping_sub(sub));
+                let red = color.red();
+                let sub = ((red as i32 - g_AnmPhotoBlend.red as i32) as f32 * distance) as u8;
+                (*q.add(0)).diffuse.set_red(red.wrapping_sub(sub));
+                let alpha = (color.alpha() as f32 * (1.0f32 - distance)) as u8;
+                (*q.add(0)).diffuse.set_alpha(alpha);
+            } else {
+                (*q.add(0)).set_color(color.raw());
+            }
+
+            (*q.add(1)).set_color((*q.add(0)).diffuse.raw());
+            (*q.add(2)).set_color((*q.add(0)).diffuse.raw());
+            (*q.add(3)).set_color((*q.add(0)).diffuse.raw());
+            self.DrawInner(vm, 2)
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::Project3DQuad (target 0x00444240)
+    pub fn Project3DQuad(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            let vmref = &mut *vm;
+            if vmref.useStaticMatrix() == 0
+                && (vmref.updateScale() != 0 || vmref.updateRotation() != 0)
+            {
+                vmref.matrix27C = vmref.matrix23C;
+                vmref.matrix27C.values[0] *= vmref.scaleX;
+                vmref.matrix27C.values[5] *= vmref.scaleY;
+                vmref.set_updateScale(0);
+
+                if vmref.rotation.x != 0.0 {
+                    let rotationMatrix = d3dx_matrix_rotation_x(vmref.rotation.x);
+                    let current = vmref.matrix27C;
+                    vmref.matrix27C = d3dx_matrix_multiply(&current, &rotationMatrix);
+                }
+                if vmref.rotation.y != 0.0 {
+                    let rotationMatrix = d3dx_matrix_rotation_y(vmref.rotation.y);
+                    let current = vmref.matrix27C;
+                    vmref.matrix27C = d3dx_matrix_multiply(&current, &rotationMatrix);
+                }
+                if vmref.rotation.z != 0.0 {
+                    let rotationMatrix = d3dx_matrix_rotation_z(vmref.rotation.z);
+                    let current = vmref.matrix27C;
+                    vmref.matrix27C = d3dx_matrix_multiply(&current, &rotationMatrix);
+                }
+                vmref.set_updateRotation(0);
+            }
+
+            let mut worldMatrix = vmref.matrix27C;
+            worldMatrix.values[12] += vmref.alternatePosition.x
+                + vmref.positionOffset.x
+                + vmref.position.x;
+            worldMatrix.values[13] += vmref.alternatePosition.y
+                + vmref.positionOffset.y
+                + vmref.position.y;
+            worldMatrix.values[14] = vmref.alternatePosition.z
+                + vmref.positionOffset.z
+                + vmref.position.z;
+
+            let mut vertices = [AnmFloat3View::new(); 4];
+            match vmref.renderStateA() {
+                1 => {
+                    vertices[0].x = 0.0f32;
+                    vertices[2].x = 0.0f32;
+                    vertices[1].x = 256.0f32;
+                    vertices[3].x = 256.0f32;
+                }
+                0 => {
+                    vertices[0].x = -128.0f32;
+                    vertices[2].x = -128.0f32;
+                    vertices[1].x = 128.0f32;
+                    vertices[3].x = 128.0f32;
+                }
+                2 => {
+                    vertices[0].x = -256.0f32;
+                    vertices[2].x = -256.0f32;
+                    vertices[1].x = 0.0f32;
+                    vertices[3].x = 0.0f32;
+                }
+                _ => {}
+            }
+            match vmref.renderStateB() {
+                1 => {
+                    vertices[0].y = 0.0f32;
+                    vertices[1].y = 0.0f32;
+                    vertices[2].y = 256.0f32;
+                    vertices[3].y = 256.0f32;
+                }
+                0 => {
+                    vertices[0].y = -128.0f32;
+                    vertices[1].y = -128.0f32;
+                    vertices[2].y = 128.0f32;
+                    vertices[3].y = 128.0f32;
+                }
+                2 => {
+                    vertices[0].y = -256.0f32;
+                    vertices[1].y = -256.0f32;
+                    vertices[2].y = 0.0f32;
+                    vertices[3].y = 0.0f32;
+                }
+                _ => {}
+            }
+            for i in 0..4 {
+                vertices[i].z = 0.0f32;
+            }
+
+            if !g_AnmViewportOwner.is_null() {
+                let vp = (*g_AnmViewportOwner).viewport;
+                let proj = (*g_AnmViewportOwner).projectionMatrix;
+                let view = (*g_AnmViewportOwner).viewMatrix;
+                let q = g_AnmQuadVertices.as_mut_ptr();
+                for i in 0..4 {
+                    let projected = d3dx_vec3_project(&vertices[i], &vp, &proj, &view, &worldMatrix);
+                    (*q.add(i)).x = projected.x;
+                    (*q.add(i)).y = projected.y;
+                    (*q.add(i)).z = projected.z;
+                }
+            }
+
+            self.cachedWorldMatrix = worldMatrix;
+            0
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawProjected3DQuad (0x00444580)
+    pub fn DrawProjected3DQuad(&mut self, vm: *mut AnmVmView) -> i32 {
+        self.Project3DQuad(vm);
+        let result = self.DrawInner(vm, 0);
+        unsafe {
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            (*q.add(0)).rhw = 1.0f32;
+            (*q.add(1)).rhw = 1.0f32;
+            (*q.add(2)).rhw = 1.0f32;
+            (*q.add(3)).rhw = 1.0f32;
+        }
+        result
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawMode7 (target 0x004445C0)
+    pub fn DrawMode7(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        self.Project3DQuad(vm);
+        unsafe {
+            let mut transformedVertices = [AnmFloat4View::new(); 4];
+            let distanceRange = g_AnmPhotoBlend.nearDistance - g_AnmPhotoBlend.farDistance;
+            let color = if (*vm).useSecondaryColor() != 0 {
+                (*vm).secondaryColor
+            } else {
+                (*vm).primaryColor
+            };
+            let q = g_AnmQuadVertices.as_mut_ptr();
+            let mut i = 0usize;
+            while i < 4 {
+                let v = self.untexturedVertices[i];
+                let v4 = AnmFloat4View::from_xyzw(v.x, v.y, v.z, v.u);
+                let transformed = d3dx_vec4_transform(&v4, &self.cachedWorldMatrix);
+                transformedVertices[i] = transformed;
+                let cameraDelta = AnmFloat3View::from_xyz(
+                    transformed.x - g_AnmBackgroundCameraPosition.x,
+                    transformed.y - g_AnmBackgroundCameraPosition.y,
+                    transformed.z - g_AnmBackgroundCameraPosition.z,
+                );
+                let mut distance = AnmFloat3Length(&cameraDelta);
+                if g_AnmPhotoBlend.nearDistance < distance {
+                    distance = (g_AnmPhotoBlend.nearDistance - distance) / distanceRange;
+                    if distance >= 1.0f32 {
+                        (*q.add(i)).set_color(g_AnmPhotoBlend.farColor.raw());
+                        (*q.add(i)).diffuse.set_alpha(color.alpha());
+                    } else {
+                        let blue = color.blue();
+                        let sub = ((blue as f32) - g_AnmPhotoBlend.blue) * distance;
+                        (*q.add(i)).diffuse.set_blue(blue.wrapping_sub(sub as u8));
+
+                        let green = color.green();
+                        let sub = ((green as f32) - g_AnmPhotoBlend.green) * distance;
+                        (*q.add(i)).diffuse.set_green(green.wrapping_sub(sub as u8));
+
+                        let redAlpha: u16 =
+                            (color.red() as u16) | ((color.alpha() as u16) << 8);
+                        let red = color.red();
+                        let sub = ((red as f32) - g_AnmPhotoBlend.red) * distance;
+                        (*q.add(i))
+                            .diffuse
+                            .set_red((redAlpha as u8).wrapping_sub(sub as u8));
+                        (*q.add(i)).diffuse.set_alpha((redAlpha >> 8) as u8);
+                    }
+                } else {
+                    (*q.add(i)).set_color(color.raw());
+                }
+                i += 1;
+            }
+            let result = self.DrawInner(vm, 2);
+            for j in 0..4 {
+                (*q.add(j)).rhw = 1.0f32;
+            }
+            result
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::Draw3D (target 0x00444760)
+    pub fn Draw3D(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            if (*vm).visible() == 0 {
+                return -1;
+            }
+            if (*vm).drawEnabled() == 0 {
+                return -1;
+            }
+            if (*vm).primaryColor.alpha() == 0 {
+                return -1;
+            }
+
+            if self.spritesToDraw != 0 {
+                self.FlushVertexBuffer();
+            }
+
+            let vmref = &mut *vm;
+            if vmref.useStaticMatrix() == 0
+                && (vmref.updateScale() != 0 || vmref.updateRotation() != 0)
+            {
+                vmref.matrix27C = vmref.matrix23C;
+                vmref.matrix27C.values[0] *= vmref.scaleX;
+                vmref.matrix27C.values[5] *= vmref.scaleY;
+                vmref.set_updateScale(0);
+
+                if vmref.rotation.x != 0.0 {
+                    let rotationMatrix = d3dx_matrix_rotation_x(vmref.rotation.x);
+                    let current = vmref.matrix27C;
+                    vmref.matrix27C = d3dx_matrix_multiply(&current, &rotationMatrix);
+                }
+                if vmref.rotation.y != 0.0 {
+                    let rotationMatrix = d3dx_matrix_rotation_y(vmref.rotation.y);
+                    let current = vmref.matrix27C;
+                    vmref.matrix27C = d3dx_matrix_multiply(&current, &rotationMatrix);
+                }
+                if vmref.rotation.z != 0.0 {
+                    let rotationMatrix = d3dx_matrix_rotation_z(vmref.rotation.z);
+                    let current = vmref.matrix27C;
+                    vmref.matrix27C = d3dx_matrix_multiply(&current, &rotationMatrix);
+                }
+                vmref.set_updateRotation(0);
+            }
+
+            let mut worldMatrix = vmref.matrix27C;
+            match vmref.renderStateA() {
+                1 => {
+                    worldMatrix.values[12] = vmref.alternatePosition.x
+                        + vmref.positionOffset.x
+                        + vmref.position.x
+                        - (vmref.spriteWidth * vmref.scaleX * 0.5f32).abs();
+                }
+                0 => {
+                    worldMatrix.values[12] = vmref.alternatePosition.x
+                        + vmref.positionOffset.x
+                        + vmref.position.x;
+                }
+                2 => {
+                    worldMatrix.values[12] = (vmref.spriteWidth * vmref.scaleX * 0.5f32).abs()
+                        + vmref.alternatePosition.x
+                        + vmref.positionOffset.x
+                        + vmref.position.x;
+                }
+                _ => {}
+            }
+
+            match vmref.renderStateB() {
+                1 => {
+                    worldMatrix.values[13] = vmref.alternatePosition.y
+                        + vmref.positionOffset.y
+                        + vmref.position.y
+                        - (vmref.spriteHeight * vmref.scaleY * 0.5f32).abs();
+                }
+                0 => {
+                    worldMatrix.values[13] = vmref.alternatePosition.y
+                        + vmref.positionOffset.y
+                        + vmref.position.y;
+                }
+                2 => {
+                    worldMatrix.values[13] = (vmref.spriteHeight * vmref.scaleY * 0.5f32).abs()
+                        + vmref.alternatePosition.y
+                        + vmref.positionOffset.y
+                        + vmref.position.y;
+                }
+                _ => {}
+            }
+
+            worldMatrix.values[14] = vmref.position.z + vmref.positionOffset.z;
+            self.SetRenderStateForVm3D(vm);
+            worldMatrix.values[14] = vmref.alternatePosition.z
+                + vmref.position.z
+                + vmref.positionOffset.z;
+            anm_set_transform(D3D9_VIEW_TS_WORLD, &worldMatrix as *const AnmMatrixView as *const c_void);
+
+            let sprite = vmref.loadedSprite;
+            if sprite.is_null() {
+                return 0;
+            }
+            let texture = (*sprite).texture as *mut c_void;
+            if self.currentTexture != texture {
+                self.currentTexture = texture;
+                anm_set_texture(0, self.currentTexture);
+            }
+
+            if self.currentSprite != sprite || vmref.uvScrollX != 0.0f32 || vmref.uvScrollX != 0.0f32
+            {
+                self.currentSprite = sprite;
+                let mut textureMatrix = vmref.textureMatrix2BC;
+                textureMatrix.values[8] = (*sprite).uStart + vmref.uvScrollX;
+                textureMatrix.values[9] = (*sprite).vStart + vmref.uvScrollY;
+                anm_set_transform(
+                    D3D9_VIEW_TS_TEXTURE0,
+                    &textureMatrix as *const AnmMatrixView as *const c_void,
+                );
+            }
+
+            if self.currentVertexShader != 2 {
+                anm_set_stream_source(
+                    0,
+                    self.quadVertexBuffer as *mut c_void,
+                    0,
+                    core::mem::size_of::<AnmUntexturedVertexView>() as u32,
+                );
+                anm_set_fvf(D3D9_VIEW_FVF_XYZ | D3D9_VIEW_FVF_TEX1);
+                anm_set_tss(0, D3D9_VIEW_TSS_ALPHAARG2, D3D9_VIEW_TA_TFACTOR);
+                anm_set_tss(0, D3D9_VIEW_TSS_COLORARG2, D3D9_VIEW_TA_TFACTOR);
+                self.currentVertexShader = 2;
+            }
+
+            anm_draw_primitive(D3D9_VIEW_PT_TRIANGLESTRIP, 0, 2);
+            0
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::InitializeHorizontalTextureStrip
+    // (target 0x00444B10). Alternating top and bottom rows across a horizontal
+    // generated-vertex strip.
+    pub fn InitializeHorizontalTextureStrip(
+        &mut self,
+        vm: *mut AnmVmView,
+        vertices: *mut AnmRenderVertexView,
+        vertexCount: i32,
+    ) -> i32 {
+        if vm.is_null() || vertices.is_null() || vertexCount < 3 {
+            return -1;
+        }
+        unsafe {
+            let sprite = (*vm).loadedSprite;
+            if sprite.is_null() {
+                return -1;
+            }
+            let x = (*sprite).uEnd + (*vm).uvScrollX;
+            let xSpan = (*sprite).uEnd - (*sprite).uStart;
+            let y = (*sprite).vStart + (*vm).uvScrollY;
+            let step = xSpan / (((vertexCount + 1) / 2 - 1) as f32);
+
+            let mut vertex = vertices;
+            let mut currentX = x;
+            let mut i = 0;
+            while i < vertexCount {
+                (*vertex).uv.x = currentX;
+                (*vertex).uv.y = y;
+                (*vertex).set_color((*vm).primaryColor.raw());
+                (*vertex).rhw = 1.0f32;
+                i += 2;
+                vertex = vertex.add(2);
+                currentX -= step;
+            }
+
+            let y2 = (*sprite).vEnd + (*vm).uvScrollY;
+            let mut vertex = vertices.add(1);
+            let mut currentX = x;
+            let mut i = 1;
+            while i < vertexCount {
+                (*vertex).uv.x = currentX;
+                (*vertex).uv.y = y2;
+                (*vertex).set_color((*vm).primaryColor.raw());
+                (*vertex).rhw = 1.0f32;
+                i += 2;
+                vertex = vertex.add(2);
+                currentX -= step;
+            }
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::InitializeVerticalTextureStrip
+    // (target 0x00444BE0).
+    pub fn InitializeVerticalTextureStrip(
+        &mut self,
+        vm: *mut AnmVmView,
+        vertices: *mut AnmRenderVertexView,
+        vertexCount: i32,
+    ) -> i32 {
+        if vm.is_null() || vertices.is_null() || vertexCount < 3 {
+            return -1;
+        }
+        unsafe {
+            let sprite = (*vm).loadedSprite;
+            if sprite.is_null() {
+                return -1;
+            }
+            let y = (*sprite).vEnd + (*vm).uvScrollY;
+            let ySpan = (*sprite).vEnd - (*sprite).vStart;
+            let x = (*sprite).uStart + (*vm).uvScrollX;
+            let step = ySpan / (((vertexCount + 1) / 2 - 1) as f32);
+
+            let mut vertex = vertices;
+            let mut currentY = y;
+            let mut i = 0;
+            while i < vertexCount {
+                (*vertex).uv.y = currentY;
+                (*vertex).uv.x = x;
+                (*vertex).set_color((*vm).primaryColor.raw());
+                (*vertex).rhw = 1.0f32;
+                i += 2;
+                vertex = vertex.add(2);
+                currentY -= step;
+            }
+
+            let x2 = (*sprite).uEnd + (*vm).uvScrollX;
+            let mut vertex = vertices.add(1);
+            let mut currentY = y;
+            let mut i = 1;
+            while i < vertexCount {
+                (*vertex).uv.y = currentY;
+                (*vertex).uv.x = x2;
+                (*vertex).set_color((*vm).primaryColor.raw());
+                (*vertex).rhw = 1.0f32;
+                i += 2;
+                vertex = vertex.add(2);
+                currentY -= step;
+            }
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::SetGeneratedVertexColor
+    // (target 0x00444CB0).
+    pub fn SetGeneratedVertexColor(
+        &mut self,
+        vm: *mut AnmVmView,
+        mut vertices: *mut AnmRenderVertexView,
+        mut vertexCount: i32,
+    ) -> i32 {
+        if vm.is_null() || vertices.is_null() {
+            return 0;
+        }
+        unsafe {
+            while vertexCount > 0 {
+                (*vertices).set_color((*vm).primaryColor.raw());
+                vertices = vertices.add(1);
+                vertexCount -= 1;
+            }
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawGeneratedVertices
+    // (target 0x00444CE0).
+    pub fn DrawGeneratedVertices(
+        &mut self,
+        vm: *mut AnmVmView,
+        vertices: *mut AnmRenderVertexView,
+        vertexCount: i32,
+    ) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            if (*vm).visible() == 0 {
+                return -1;
+            }
+            if (*vm).drawEnabled() == 0 {
+                return -1;
+            }
+            if (*vm).primaryColor.alpha() == 0 {
+                return -1;
+            }
+
+            if self.spritesToDraw != 0 {
+                self.FlushVertexBuffer();
+            }
+
+            let sprite = (*vm).loadedSprite;
+            if sprite.is_null() {
+                return -1;
+            }
+            let texture = (*sprite).texture as *mut c_void;
+            if self.currentTexture != texture {
+                self.currentTexture = texture;
+                anm_set_texture(0, self.currentTexture);
+            }
+
+            if self.currentVertexShader != 3 {
+                anm_set_fvf(
+                    D3D9_VIEW_FVF_XYZRHW | D3D9_VIEW_FVF_DIFFUSE | D3D9_VIEW_FVF_TEX1,
+                );
+                self.currentVertexShader = 3;
+            }
+
+            self.SetRenderStateForVm(vm);
+            anm_set_tss(0, D3D9_VIEW_TSS_ALPHAARG2, D3D9_VIEW_TA_DIFFUSE);
+            anm_set_tss(0, D3D9_VIEW_TSS_COLORARG2, D3D9_VIEW_TA_DIFFUSE);
+            anm_draw_primitive_up(
+                D3D9_VIEW_PT_TRIANGLESTRIP,
+                (vertexCount - 2) as u32,
+                vertices as *const c_void,
+                core::mem::size_of::<AnmRenderVertexView>() as u32,
+            );
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::QueueSpriteQuad (0x00444DC0)
+    pub fn QueueSpriteQuad(
+        &mut self,
+        vm: *mut AnmVmView,
+        vertices: *mut AnmRenderVertexView,
+    ) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            if (*vm).visible() == 0 {
+                return -1;
+            }
+            if (*vm).drawEnabled() == 0 {
+                return -1;
+            }
+            if (*vm).primaryColor.alpha() == 0 {
+                return -1;
+            }
+
+            let sprite = (*vm).loadedSprite;
+            if sprite.is_null() {
+                return -1;
+            }
+            let texture = (*sprite).texture as *mut c_void;
+            if self.currentTexture != texture {
+                self.currentTexture = texture;
+                self.FlushVertexBuffer();
+                anm_set_texture(0, self.currentTexture);
+            }
+
+            if self.currentVertexShader != 1 {
+                self.FlushVertexBuffer();
+                self.currentVertexShader = 1;
+            }
+
+            self.SetRenderStateForVm(vm);
+            self.AddSpriteToDrawBuffer(vertices);
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawUntexturedTriangleStrip
+    // (target 0x00444E60).
+    pub fn DrawUntexturedTriangleStrip(
+        &mut self,
+        vm: *mut AnmVmView,
+        vertices: *mut AnmUntexturedVertexView,
+        vertexCount: i32,
+    ) -> i32 {
+        if self.spritesToDraw != 0 {
+            self.FlushVertexBuffer();
+        }
+        if self.currentVertexShader != 4 {
+            anm_set_fvf(D3D9_VIEW_FVF_XYZRHW | D3D9_VIEW_FVF_DIFFUSE);
+            self.currentVertexShader = 4;
+        }
+        self.SetRenderStateForVm(vm);
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAOP, D3D9_VIEW_TOP_SELECTARG1);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLOROP, D3D9_VIEW_TOP_SELECTARG1);
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAARG1, D3D9_VIEW_TA_DIFFUSE);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLORARG1, D3D9_VIEW_TA_DIFFUSE);
+
+        self.FlushVertexBuffer();
+        anm_set_render_state(D3D9_VIEW_RS_ZWRITEENABLE, 0);
+        anm_draw_primitive_up(
+            D3D9_VIEW_PT_TRIANGLESTRIP,
+            (vertexCount - 2) as u32,
+            vertices as *const c_void,
+            core::mem::size_of::<AnmUntexturedVertexView>() as u32,
+        );
+
+        self.currentVertexShader = 0xff;
+        self.currentColorOperation = 0xff;
+        self.currentBlendMode = 3;
+        self.currentZWrite = 0xff;
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAOP, D3D9_VIEW_TOP_MODULATE);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLOROP, D3D9_VIEW_TOP_MODULATE);
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAARG1, D3D9_VIEW_TA_TEXTURE);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLORARG1, D3D9_VIEW_TA_TEXTURE);
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawUntexturedTriangleFan
+    // (target 0x00444FA0).
+    pub fn DrawUntexturedTriangleFan(
+        &mut self,
+        vm: *mut AnmVmView,
+        vertices: *mut AnmUntexturedVertexView,
+        vertexCount: i32,
+    ) -> i32 {
+        if self.spritesToDraw != 0 {
+            self.FlushVertexBuffer();
+        }
+        if self.currentVertexShader != 4 {
+            anm_set_fvf(D3D9_VIEW_FVF_XYZRHW | D3D9_VIEW_FVF_DIFFUSE);
+            self.currentVertexShader = 4;
+        }
+        self.SetRenderStateForVm(vm);
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAOP, D3D9_VIEW_TOP_SELECTARG1);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLOROP, D3D9_VIEW_TOP_SELECTARG1);
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAARG1, D3D9_VIEW_TA_DIFFUSE);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLORARG1, D3D9_VIEW_TA_DIFFUSE);
+
+        self.FlushVertexBuffer();
+        anm_set_render_state(D3D9_VIEW_RS_ZWRITEENABLE, 0);
+        anm_draw_primitive_up(
+            D3D9_VIEW_PT_TRIANGLEFAN,
+            (vertexCount - 2) as u32,
+            vertices as *const c_void,
+            core::mem::size_of::<AnmUntexturedVertexView>() as u32,
+        );
+
+        self.currentVertexShader = 0xff;
+        self.currentColorOperation = 0xff;
+        self.currentBlendMode = 3;
+        self.currentZWrite = 0xff;
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAOP, D3D9_VIEW_TOP_MODULATE);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLOROP, D3D9_VIEW_TOP_MODULATE);
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAARG1, D3D9_VIEW_TA_TEXTURE);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLORARG1, D3D9_VIEW_TA_TEXTURE);
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawTexturedTriangleFan
+    // (target 0x004450E0). Used by the 33-vertex generated trail callback.
+    pub fn DrawTexturedTriangleFan(
+        &mut self,
+        vm: *mut AnmVmView,
+        vertices: *mut AnmRenderVertexView,
+        vertexCount: i32,
+    ) -> i32 {
+        if self.spritesToDraw != 0 {
+            self.FlushVertexBuffer();
+        }
+        if self.currentVertexShader != 3 {
+            anm_set_fvf(
+                D3D9_VIEW_FVF_XYZRHW | D3D9_VIEW_FVF_DIFFUSE | D3D9_VIEW_FVF_TEX1,
+            );
+            self.currentVertexShader = 3;
+        }
+        self.SetRenderStateForVm(vm);
+
+        if !vm.is_null() {
+            unsafe {
+                let sprite = (*vm).loadedSprite;
+                if !sprite.is_null() {
+                    let texture = (*sprite).texture as *mut c_void;
+                    if self.currentTexture != texture {
+                        self.currentTexture = texture;
+                        anm_set_texture(0, self.currentTexture);
+                    }
+                }
+            }
+        }
+
+        self.FlushVertexBuffer();
+        anm_set_render_state(D3D9_VIEW_RS_ZWRITEENABLE, 0);
+        anm_set_tss(0, D3D9_VIEW_TSS_ALPHAARG2, D3D9_VIEW_TA_DIFFUSE);
+        anm_set_tss(0, D3D9_VIEW_TSS_COLORARG2, D3D9_VIEW_TA_DIFFUSE);
+        anm_draw_primitive_up(
+            D3D9_VIEW_PT_TRIANGLEFAN,
+            (vertexCount - 2) as u32,
+            vertices as *const c_void,
+            core::mem::size_of::<AnmRenderVertexView>() as u32,
+        );
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::Draw (target 0x004451C0)
+    pub fn Draw(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return -1;
+        }
+        unsafe {
+            if (*vm).visible() == 0 {
+                return -1;
+            }
+            if (*vm).drawEnabled() == 0 {
+                return -1;
+            }
+            if (*vm).primaryColor.alpha() == 0 {
+                return -1;
+            }
+
+            match (*vm).renderMode() {
+                0 => self.DrawNoRotation(vm),
+                1 => self.Draw2D(vm),
+                4 => self.DrawCameraFacingQuad(vm),
+                5 => self.DrawProjected3DQuad(vm),
+                6 => self.DrawMode6(vm),
+                7 => self.DrawMode7(vm),
+                8 => self.Draw3D(vm),
+                9 => {
+                    let vertices = (*vm).generatedVertices as *mut AnmRenderVertexView;
+                    let vertexCount = (*vm).generatedVertexCount() * 2;
+                    self.DrawGeneratedVertices(vm, vertices, vertexCount)
+                }
+                2 => self.DrawNoRotationNoRound(vm),
+                3 => self.Draw2DRotatedOrAxisAligned(vm),
+                _ => 0,
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AsciiManagerView (AnmManager.cpp targets 0x00401000..0x00401C90)
+// ---------------------------------------------------------------------------
+
+fn ascii_copy_text(dst: &mut [u8; 64], text: &str) {
+    dst.fill(0);
+    let bytes = text.as_bytes();
+    let n = if bytes.len() < 64 { bytes.len() } else { 63 };
+    dst[..n].copy_from_slice(&bytes[..n]);
+}
+
+unsafe fn AsciiManagerInitializeFail() -> i32 {
+    // CP932: "data is corrupted" followed by CRLF (decoded to UTF-8).
+    (*core::ptr::addr_of_mut!(crate::GameErrorContext::g_GameErrorContext))
+        .Log("データが壊れています\r\n");
+    -1
+}
+
+unsafe fn RemoveAnmChainElement(element: *mut crate::Chain::ChainElem) {
+    if element.is_null() {
+        return;
+    }
+    let chain = crate::Chain::g_Chain;
+    if chain.is_null() {
+        return;
+    }
+    let supervisor = core::ptr::addr_of_mut!(crate::Main::g_MainSupervisorView);
+    crate::Platform::EnterCriticalSection(&mut (*supervisor).criticalSections[0]);
+    (*supervisor).criticalSectionLockCounts[0] =
+        (*supervisor).criticalSectionLockCounts[0].wrapping_add(1);
+    (*chain).UnregisterElem(element);
+    crate::Platform::LeaveCriticalSection(&mut (*supervisor).criticalSections[0]);
+    (*supervisor).criticalSectionLockCounts[0] =
+        (*supervisor).criticalSectionLockCounts[0].wrapping_sub(1);
+}
+
+unsafe extern "C" fn ascii_on_update_chain(arg: *mut c_void) -> i32 {
+    AsciiManagerView::OnUpdate(arg as *mut AsciiManagerView)
+}
+
+unsafe extern "C" fn ascii_on_draw_low_priority_chain(arg: *mut c_void) -> i32 {
+    AsciiManagerView::OnDrawLowPriority(arg as *mut AsciiManagerView)
+}
+
+unsafe extern "C" fn ascii_on_draw_high_priority_chain(arg: *mut c_void) -> i32 {
+    AsciiManagerView::OnDrawHighPriority(arg as *mut AsciiManagerView)
+}
+
+// AnmManager.cpp: static __forceinline SetAsciiGlyphScale (0x00401760 region)
+unsafe fn SetAsciiGlyphScale(glyph: *mut AnmVmView, x: f32, y: f32) {
+    (*glyph).scaleX = x;
+    (*glyph).scaleY = y;
+    (*glyph).flags35C |= 8u32;
+}
+
+// AnmManager.cpp: static __forceinline SetAsciiGlyphSize
+unsafe fn SetAsciiGlyphSize(glyph: *mut AnmVmView, width: f32, height: f32) {
+    (*glyph).spriteWidth = width;
+    (*glyph).spriteHeight = height;
+    (*glyph).flags35C |= 8u32;
+}
+
+// AnmManager.cpp: static __forceinline SetAsciiViewport (CONFIGURE_ASCII_VIEWPORT)
+unsafe fn SetAsciiViewport(index: i32) {
+    // viewportIndex != 0 selects Main's first screen camera (backgroundCamera),
+    // viewportIndex == 0 selects the gameplay camera; this is exactly
+    // MainConfigureGameplayViewport(supervisor, cameraIndex).
+    let cameraIndex = if index != 0 { 0 } else { 1 };
+    crate::MainViewport::MainConfigureGameplayViewport(
+        core::ptr::addr_of_mut!(crate::Main::g_MainSupervisorView),
+        cameraIndex,
+    );
+}
+
+impl AsciiManagerView {
+    // AnmManager.cpp: AsciiManagerView::AsciiManagerView (target 0x00401000).
+    // Mirrors the C++ construction over raw storage (memset + field setup).
+    pub unsafe fn construct_at(this: *mut AsciiManagerView) {
+        ptr::write_bytes(this as *mut u8, 0, core::mem::size_of::<AsciiManagerView>());
+        (*this).flags004 |= 2u32;
+        g_AsciiManagerView = this;
+        (*this).color = 0xffff_ffffu32;
+        (*this).scaleX = 1.0f32;
+        (*this).scaleY = 1.0f32;
+        (*this).unknown8984 = 0;
+        (*this).spaceWidth = 9;
+    }
+
+    // AnmManager.cpp: AsciiManagerView::GetSize (target 0x00401C90)
+    pub fn GetSize(&self) -> usize {
+        core::mem::size_of::<AsciiManagerView>()
+    }
+
+    // AnmManager.cpp: AsciiManagerView::Initialize (target 0x00401440 region)
+    pub fn Initialize(&mut self) -> i32 {
+        unsafe {
+            let this = self as *mut AsciiManagerView;
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AsciiManagerInitializeFail();
+            }
+
+            (*this).asciiAnm = (*manager).PreloadAnm(2, "ascii.anm");
+            if (*this).asciiAnm.is_null() {
+                return AsciiManagerInitializeFail();
+            }
+            (*this).textAnm = (*manager).PreloadAnm(0, "text.anm");
+            if (*this).textAnm.is_null() {
+                return AsciiManagerInitializeFail();
+            }
+            (*this).captureAnm = (*manager).PreloadAnm(3, "capture.anm");
+            if (*this).captureAnm.is_null() {
+                return AsciiManagerInitializeFail();
+            }
+
+            let chain = crate::Chain::g_Chain;
+            if !chain.is_null() {
+                let element = crate::Chain::Chain::AllocElem(Some(ascii_on_update_chain));
+                (*element).flags &= !2u32;
+                (*element).arg = this as *mut c_void;
+                (*chain).AddToCalcChain(element, 4);
+                (*this).calcChainElement = element as *mut c_void;
+
+                let element =
+                    crate::Chain::Chain::AllocElem(Some(ascii_on_draw_low_priority_chain));
+                (*element).arg = this as *mut c_void;
+                (*element).flags &= !2u32;
+                (*chain).AddToDrawChain(element, 0x30);
+                (*this).drawChainElement0 = element as *mut c_void;
+
+                let element =
+                    crate::Chain::Chain::AllocElem(Some(ascii_on_draw_high_priority_chain));
+                (*element).arg = this as *mut c_void;
+                (*element).flags &= !2u32;
+                (*chain).AddToDrawChain(element, 0x26);
+                (*this).drawChainElement = element as *mut c_void;
+            }
+
+            let loaded = (*this).asciiAnm;
+            let primary = &mut (*this).primaryVm014 as *mut AnmVmView;
+            (*primary).Initialize();
+            (*primary).anmFile = loaded;
+            if !loaded.is_null() {
+                (*loaded).SetSprite(primary, 0);
+            }
+
+            let secondary = &mut (*this).secondaryVm3C0 as *mut AnmVmView;
+            (*secondary).Initialize();
+            (*secondary).anmFile = loaded;
+            if !loaded.is_null() {
+                (*loaded).SetSprite(secondary, 0x62);
+            }
+            0
+        }
+    }
+
+    // AnmManager.cpp: AsciiManagerView::ResetStrings (target 0x004014D0)
+    pub fn ResetStrings(&mut self) -> i32 {
+        self.numStrings = 0;
+        self.numGuiStrings = 0;
+        // The ASCII update counter advances as one native 32-bit word.
+        let nextFrameBits = (self.frameCounter as u32).wrapping_add(1u32);
+        self.frameCounter = nextFrameBits as i32;
+        1
+    }
+
+    // AnmManager.cpp: AsciiManagerView::OnUpdate (target 0x004014F0)
+    pub unsafe extern "system" fn OnUpdate(manager: *mut AsciiManagerView) -> i32 {
+        if manager.is_null() {
+            return 1;
+        }
+        (*manager).numStrings = 0;
+        (*manager).numGuiStrings = 0;
+        let nextFrameBits = ((*manager).frameCounter as u32).wrapping_add(1u32);
+        (*manager).frameCounter = nextFrameBits as i32;
+        1
+    }
+
+    // AnmManager.cpp: AsciiManagerView::OnDrawLowPriority (0x00401510)
+    pub unsafe extern "system" fn OnDrawLowPriority(manager: *mut AsciiManagerView) -> i32 {
+        AsciiManagerDrawStrings(manager)
+    }
+
+    // AnmManager.cpp: AsciiManagerView::OnDrawHighPriority (0x00401520)
+    pub unsafe extern "system" fn OnDrawHighPriority(manager: *mut AsciiManagerView) -> i32 {
+        AsciiManagerDrawGuiStrings(manager)
+    }
+
+    // AnmManager.cpp: AsciiManagerView::AddString (target 0x00401530)
+    pub fn AddString(&mut self, position: *mut AnmFloat3View, text: &str) {
+        if self.numStrings >= 256 {
+            return;
+        }
+        let index = self.numStrings as usize;
+        self.numStrings += 1;
+        let nextString = &mut self.strings[index];
+        ascii_copy_text(&mut nextString.text, text);
+        nextString.position = if position.is_null() {
+            AnmFloat3View::new()
+        } else {
+            unsafe { *position }
+        };
+        nextString.color = self.color;
+        nextString.scaleX = self.scaleX;
+        nextString.scaleY = self.scaleY;
+        nextString.viewportIndex = self.viewportIndex;
+        nextString.smallFont = 0;
+        nextString.drawShadow = self.drawShadow;
+    }
+
+    // AnmManager.cpp: AsciiManagerView::AddGuiString (target 0x004015C0)
+    pub fn AddGuiString(&mut self, position: *mut AnmFloat3View, text: &str) {
+        if self.numGuiStrings >= 64 {
+            return;
+        }
+        let index = self.numGuiStrings as usize;
+        self.numGuiStrings += 1;
+        let nextString = &mut self.guiStrings[index];
+        ascii_copy_text(&mut nextString.text, text);
+        nextString.position = if position.is_null() {
+            AnmFloat3View::new()
+        } else {
+            unsafe { *position }
+        };
+        nextString.color = self.color;
+        nextString.scaleX = self.scaleX;
+        nextString.scaleY = self.scaleY;
+        nextString.viewportIndex = self.viewportIndex;
+        nextString.smallFont = 0;
+    }
+
+    // AnmManager.cpp: AsciiManagerView::AddFormatText (target 0x00401630).
+    // Variadic formatter in C++; the Rust port receives the ready string.
+    pub fn AddFormatText(&mut self, position: *mut AnmFloat3View, text: &str) {
+        self.AddString(position, text);
+    }
+
+    // AnmManager.cpp: AsciiManagerView::AddSmallFormatText (0x00401690).
+    pub fn AddSmallFormatText(&mut self, position: *mut AnmFloat3View, text: &str) {
+        self.AddString(position, text);
+        let index = self.numStrings.wrapping_sub(1);
+        if index >= 0 && index < 256 {
+            self.strings[index as usize].smallFont = 1;
+        }
+    }
+
+    // AnmManager.cpp: AsciiManagerView::AddGuiFormatText (0x00401700).
+    pub fn AddGuiFormatText(&mut self, position: *mut AnmFloat3View, text: &str) -> i32 {
+        self.AddGuiString(position, text);
+        text.len() as i32
+    }
+}
+
+// AnmManager.cpp: AsciiManagerView::~AsciiManagerView (target 0x004010xxx)
+impl Drop for AsciiManagerView {
+    fn drop(&mut self) {
+        unsafe {
+            RemoveAnmChainElement(self.calcChainElement as *mut crate::Chain::ChainElem);
+            RemoveAnmChainElement(self.drawChainElement0 as *mut crate::Chain::ChainElem);
+            RemoveAnmChainElement(self.drawChainElement as *mut crate::Chain::ChainElem);
+
+            let manager = g_AnmRenderManagerView;
+            if !manager.is_null() {
+                (*manager).ReleaseAnm(2);
+                (*manager).ReleaseAnm(0);
+                (*manager).ReleaseAnm(3);
+            }
+            g_AsciiManagerView = null_mut();
+        }
+    }
+}
+
+// AnmManager.cpp: AsciiManagerDrawStrings (target 0x00401760)
+pub unsafe fn AsciiManagerDrawStrings(manager: *mut AsciiManagerView) -> i32 {
+    if manager.is_null() {
+        return 1;
+    }
+    let m = manager;
+    let mut currentViewport = 1;
+    (*m).primaryVm014.flags35C =
+        ((*m).primaryVm014.flags35C & 0xffd7_ffffu32) | 0x0014_0001u32;
+
+    let primary = &mut (*m).primaryVm014 as *mut AnmVmView;
+    let mut index = 0i32;
+    while index < (*m).numStrings {
+        let string = &mut (*m).strings[index as usize] as *mut AsciiManagerStringView;
+        (*primary).position = (*string).position;
+        SetAsciiGlyphScale(primary, (*string).scaleX, (*string).scaleY);
+
+        let mut spaceWidth: f32;
+        let mut lineHeight: f32;
+        if (*string).smallFont == 1 {
+            spaceWidth = 7.0f32;
+            lineHeight = 9.0f32;
+        } else {
+            spaceWidth = (*m).spaceWidth as f32 * (*string).scaleX;
+            lineHeight = 14.0f32;
+        }
+
+        if currentViewport != (*string).viewportIndex {
+            currentViewport = (*string).viewportIndex;
+            let rm = g_AnmRenderManagerView;
+            if !rm.is_null() {
+                (*rm).FlushVertexBuffer();
+            }
+            SetAsciiViewport(currentViewport);
+        }
+
+        let mut ti = 0usize;
+        while ti < 64 {
+            let ch = (*string).text[ti];
+            if ch == 0 {
+                break;
+            }
+            if ch == b'\n' {
+                (*primary).position.y += lineHeight * (*string).scaleY;
+                (*primary).position.x = (*string).position.x;
+                ti += 1;
+                continue;
+            }
+            if ch == b' ' {
+                (*primary).position.x += spaceWidth;
+            } else {
+                let spriteIndex =
+                    (*string).smallFont * 0x62 + (ch as i32) - (b' ' as i32);
+                let asciiAnm = (*m).asciiAnm;
+                if !asciiAnm.is_null() {
+                    let sprite = (*asciiAnm).sprites.wrapping_offset(spriteIndex as isize);
+                    (*primary).loadedSprite = sprite;
+                    SetAsciiGlyphSize(primary, (*sprite).width, (*sprite).height);
+                }
+                if (*string).drawShadow != 0 {
+                    let color = (*string).color;
+                    (*primary).primaryColor = AnmColorView::from_value(color & 0xff00_0000u32);
+                    (*primary).primaryColor.set_alpha(((color >> 24) as u8) / 2);
+                    (*primary).position.x += 2.0f32;
+                    (*primary).position.y += 2.0f32;
+                    let rm = g_AnmRenderManagerView;
+                    if !rm.is_null() {
+                        (*rm).DrawNoRotation(primary);
+                    }
+                    (*primary).position.x -= 2.0f32;
+                    (*primary).position.y -= 2.0f32;
+                }
+                (*primary).primaryColor = AnmColorView::from_value((*string).color);
+                let rm = g_AnmRenderManagerView;
+                if !rm.is_null() {
+                    (*rm).DrawNoRotation(primary);
+                }
+                (*primary).position.x += spaceWidth;
+            }
+            ti += 1;
+        }
+        index += 1;
+    }
+
+    if currentViewport != 0 {
+        let rm = g_AnmRenderManagerView;
+        if !rm.is_null() {
+            (*rm).FlushVertexBuffer();
+        }
+        SetAsciiViewport(0);
+    }
+    1
+}
+
+// AnmManager.cpp: AsciiManagerDrawGuiStrings (target 0x00401A50)
+pub unsafe fn AsciiManagerDrawGuiStrings(manager: *mut AsciiManagerView) -> i32 {
+    if manager.is_null() {
+        return 1;
+    }
+    let m = manager;
+    let mut currentViewport = 1;
+    (*m).primaryVm014.flags35C =
+        ((*m).primaryVm014.flags35C & 0xffd7_ffffu32) | 0x0014_0001u32;
+
+    let primary = &mut (*m).primaryVm014 as *mut AnmVmView;
+    let mut index = 0i32;
+    while index < (*m).numGuiStrings {
+        let string = &mut (*m).guiStrings[index as usize] as *mut AsciiManagerStringView;
+        (*primary).position = (*string).position;
+        SetAsciiGlyphScale(primary, (*string).scaleX, (*string).scaleY);
+        let spaceWidth = (*m).spaceWidth as f32 * (*string).scaleX;
+
+        if currentViewport != (*string).viewportIndex {
+            currentViewport = (*string).viewportIndex;
+            let rm = g_AnmRenderManagerView;
+            if !rm.is_null() {
+                (*rm).FlushVertexBuffer();
+            }
+            SetAsciiViewport(currentViewport);
+        }
+
+        let mut ti = 0usize;
+        while ti < 64 {
+            let ch = (*string).text[ti];
+            if ch == 0 {
+                break;
+            }
+            if ch == b'\n' {
+                (*primary).position.y += (*string).scaleY * 14.0f32;
+                (*primary).position.x = (*string).position.x;
+                ti += 1;
+                continue;
+            }
+            if ch == b' ' {
+                (*primary).position.x += spaceWidth;
+            } else {
+                let spriteIndex = (ch as i32) - (b' ' as i32);
+                let asciiAnm = (*m).asciiAnm;
+                if !asciiAnm.is_null() {
+                    let sprite = (*asciiAnm).sprites.wrapping_offset(spriteIndex as isize);
+                    (*primary).loadedSprite = sprite;
+                }
+                (*primary).primaryColor = AnmColorView::from_value((*string).color);
+                let rm = g_AnmRenderManagerView;
+                if !rm.is_null() {
+                    if (*primary).scaleX != 1.0f32 {
+                        (*rm).DrawNoRotationNoRound(primary);
+                    } else {
+                        (*rm).DrawNoRotation(primary);
+                    }
+                }
+                (*primary).position.x += spaceWidth;
+            }
+            ti += 1;
+        }
+        index += 1;
+    }
+
+    if currentViewport != 0 {
+        let rm = g_AnmRenderManagerView;
+        if !rm.is_null() {
+            (*rm).FlushVertexBuffer();
+        }
+        SetAsciiViewport(0);
+    }
+    1
 }
 
 #[cfg(test)]
@@ -6067,6 +8618,191 @@ mod executescript_tests {
 
             g_AnmRenderManagerView = previous_manager;
             // Release the heap block directly (zeroed storage has no owned data).
+            std::alloc::dealloc(manager_ptr as *mut u8, layout);
+        }
+    }
+}
+
+#[cfg(test)]
+mod draw_path_tests {
+    use super::*;
+    use crate::Platform::g_PlatformTestLock;
+
+    fn lock() -> std::sync::MutexGuard<'static, ()> {
+        g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    #[test]
+    fn mix_color_and_translate_rotation() {
+        assert_eq!(MixAnmColor(0, 0), 0);
+        assert_eq!(MixAnmColor(128, 64), 64);
+        assert_eq!(MixAnmColor(127, 128), 127);
+        // Saturates at 255 when the 7-bit normalized product overflows a byte.
+        assert_eq!(MixAnmColor(255, 255), 255);
+
+        let mut vertex = AnmRenderVertexView::ZERO;
+        TranslateRotation(&mut vertex, 1.0, 0.0, 0.0, 1.0, 10.0, 20.0);
+        assert_eq!(vertex.x, 11.0);
+        assert_eq!(vertex.y, 20.0);
+        let mut vertex = AnmRenderVertexView::ZERO;
+        TranslateRotation(&mut vertex, 0.0, 1.0, 1.0, 0.0, 5.0, 7.0);
+        assert_eq!(vertex.x, 4.0); // 0*0 - 1*1 + 5
+        assert_eq!(vertex.y, 7.0);
+    }
+
+    #[test]
+    fn d3dx_math_helpers_match_standard_formulas() {
+        let halfPi = core::f32::consts::FRAC_PI_2;
+        let rz = d3dx_matrix_rotation_z(halfPi);
+        assert!(rz.values[0].abs() < 1e-6);
+        assert!((rz.values[1] - 1.0).abs() < 1e-6);
+        assert!((rz.values[4] + 1.0).abs() < 1e-6);
+        assert!(rz.values[5].abs() < 1e-6);
+        assert_eq!(rz.values[10], 1.0);
+        assert_eq!(rz.values[15], 1.0);
+
+        let rx = d3dx_matrix_rotation_x(halfPi);
+        assert_eq!(rx.values[0], 1.0);
+        assert!((rx.values[6] - 1.0).abs() < 1e-6);
+        assert!((rx.values[9] + 1.0).abs() < 1e-6);
+        assert!(rx.values[5].abs() < 1e-6);
+        assert!(rx.values[10].abs() < 1e-6);
+
+        let ry = d3dx_matrix_rotation_y(halfPi);
+        assert!(ry.values[0].abs() < 1e-6);
+        assert!((ry.values[2] + 1.0).abs() < 1e-6);
+        assert!((ry.values[8] - 1.0).abs() < 1e-6);
+        assert!(ry.values[10].abs() < 1e-6);
+        assert_eq!(ry.values[5], 1.0);
+
+        let mut identity = AnmMatrixView::new();
+        identity.SetIdentity();
+        let product = d3dx_matrix_multiply(&identity, &rz);
+        for i in 0..16 {
+            assert!((product.values[i] - rz.values[i]).abs() < 1e-6);
+        }
+
+        let v = AnmFloat4View::from_xyzw(1.0, 0.0, 0.0, 0.0);
+        let t = d3dx_vec4_transform(&v, &rz);
+        assert!(t.x.abs() < 1e-6);
+        assert!((t.y - 1.0).abs() < 1e-6);
+        assert_eq!(t.z, 0.0);
+        assert_eq!(t.w, 0.0);
+
+        let viewport = AnmViewportView {
+            x: 10,
+            y: 20,
+            width: 100,
+            height: 200,
+            minZ: 0.0,
+            maxZ: 1.0,
+        };
+        let p = AnmFloat3View::from_xyz(0.0, 0.0, 0.5);
+        let projected = d3dx_vec3_project(&p, &viewport, &identity, &identity, &identity);
+        assert_eq!(projected.x, 60.0);
+        assert_eq!(projected.y, 120.0);
+        assert_eq!(projected.z, 0.5);
+    }
+
+    #[test]
+    fn draw_no_rotation_rounds_quad_and_queues_sprite_without_device() {
+        let _guard = lock();
+        unsafe {
+            let prev_manager = g_AnmRenderManagerView;
+            let prev_device = g_Direct3DDevice;
+            let prev_viewport = g_AnmViewportOwner;
+            let prev_quad = g_AnmQuadVertices;
+            g_Direct3DDevice = null_mut();
+            g_AnmViewportOwner = null_mut();
+
+            let layout = std::alloc::Layout::new::<AnmRenderManagerView>();
+            let manager_ptr =
+                std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
+            assert!(!manager_ptr.is_null());
+            (*manager_ptr).ClearVertexBuffer();
+            g_AnmRenderManagerView = manager_ptr;
+
+            let mut vm: AnmVmView = core::mem::zeroed();
+            vm.activeSpriteIndex = -1;
+            vm.flags35C = 1 | 2; // visible, drawEnabled; renderMode 0
+            vm.set_renderStateB(1);
+            vm.position = AnmFloat3View::from_xyz(100.0, 50.0, 0.0);
+            vm.spriteWidth = 10.0;
+            vm.spriteHeight = 20.0;
+            vm.scaleX = 1.0;
+            vm.scaleY = 1.0;
+            vm.primaryColor = AnmColorView::from_value(0xff11_2233);
+            vm.uvScrollX = 0.01;
+            vm.uvScrollY = 0.02;
+
+            let mut sprite: AnmSpriteView = core::mem::zeroed();
+            sprite.uStart = 0.25;
+            sprite.uEnd = 0.75;
+            sprite.vStart = 0.10;
+            sprite.vEnd = 0.60;
+            sprite.width = 10.0;
+            sprite.height = 20.0;
+            vm.loadedSprite = &mut sprite as *mut AnmSpriteView;
+
+            let result = (*manager_ptr).Draw(&mut vm as *mut AnmVmView);
+            assert_eq!(result, 0);
+
+            let q = g_AnmQuadVertices.as_ptr();
+            assert_eq!((*q.add(0)).x, 104.5);
+            assert_eq!((*q.add(0)).y, 49.5);
+            assert_eq!((*q.add(1)).x, 94.5);
+            assert_eq!((*q.add(2)).y, 69.5);
+            assert!(((*q.add(0)).uv.x - 0.26).abs() < 1e-6);
+            assert!(((*q.add(1)).uv.x - 0.76).abs() < 1e-6);
+            assert!(((*q.add(0)).uv.y - 0.12).abs() < 1e-6);
+            assert!(((*q.add(2)).uv.y - 0.62).abs() < 1e-6);
+            assert_eq!((*q.add(0)).diffuse.raw(), 0xff11_2233);
+            assert_eq!((*q.add(3)).diffuse.raw(), 0xff11_2233);
+
+            assert_eq!((*manager_ptr).spritesToDraw, 1);
+            assert_eq!((*manager_ptr).currentVertexShader, 1);
+            let base = (*manager_ptr).vertexBuffer.as_mut_ptr();
+            assert_eq!((*manager_ptr).vertexBufferEnd, base.add(6));
+            assert_eq!((*base).x, 104.5);
+            assert_eq!((*base.add(1)).x, 94.5);
+            assert_eq!((*base.add(2)).x, 104.5);
+            assert_eq!((*base.add(3)).x, 94.5);
+            assert_eq!((*base.add(4)).x, 104.5);
+            assert_eq!((*base.add(5)).x, 94.5);
+            assert_eq!((*base.add(5)).y, 69.5);
+
+            g_AnmRenderManagerView = prev_manager;
+            g_Direct3DDevice = prev_device;
+            g_AnmViewportOwner = prev_viewport;
+            g_AnmQuadVertices = prev_quad;
+            std::alloc::dealloc(manager_ptr as *mut u8, layout);
+        }
+    }
+
+    #[test]
+    fn draw_rejects_invisible_disabled_and_transparent_vms() {
+        let _guard = lock();
+        unsafe {
+            let layout = std::alloc::Layout::new::<AnmRenderManagerView>();
+            let manager_ptr =
+                std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
+            assert!(!manager_ptr.is_null());
+            let mut vm: AnmVmView = core::mem::zeroed();
+            vm.activeSpriteIndex = -1;
+
+            // visible == 0
+            vm.flags35C = 0;
+            assert_eq!((*manager_ptr).Draw(&mut vm as *mut AnmVmView), -1);
+            // visible == 1, drawEnabled == 0
+            vm.flags35C = 1;
+            assert_eq!((*manager_ptr).Draw(&mut vm as *mut AnmVmView), -1);
+            // visible + drawEnabled, primaryColor alpha == 0
+            vm.flags35C = 3;
+            vm.primaryColor = AnmColorView::from_value(0x00ff_ffff);
+            assert_eq!((*manager_ptr).Draw(&mut vm as *mut AnmVmView), -1);
+
             std::alloc::dealloc(manager_ptr as *mut u8, layout);
         }
     }

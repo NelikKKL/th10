@@ -448,22 +448,8 @@ pub static mut g_GameOwner477830: *mut GameChainOwnerView = null_mut();
 // MainLifecycle.cpp are ported.
 // ---------------------------------------------------------------------------
 
-impl AsciiManagerView {
-    // AnmManager.cpp: AsciiManagerView::AddSmallFormatText (variadic; takes a
-    // ready string in the port).
-    pub fn AddSmallFormatText(&mut self, position: *mut AnmFloat3View, text: &str) {
-        let _ = (position, text);
-        todo!("AnmManager.cpp: AsciiManagerView::AddSmallFormatText not ported yet")
-    }
-}
-
-impl AnmRenderManagerView {
-    // AnmManager.cpp: AnmRenderManagerView::Draw (not ported in this batch).
-    pub fn Draw(&mut self, vm: *mut AnmVmView) -> i32 {
-        let _ = vm;
-        todo!("AnmManager.cpp: AnmRenderManagerView::Draw not ported yet")
-    }
-}
+// AsciiManagerView::AddSmallFormatText and AnmRenderManagerView::Draw are
+// implemented in AnmManager.rs (AnmManager.cpp port).
 
 impl EnemySoundQueueView {
     // EnemySoundQueue.cpp: QueueSoundSample (not ported yet).
@@ -473,13 +459,7 @@ impl EnemySoundQueueView {
     }
 }
 
-impl MainSupervisorView {
-    // MainLifecycle.cpp: MainSupervisorView::SetNextGameMode (not ported yet).
-    pub fn SetNextGameMode(&mut self, mode: i32) {
-        let _ = mode;
-        todo!("MainLifecycle.cpp: MainSupervisorView::SetNextGameMode not ported yet")
-    }
-}
+// MainSupervisorView::SetNextGameMode is implemented in Main.rs (Main.cpp).
 
 // Unused helper to keep ChainElem visible for consumers of Gui globals that
 // store callback tasks as void* (cast in Gui.cpp).

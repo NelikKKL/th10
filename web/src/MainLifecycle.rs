@@ -47,11 +47,6 @@ unsafe fn SoundPlayerView_QueueCommand(_path: *const u8, _opcode: i32, _argument
     todo!("Sound.cpp: SoundPlayerView::QueueCommand not ported yet")
 }
 
-// Main.cpp: DeleteFpsCounter (FpsCounterView not ported yet).
-unsafe fn DeleteFpsCounter(_counter: *mut c_void) {
-    todo!("Main.cpp: DeleteFpsCounter not ported yet")
-}
-
 // ProductBridge.cpp: MainReleaseTextResources (TextRenderer not ported yet).
 unsafe fn MainReleaseTextResources() {
     todo!("ProductBridge.cpp: MainReleaseTextResources not ported yet")
@@ -147,7 +142,9 @@ impl MainSupervisorView {
                 self.buffer764 = null_mut();
             }
             ReleaseModeOwners();
-            DeleteFpsCounter(crate::ReplayTimingSource::g_ReplayTimingSource as *mut c_void);
+            crate::Main::DeleteFpsCounter(
+                crate::ReplayTimingSource::g_ReplayTimingSource as *mut crate::Main::FpsCounterView,
+            );
             let render = crate::AnmManager::g_AnmRenderManagerView;
             if !render.is_null() {
                 let vertexBuffer = (*render).quadVertexBuffer;

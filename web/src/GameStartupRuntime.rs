@@ -38,19 +38,13 @@ impl AnmRenderManagerSetupVertexBufferStub for AnmRenderManagerView {
     }
 }
 
-// StageScript.hpp/StageCameraDefaults.cpp: StageResetPublishedCameras is owned
-// by the unported StageScript port. Local todo!() stub as requested.
-pub fn StageResetPublishedCameras() {
-    todo!("StageScript.cpp: StageResetPublishedCameras not ported yet")
-}
+// StageCameraDefaults.cpp owns the real StageResetPublishedCameras; re-exported
+// so existing GameStartupRuntime callers keep the same module path.
+pub use crate::StageCameraDefaults::StageResetPublishedCameras;
 
-// Main.cpp: CreateFpsCounter allocates an FpsCounterView (Main.cpp not ported
-// yet). Opaque placeholder + todo!() stub.
-pub struct FpsCounterView;
-
-pub fn CreateFpsCounter() -> *mut FpsCounterView {
-    todo!("Main.cpp: CreateFpsCounter not ported yet")
-}
+// Main.cpp: CreateFpsCounter / FpsCounterView now live in Main.rs; re-export
+// so existing GameStartupRuntime callers keep the same module path.
+pub use crate::Main::{CreateFpsCounter, FpsCounterView};
 
 // Sound.cpp: SoundDataLoaderThread (Sound/Audio not ported yet). Not launched
 // on the single-threaded web target.
@@ -58,15 +52,8 @@ pub fn SoundDataLoaderThread() {
     todo!("Sound.cpp: SoundDataLoaderThread not ported yet")
 }
 
-// TextRenderer.hpp: namespace TextHelperView { void CreateTextBuffer(); }.
-// Opaque placeholder + todo!() stub; consolidate with TextRenderer.rs later.
-pub struct TextHelperView;
-
-impl TextHelperView {
-    pub fn CreateTextBuffer() {
-        todo!("TextRenderer.cpp: TextHelperView::CreateTextBuffer not ported yet")
-    }
-}
+// TextRenderer.hpp: namespace TextHelperView now lives in TextRenderer.rs.
+pub use crate::TextRenderer::TextHelperView;
 
 // Target 0x004201B0..0x00420269, CC-delimited 186-byte runtime bootstrap.
 pub fn GameInitializeRuntimeSystems() -> i32 {
@@ -118,7 +105,9 @@ pub fn GameInitializeRuntimeSystems() -> i32 {
             (*manager).SetupVertexBuffer();
         }
     }
-    TextHelperView::CreateTextBuffer();
+    unsafe {
+        TextHelperView::CreateTextBuffer();
+    }
     0
 }
 

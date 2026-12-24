@@ -419,27 +419,74 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
   JUMP_IF_FALSE/LESS_INT.
 - Из `SptTest.rs` удалена заглушка `EclVmHost::Run`.
 
+### Готово частично (батч 9 — волна из 6 агентов: ANM draw/Ascii, Stage*, Text*, Enemy.cpp, Player, Main.cpp)
+
+- `AnmManager.rs`: draw-путь (`MixAnmColor`, `SetRenderStateForVm3D/Vm`,
+  `DrawInner`, `Clear/FlushVertexBuffer`, `AddSpriteToDrawBuffer`,
+  `DrawNoRotation*`, `TranslateRotation`, `Draw2D*`, `ProjectCameraFacingQuad`,
+  `DrawMode6/7`, `Project3DQuad`, `Draw3D`, `DrawGeneratedVertices`,
+  `QueueSpriteQuad`, `DrawUntextured*`, `DrawTexturedTriangleFan`, `Draw`,
+  `DrawLayer`), `SetupVertexBuffer`, `InitializePulsingRadialTrail` +
+  `Update/DrawPulsingRadialTrail`, полный `AsciiManagerView` (Initialize/
+  OnUpdate/OnDraw*/AddString*/AddFormat*/AddSmallFormatText/DrawStrings/
+  DrawGuiStrings/Drop и др.), D3DX-математика локально. В `D3d9View.rs` —
+  null-safe обёртки слотов vtable (`SetRenderState`, `SetSamplerState`,
+  `SetTextureStageState`, `SetFVF`, `SetTransform`, `DrawPrimitive*`,
+  `SetStreamSource`, `SetVertexShader`, `SetViewport`, `CreateVertexBuffer`,
+  `D3d9VertexBufferView::Lock/Unlock`).
+- `AnmDrawCallbacks.rs`, `AnmRectangle.rs`, `AnmSpecialVmCreate.rs`,
+  `AnmVmVertexBuffer.rs`.
+- `StageScript.rs`, `StageDraw.rs`, `StageLifecycle.rs`,
+  `StageAnimationSlots.rs`, `StageCameraDefaults.rs`, `DecomphelpLeafTypes.rs`
+  (StageDraw имеет no-op шимы под будущий `Renderer.rs`; `PreloadAnm` —
+  заглушка до загрузчика ANM).
+- `TextRenderer.rs` (типы + логика буфера/раскладки; GDI/D3D9-заглушки
+  `TODO(Renderer)`), `TextBufferInvertAlpha.rs`, `TextFontRelease.rs`,
+  `TextSurfaceComposite.rs`, `TransitionEffect.rs`.
+- `Enemy.rs` — `Enemy.cpp` полностью (типы `EnemyEclResource*`,
+  `EnemyManagedVm*`, `EnemyCallbackNodeView`; `EnemyManagerClear/Spawn/
+  Update/Create/FinalizeDeath/RuntimeUpdate`, `EnemyEclHostBaseView` методы
+  ECL-хуков, `EclVmScriptDatabase::CreateHost` и др.); удалена заглушка
+  `CreateHost` из `SptTest.rs`.
+- `Player.rs` — `Player.hpp` + `Player.cpp` полностью (~3860 строк; `g_Player`
+  временно из `BulletManager.rs`).
+- `Main.rs` — `Main.cpp` полностью (`GameWindowView` методы, `WinMain`,
+  `InitD3D*`, `ResetRenderState`, `CalcExecutableChecksum`, скриншоты, FPS,
+  диалог конфигурации; Win32/D3D-заглушки, реальный рендер через Renderer позже).
+- Проверка: `python check_rust_online.py --test` → exit=0 (библиотека+тесты,
+  45k строк).
+
+### Что консолидировать после батча 9
+
+- `g_Player`/`Player`/`PlayerFloat3`: владелец → `Player.rs`, обновить
+  `BulletManager.rs`/`Gui.rs`/`Enemy.rs` (сейчас `Player.rs` использует
+  `BulletManager::g_Player`).
+- Хуки `EclVm.rs` (`ecl_host_*`, `ecl_load_package`) → связать с реальными
+  `EnemyFullObjectView`/`EnemyEclResourceView` методами из `Enemy.rs`.
+- `AnmManager.cpp`: загрузка ANM (`ReadAnmEntries`/`LoadAnm`/`PreloadAnm`/
+  `ReleaseAnm`/`LoadSurface`/`PreloadSurface`/`ReleaseSurface`, конструктор
+  `AnmRenderManagerView`, `AnmLoadedView` ctor/Release) — остаётся; сейчас
+  `PreloadAnm`/`ReleaseAnm` — заглушки (`ReleaseAnm` в `AnmManager.rs`,
+  `PreloadAnm` в `BulletManager.rs`, `LoadPackage` ECL — в `EclVm.rs`).
+- `StageLifecycle::PreloadAnm` trait-стаб, `GameStartupRuntime`
+  `SetupVertexBuffer` trait-стаб (затенён настоящим методом), `Main.rs`/
+  `MainViewport.rs` trait-стаб `FlushVertexBuffer` — удалить при чистке.
+- `EnemyCancel` реальные тела (`EnemyCancelBulletRecord`, `EnemyApplyBulletClear`),
+  `GameScoreStateView` методы (`DecayFaith`/`AddRank`/`ExtendFaithTimer` —
+  локальные обёртки в `Player.rs`/`Enemy.rs` → перенести в владельца).
+
 ### Следующие шаги
 
-1. Батч 8 (ANM): draw-путь (`DrawInner`/`Draw*`/`SetRenderStateForVm*`/
-   `FlushVertexBuffer`/`SetRenderStateForVm3D`/`SetupVertexBuffer`), загрузка
-   ANM (`ReadAnmEntries`/`LoadAnm`/`ServicePreloadedAnms`/`ReleaseAnm`/
-   `LoadSurface`/`PreloadSurface`/`ReleaseSurface`), конструктор
-   `AnmRenderManagerView`, `InitializePulsingRadialTrail`, `AsciiManagerView`
-   (`Initialize`/`OnUpdate`/`OnDraw*`/`DrawStrings`), `AnmDrawCallbacks`,
-   `AnmRectangle`, `AnmSpecialVmCreate`, `AnmVmVertexBuffer`,
-   `StageDraw`/`StageScript`/`StageLifecycle`/`StageCameraDefaults`,
-   `TextRenderer`/`TextBufferInvertAlpha`/`TextFontRelease`/`TextSurfaceComposite`,
-   `TransitionEffect`, `DecomphelpLeafTypes`.
-2. Батч 9 (gameplay): `EclVm.cpp` (интерпретатор), `Enemy.cpp` +
-   `EnemyEclDispatcher.cpp`, `Player*`, `ItemManager*`, `EnemyLaser*`, `Laser*`,
-   `SpellPanel*`, `GameStatistics*`, `GameUiVmInterrupts`, `ReplayManager.cpp`/
-   `ReplayStage*`, `GameManager.cpp`, `Main.cpp`.
-3. Батч 10 (ui): `FrontEnd.hpp`/`FrontEnd.cpp`, `ScriptViewer*`, `ResultMenu*`,
-   `Ending`, `Gui.cpp` (остальное), `Hint.cpp` (остальное).
-4. Звук: `Sound.hpp`/`Sound.cpp`/`Midi.hpp`/`Midi.cpp`/`ZWave` → WebAudio.
-5. Позже: `Renderer.rs` (WebGL2 вместо D3D9), `web_tick`-цикл, загрузка
-   `th10.dat` + ресурсы, шрифты/спрайты, проверка на реальных данных.
+1. Батч 10 (core/gameplay): `EnemyEclDispatcher.cpp` (107KB), `GameManager.cpp`,
+   `EnemyLaser*`, `Laser*`, `ItemManager*`, `SpellPanel*`, `GameStatistics*`,
+   `GameUiVmInterrupts.cpp`, `ReplayManager.cpp` + `ReplayStage*`,
+   `GameObjectReset.cpp`, `EnemyCancel` тела, загрузка ANM в `AnmManager.cpp`.
+2. Батч 11 (ui): `FrontEnd.hpp`/`FrontEnd.cpp` (211KB — по частям),
+   `ScriptViewer*`, `ResultMenu*`, `Ending.cpp`, остаток `Gui.cpp`/`Hint.cpp`.
+3. Звук: `Sound.hpp`/`Sound.cpp`/`Midi.hpp`/`Midi.cpp`/`ZWave` → WebAudio.
+4. Позже: `Renderer.rs` (WebGL2 вместо D3D9-шимов), `web_tick`-цикл и
+   подключение `WinMain`, загрузка `th10.dat` + ресурсы, шрифты/спрайты,
+   проверка на реальных данных.
 
 ## Карта исходных файлов (147 базовых имён)
 
@@ -456,9 +503,9 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
       InputWinmmJoystickCapabilities, InputDirectInputDeviceEnum,
       InputDirectInputRange, GameStartupVersion, GameStageDescriptor, GuiScore,
       ReplayTimingSource, SoundFormat
-- [~] D3d9View (заголовок/типы; реальные вызовы D3D → Renderer позже)
+- [~] D3d9View (типы + обёртки vtable; реальные вызовы D3D → Renderer позже)
 - [x] MainDebugRecords, GameEffectUpdate
-- [~] Main (заголовок/типы/inline; `Main.cpp` ещё нет)
+- [~] Main (`Main.hpp` + `Main.cpp`; Win32/D3D-заглушки, реальный рендер позже)
 - [x] MainConfiguration
 - [~] GameManager (структура/глобал; `GameManager.cpp` ещё нет)
 - [~] GameManagerLifecycle (конструктор/`StartModeThread`/`GameManagerCreate`;
@@ -471,24 +518,26 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
 - [~] Startup (типы + функции; часть звука/потоков — заглушки)
 - [~] GameStartupRuntime (часть зависимостей — заглушки)
 - [~] ReplayManager (только типы из `.hpp`; `.cpp` позже)
-- [ ] Main.cpp (тела методов), ProductBridge, GameObjectReset
+- [ ] ProductBridge, GameObjectReset
 
 ### ANM, рендер, текст, аудио
 
-- [~] AnmManager (типы/inline + `.cpp`: таймеры/матрица/списки/FindVm/MarkVmForDeletion/
-      интерполяции/Get*Var/AllocateVm/AddVmVariant/Update*Vms/RemoveVm/SetSprite/
-      SetAndExecuteScriptIndex/Idx/ExecuteScript/CreateVm*; остались draw-путь,
-      загрузка ANM, `SetupVertexBuffer`, `AsciiManagerView`,
-      `InitializePulsingRadialTrail`)
+- [~] AnmManager (типы/inline + `.cpp`: таймеры/интерполяции/списки/FindVm/
+      MarkVmForDeletion/AllocateVm/AddVmVariant/Update*Vms/RemoveVm/SetSprite/
+      SetAndExecuteScript*/ExecuteScript/CreateVm*/draw-путь/SetupVertexBuffer/
+      AsciiManagerView/PulsingRadialTrail; осталась загрузка ANM
+      (`ReadAnmEntries`/`LoadAnm`/`PreloadAnm`/`ReleaseAnm`/`*Surface`,
+      конструкторы AnmRenderManagerView/AnmLoadedView))
 - [x] AnmVmId (`.hpp` + `.cpp` полностью)
 - [x] AnmInt3Scale (`Mul<f32>` для `AnmInt3View`)
-- [~] AnmLoadedStartScript, AnmVmCreate, AnmVmStartScript (частично: зависят от
-      `ExecuteScript` заглушки)
-- [ ] AnmDrawCallbacks, AnmRectangle, AnmSpecialVmCreate, AnmVmVertexBuffer,
-      DecomphelpLeafAccessors, DecomphelpLeafTypes, StageAnimationSlots,
-      StageCameraDefaults, StageDraw, StageLifecycle, StageScript,
-      TextBufferInvertAlpha, TextFontRelease, TextRenderer, TextSurfaceComposite,
-      TransitionEffect, Sound, Midi, ZWave
+- [~] AnmLoadedStartScript, AnmVmCreate, AnmVmStartScript
+- [x] AnmDrawCallbacks, AnmRectangle, AnmSpecialVmCreate, AnmVmVertexBuffer,
+      DecomphelpLeafTypes, StageAnimationSlots, StageCameraDefaults, StageDraw,
+      StageScript, TextBufferInvertAlpha, TextFontRelease, TextSurfaceComposite,
+      TransitionEffect
+- [~] StageLifecycle (`PreloadAnm` — заглушка загрузчика ANM)
+- [~] TextRenderer (типы/логика буфера; GDI/D3D9 → заглушки до Renderer)
+- [ ] DecomphelpLeafAccessors (261KB сгенерированный файл), Sound, Midi, ZWave
 
 ### ECL, геймплей, статистика, replay
 
@@ -496,14 +545,16 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
       EnemyMotion, EnemyPrimaryResources, ItemResources
 - [x] BulletTransform, BulletManager (`.hpp`+тела `.cpp`), BulletPoolCreation,
       BulletRuntime, BulletDraw, BulletLifecycle, BulletCancelArea
-- [~] EclVm (`.hpp` + `.cpp` полностью; виртуальные хуки хоста ждут Enemy.cpp)
-- [~] Enemy (все типы/enum/inline из `Enemy.hpp`; `Enemy.cpp`/`EnemyEclDispatcher.cpp` позже)
+- [~] EclVm (`.hpp` + `.cpp` полностью; виртуальные хуки `ecl_host_*`/
+      `ecl_load_package` ещё заглушки — связать с Enemy.rs)
+- [~] Enemy (`Enemy.hpp` + `Enemy.cpp`; `EnemyEclDispatcher.cpp` позже)
+- [~] Player (`Player.hpp` + `Player.cpp`; `g_Player`/`PlayerFloat3` свести к Player.rs)
 - [~] EnemyGameState, EnemyCancel, ItemPowerDisplay (типы/заглушки; `.cpp` позже)
 - [~] ReplayManager (типы `.hpp`; `.cpp` позже)
 - [ ] EnemyEclDispatcher, EnemyLaser, EnemyLaserLine, EnemyLaserManager,
       EnemyLaserPatternCancel, EnemyLaserType1, EnemyLaserUpdateList,
       ItemManager, ItemManagerUpdate, LaserClear, LaserInitialize, LaserLine,
-      LaserLinePoint, LaserScript, LaserType1, LaserType1Clear, Player,
+      LaserLinePoint, LaserScript, LaserType1, LaserType1Clear,
       PlayerCollision, PlayerHudStartSpell, PlayerShotTracking, SpellPanel, SpellPanelDraw,
       GameStatistics, GameStatisticsLoad, GameStatisticsRankCount,
       GameStatisticsRecordDefaults, GameUiVmInterrupts,

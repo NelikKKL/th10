@@ -1,38 +1,13 @@
 // Port of GuiDraw.cpp: the stage GUI draw owner (GuiView::DrawStageElements)
-// and its chain callback. AnmFloatRectView/DrawColoredRectangle are declared
-// locally because AnmRectangle.cpp is not ported yet.
+// and its chain callback. AnmFloatRectView/DrawColoredRectangle come from
+// AnmRectangle.rs (AnmRectangle.hpp + .cpp).
 
 use core::ffi::c_void;
 
 use crate::AnmManager::{g_AnmRenderManagerView, AnmVmView};
 use crate::Gui::{g_EnemyManager, g_GuiState4C58, GuiView};
 
-// Port of the part of AnmRectangle.hpp consumed by GuiDraw.cpp.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct AnmFloatRectView {
-    pub left: f32,
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
-}
-
-impl AnmFloatRectView {
-    pub const fn new() -> Self {
-        Self {
-            left: 0.0,
-            top: 0.0,
-            right: 0.0,
-            bottom: 0.0,
-        }
-    }
-}
-
-// AnmRectangle.cpp: DrawColoredRectangle (not ported in this batch).
-pub unsafe fn DrawColoredRectangle(rectangle: *mut AnmFloatRectView, color: u32) {
-    let _ = (rectangle, color);
-    todo!("AnmRectangle.cpp: DrawColoredRectangle not ported yet")
-}
+pub use crate::AnmRectangle::{AnmFloatRectView, DrawColoredRectangle};
 
 // Complete stage GUI draw owner 0x00415800-0x00415AD3 (724 bytes).
 impl GuiView {
