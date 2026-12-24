@@ -2100,7 +2100,6 @@ mod tests {
         u.set_color(0x3f80_0000); // 1.0f bits
         assert_eq!(u.v, 1.0);
         assert_eq!(u.color(), 0x3f80_0000);
-        assert_eq!(u.v(), 1.0);
     }
 
     #[cfg(target_pointer_width = "32")]

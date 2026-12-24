@@ -8,6 +8,8 @@
     unused_imports,
     unused_parens,
     unused_assignments,
+    unused_labels,
+    unused_unsafe,
     static_mut_refs,
     clippy::all
 )]

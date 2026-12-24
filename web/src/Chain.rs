@@ -50,9 +50,10 @@ impl ChainElem {
         }
     }
 
-    // The ListNode embedded at &elem->self.
+    // The ListNode embedded at &elem->self. wrapping_add is safe and has the
+    // same address arithmetic as the original's pointer math.
     pub fn node(elem: *mut ChainElem) -> *mut ListNode {
-        (elem as *mut u8).add(CHAIN_ELEM_NODE_OFFSET) as *mut ListNode
+        (elem as *mut u8).wrapping_add(CHAIN_ELEM_NODE_OFFSET) as *mut ListNode
     }
 
     pub fn heapAllocated(&self) -> bool {
@@ -433,9 +434,9 @@ pub unsafe fn MainRunDrawChain(owner: *mut c_void) -> i32 {
     Platform::EnterCriticalSection(&mut (*supervisor).criticalSections[0]);
     (*supervisor).criticalSectionLockCounts[0] = (*supervisor).criticalSectionLockCounts[0].wrapping_add(1);
 
+    // The draw dispatcher has no restart case, so the loop body is flat.
     let mut updatedCount: i32 = 0;
-    'restart: loop {
-        updatedCount = 0;
+    {
         let mut node: *mut ListNode = (*(*chain).DrawList()).next;
         'outer: while !node.is_null() {
             let next: *mut ListNode = (*node).next;
@@ -483,7 +484,6 @@ pub unsafe fn MainRunDrawChain(owner: *mut c_void) -> i32 {
             }
             node = next;
         }
-        break;
     }
 
     Platform::LeaveCriticalSection(&mut (*supervisor).criticalSections[0]);
