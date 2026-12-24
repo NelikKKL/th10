@@ -525,10 +525,13 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
 
 ### Осталось консолидировать (после батча 10)
 
-- `Player.rs`: удалить/делегировать заглушки `CheckLaserContact`/
-  `PlayerEnemyEffectWaitApplyPatternCancel` на реальные реализации из
-  `LaserLine.rs`/`EnemyLaserPatternCancel.rs`; свести `Player`/`PlayerFloat3`/
-  `g_Player` к `Player.rs` (убрать placeholder из `BulletManager.rs`/`Gui.rs`).
+- `Player.rs`: заглушки `CheckLaserContact` (удалена, реальная — trait
+  `PlayerLaserContact` в `LaserLine.rs`) и `PlayerEnemyEffectWaitApplyPatternCancel`
+  (делегирует в `EnemyEffectWaitManager::ApplyPatternCancel` из
+  `EnemyLaserPatternCancel.rs`) уже сведены; осталось свести `Player`/`PlayerFloat3`/
+  `g_Player` к `Player.rs` (убрать placeholder из `BulletManager.rs`/`Gui.rs`),
+  а также заглушки `ResultMenuPendingThree`/`ResultMenuOpenGameOver` в `Player.rs`
+  переключить на `ResultMenu.rs` после батча 11.
 - `EnemyEclDispatcher.rs`: 3 `todo!()` (`EnemySpawnCancelEffect`/
   `EnemyCreateCancelVm`/`EnemyResolveCancelVm`) — их тела в `ProductBridge.cpp`
   (порт в батче 12).
