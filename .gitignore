@@ -20,3 +20,6 @@
 # Local logs / scratch
 *.log
 .analysis/
+
+__pycache__/
+*.pyc
