@@ -81,6 +81,7 @@ pub mod Chain;
 
 // ANM / render structures (headers batch; .cpp bodies are ported separately)
 pub mod D3d9View;
+pub mod Renderer;
 pub mod AnmManager;
 pub mod AnmVmId;
 pub mod AnmInt3Scale;

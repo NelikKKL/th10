@@ -87,6 +87,9 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = th10Platform, js_name = messageBox)]
     fn js_message_box(text: &str, title: &str);
+
+    #[wasm_bindgen(js_namespace = th10Platform, js_name = presentFrame)]
+    fn js_present_frame(pixels: &[u8], width: u32, height: u32);
 }
 
 pub fn now_ms() -> f64 {
@@ -126,16 +129,49 @@ pub fn platform_message_box(text: &str, title: &str) {
     }
 }
 
+// Present one RGBA frame (640x480) to the browser canvas. On wasm this calls
+// th10Platform.presentFrame(pixels, width, height); on native it is a no-op.
+pub fn present_frame(pixels: &[u8], width: u32, height: u32) {
+    if pixels.is_empty() || width == 0 || height == 0 {
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_present_frame(pixels, width, height);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (pixels, width, height);
+    }
+}
+
+// Normalize a Windows-style path to a VFS key. Backslashes become slashes,
+// "." segments are dropped and ".." pops a previous segment. The VFS root is
+// the directory containing th10.dat, so leading ".." components are clamped
+// at the root (e.g. "../../bgm/thbgm.fmt" -> "bgm/thbgm.fmt").
 pub fn normalize_path(path: &str) -> String {
-    let mut normalized = path.replace('\\', "/");
-    loop {
-        if normalized.starts_with("./") {
-            normalized = normalized[2..].to_string();
-        } else {
-            break;
+    let replaced = path.replace('\\', "/");
+    let absolute = replaced.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in replaced.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if let Some(last) = parts.last() {
+                    if *last != ".." {
+                        parts.pop();
+                    }
+                }
+            }
+            other => parts.push(other),
         }
     }
-    normalized
+    let mut out = String::new();
+    if absolute {
+        out.push('/');
+    }
+    out.push_str(&parts.join("/"));
+    out
 }
 
 // ---------------------------------------------------------------------------

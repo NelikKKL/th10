@@ -609,17 +609,61 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
   WinMM/DirectSound шимы в `Platform.rs` — no-op.
 - `D3DX`-текстуры/surface-вызовы в `AnmManager.rs` и D3D9-вызовы — `TODO(Renderer)`.
 
+### Готово (батч 12 — web-интеграция: Renderer, web-bootstrap, WebAudio)
+
+- `Renderer.rs` (~5.4k строк) — CPU-рендерер + D3D9-совместимые COM-объекты/vtable
+  (IDirect3D9, device, vertex buffer, texture, surface), clear/viewport/transform/
+  render states (blend, alpha test, z-buffer, cull, fog, scissor), FVF
+  (XYZ/XYZRHW + DIFFUSE/SPECULAR/TEXn), DrawPrimitive (list/strip/fan, lines,
+  points), DrawPrimitiveUp, VB/texture/surface Lock/Unlock, форматы
+  A8R8G8B8/X8R8G8B8/R8G8B8/R5G6B5/X1R5G5B5/A1R5G5B5/A4R4G4B4/R3G3B2/A8R3G3B2/A8,
+  D3DXCreateTexture/FromFileInMemoryEx/LoadSurfaceFromMemory/FromFileInMemory/
+  FromSurface (BMP/TGA/DDS), present через `Platform::present_frame`. 13 тестов.
+  Подключено: `Main::Direct3DCreate9` → `Renderer::create_d3d9_interface()`;
+  `AnmManager` `anm_d3dx_*` и `TextRenderer::D3DXLoadSurfaceFromMemory` →
+  `Renderer::D3DX*`; `CreateDevice` сам выставляет `g_Direct3DDevice` и
+  `g_AnmBackbufferFormat`.
+- Web-bootstrap: `Main.rs` — Win32-шимы (фиктивный HWND, CreateGameWindow ok),
+  `Main::WebRuntime` (`start()`/`frame()` — неблокирующий пошаговый цикл,
+  вынесенный из `WinMain`), `MainServiceWebWorkers()` (однопоточная эмуляция
+  Startup/FrontEndLoad/GameManagerLoad/InputDeviceInit/ScriptViewerLoad);
+  `Platform::present_frame` + `normalize_path` с `..`; `WebBridge.rs` —
+  `web_start`/`web_tick(dt_ms)`/`web_load_archive_bytes`/`web_error_log`;
+  `www/app.js` — загрузка th10.dat (input или fetch), `web_start`, RAF-цикл
+  `web_tick`, обработка статусов/лога, клавиатурный мост, resume аудио;
+  `www/index.html` — canvas 640x480 + `th10Audio.js`; `www/th10Platform.js` —
+  `presentFrame` через ImageData; `www/style.css` — масштабирование канваса.
+- WebAudio: `WebAudioBackend` (`Sound.rs`, только wasm32) за `AudioBackend` trait
+  + `www/th10Audio.js`: DirectSound-буферы → AudioBufferSourceNode/GainNode/
+  StereoPanner, SFX/дубликаты/BGM-кольцо (ScriptProcessorNode), громкость
+  (hundredths dB), pan, loop, fade, resume по жесту. Native — `StubAudioBackend`.
+  `ZWave::HandleWaveStreamNotification` — wasm-гейтинг по play-cursor.
+  `SoundPlayerView::Initialize` публикует `g_FrontEndSoundBgmVolume/SfxVolume`
+  из конфигурации (иначе BGM молчал до экрана опций).
+- Проверка: `python check_rust_online.py --test` → exit=0 (библиотека+тесты,
+  ~93k строк). `wasm32`-код (extern-функции wasm-bindgen, WebBridge) онлайн-проверкой
+  не компилируется — проверяется `cargo check --target wasm32-unknown-unknown`
+  в GitHub Actions.
+
 ### Следующие шаги
 
-1. Web-интеграция: `Renderer.rs` (WebGL2 вместо D3D9-шимов: текстуры, шейдеры,
-   vertex buffer, рендер-таргеты/surface, `FlushVertexBuffer`, D3DX-создание
-   текстур), `AudioBackend` → WebAudio (`Sound.rs`/`ZWave.rs`/`Midi.rs`),
-   `web_tick`-цикл (`Main.rs`/`SupervisorModes.rs`), `WinMain` → `#[wasm_bindgen]`
-   старт в `WebBridge.rs`/`lib.rs`, загрузка `th10.dat` + ресурсы (VFS из
-   `FileSystem`), шрифты/спрайты, ввод (клавиатура/геймпад через DOM).
-2. Сборка GitHub Actions (`cargo check/test`, wasm-pack/trunk) и проверка на
-   реальных данных.
-3. Консолидация `Player`/`g_Player` и мелких обёрток.
+1. Текст на web: `TextRenderer.rs` сейчас использует GDI-заглушки (`TextOutA`/
+  `CreateFontA`/`CreateDIBSection` — no-op), поэтому надписи не рисуются. Нужно
+  заменить GDI-растеризацию глифов на JS/canvas (offscreen canvas `fillText`
+  по CP932→Unicode для системного шрифта) или встроенный растровый шрифт, с
+  загрузкой DIB-пикселей в текстуру через `D3DXLoadSurfaceFromMemory`/Renderer.
+2. Проверить реальный запуск в браузере (wasm-pack + `web/www`): заголовок,
+  Startup → FrontEnd → игра; отладить `GameStageDescriptor`/
+  `g_ScriptViewerRouteDescriptor` (сейчас нулевые placeholder-таблицы),
+  недостающие ProductData-таблицы, `FindFirstFileA`/enumeration в `ScriptViewer`,
+  пути ресурсов в `th10.dat` (ANM/ECL/msg/stage).
+3. Производительность CPU-рендерера на wasm (при необходимости — WebGL2-путь
+  через `th10Platform`/JS или оптимизация быстрых путей); PNG/JPEG/DXT, если
+  внешние текстуры ANM их используют.
+4. Персистентность `th10.cfg`/`score.dat`/`thbgm.dat` (localStorage/OPFS) —
+  сейчас VFS живёт только в памяти страницы.
+5. Консолидация `Player`/`g_Player` и мелких обёрток; почистить оставшиеся
+  заглушки `Direct3D9`-стабов в `Main.rs` (заменены Renderer'ом).
 
 ## Карта исходных файлов (147 базовых имён)
 

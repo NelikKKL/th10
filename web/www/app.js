@@ -1,12 +1,16 @@
 import init, {
   web_init,
   web_register_file,
+  web_load_archive_bytes,
   web_load_main_archive,
   web_list_archive_entries,
   web_read_archive_entry,
   web_vfs_list_files,
   web_set_key_state,
   web_clear_keyboard_state,
+  web_start,
+  web_tick,
+  web_error_log,
 } from './pkg/th10_web.js';
 
 const statusEl = document.getElementById('status');
@@ -66,29 +70,157 @@ function readSelectedEntry() {
   entryPreviewEl.textContent = `${name}: ${bytes.length} байт\n\n${hex}${bytes.length > limit ? ' …' : ''}`;
 }
 
-async function loadArchiveFile(file) {
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  web_register_file('th10.dat', bytes);
+// Parse the registered th10.dat and fill the archive inspection panel.
+// Returns true when the PBG archive parsed successfully.
+function refreshArchiveView(bytes, label) {
   const ok = web_load_main_archive('th10.dat');
   if (!ok) {
-    setStatus(
-      `Не удалось разобрать архив "${file.name}" (${bytes.length} байт). Нужна оригинальная версия TH10 v1.00a.`,
-      'error',
-    );
     archivePanelEl.classList.add('hidden');
-    return;
+    return false;
   }
   const listText = web_list_archive_entries();
   const count = renderEntries(listText);
   archivePanelEl.classList.remove('hidden');
-  archiveSummaryEl.textContent = `Файл: ${file.name} (${bytes.length} байт), записей: ${count}`;
-  setStatus('Архив загружен и разобран.', 'ok');
+  archiveSummaryEl.textContent = `Файл: ${label} (${bytes.length} байт), записей: ${count}`;
   if (count > 0) {
     const firstName = listText.split('\n')[0].split('\t')[0];
     entryNameEl.value = firstName;
   }
+  return true;
 }
+
+// ---------------------------------------------------------------------------
+// Non-blocking game loop: one wasm frame per requestAnimationFrame.
+// ---------------------------------------------------------------------------
+
+let gameRunning = false;
+let rafId = 0;
+let lastFrameTime = 0;
+let frameCounter = 0;
+
+function stopGameLoop() {
+  gameRunning = false;
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+}
+
+function gameFrame(now) {
+  if (!gameRunning) return;
+  const dt = now - lastFrameTime;
+  lastFrameTime = now;
+  let status;
+  try {
+    status = web_tick(dt);
+  } catch (error) {
+    console.error(error);
+    stopGameLoop();
+    const log = safeErrorLog();
+    setStatus(`Ошибка игрового цикла: ${error}${log ? `\n${log}` : ''}`, 'error');
+    return;
+  }
+
+  if (status.startsWith('running')) {
+    frameCounter += 1;
+    if (frameCounter % 30 === 0) {
+      setStatus(status);
+    }
+    rafId = requestAnimationFrame(gameFrame);
+  } else if (status === 'closed') {
+    stopGameLoop();
+    setStatus('Игра завершена.', 'ok');
+  } else {
+    stopGameLoop();
+    const log = safeErrorLog();
+    setStatus(`Ошибка игры: ${status}${log ? `\n${log}` : ''}`, 'error');
+  }
+}
+
+function safeErrorLog() {
+  try {
+    const text = web_error_log();
+    if (!text) return '';
+    return text.length > 1200 ? `${text.slice(0, 1200)}…` : text;
+  } catch (error) {
+    console.error(error);
+    return '';
+  }
+}
+
+function startGame() {
+  if (gameRunning) return;
+  let startStatus;
+  try {
+    startStatus = web_start();
+  } catch (error) {
+    console.error(error);
+    const log = safeErrorLog();
+    setStatus(`Не удалось запустить игру: ${error}${log ? `\n${log}` : ''}`, 'error');
+    return;
+  }
+  if (startStatus.startsWith('ok')) {
+    gameRunning = true;
+    frameCounter = 0;
+    lastFrameTime = performance.now();
+    setStatus(startStatus, 'ok');
+    rafId = requestAnimationFrame(gameFrame);
+  } else if (startStatus === 'closed') {
+    setStatus('Игра завершена.', 'ok');
+  } else {
+    const log = safeErrorLog();
+    setStatus(`Не удалось запустить игру: ${startStatus}${log ? `\n${log}` : ''}`, 'error');
+  }
+}
+
+async function loadArchiveFile(file) {
+  setStatus(`Чтение ${file.name}…`);
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  // Register th10.dat in the VFS (web_register_file normalizes the path).
+  web_register_file('th10.dat', bytes);
+  if (!refreshArchiveView(bytes, file.name)) {
+    setStatus(
+      `Не удалось разобрать архив "${file.name}" (${bytes.length} байт). Нужна оригинальная версия TH10 v1.00a.`,
+      'error',
+    );
+    return;
+  }
+  setStatus('Архив загружен и разобран.', 'ok');
+  startGame();
+}
+
+async function tryAutoLoadArchive() {
+  const candidates = ['th10.dat', './th10.dat', '../data/th10.dat', 'data/th10.dat'];
+  for (const url of candidates) {
+    let response;
+    try {
+      response = await fetch(url, { cache: 'no-store' });
+    } catch (error) {
+      continue;
+    }
+    if (!response.ok) continue;
+    let buffer;
+    try {
+      buffer = await response.arrayBuffer();
+    } catch (error) {
+      continue;
+    }
+    if (!buffer || buffer.byteLength === 0) continue;
+    const bytes = new Uint8Array(buffer);
+    web_load_archive_bytes(bytes);
+    if (refreshArchiveView(bytes, url)) {
+      setStatus(`Архив ${url} загружен и разобран.`, 'ok');
+      startGame();
+      return true;
+    }
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Input / audio bridges
+// ---------------------------------------------------------------------------
 
 const codeToVk = {
   KeyZ: 0x5a,
@@ -139,7 +271,9 @@ function installKeyboardBridge() {
     const vk = eventToVk(event);
     if (vk !== 0) {
       web_set_key_state(vk, true);
-      if (event.code && event.code.startsWith('Arrow')) event.preventDefault();
+      if (event.code && (event.code.startsWith('Arrow') || event.code === 'Space')) {
+        event.preventDefault();
+      }
     }
   });
   window.addEventListener('keyup', (event) => {
@@ -147,7 +281,9 @@ function installKeyboardBridge() {
     const vk = eventToVk(event);
     if (vk !== 0) {
       web_set_key_state(vk, false);
-      if (event.code && event.code.startsWith('Arrow')) event.preventDefault();
+      if (event.code && (event.code.startsWith('Arrow') || event.code === 'Space')) {
+        event.preventDefault();
+      }
     }
   });
   window.addEventListener('blur', () => {
@@ -155,10 +291,29 @@ function installKeyboardBridge() {
   });
 }
 
+// The audio layer (www/th10Audio.js, owned by the audio agent) exposes
+// th10Audio.resume(); browsers only allow audio after a user gesture.
+function installAudioResume() {
+  const resume = () => {
+    if (window.th10Audio && typeof window.th10Audio.resume === 'function') {
+      try {
+        const result = window.th10Audio.resume();
+        if (result && typeof result.catch === 'function') result.catch(() => {});
+      } catch (error) {
+        console.warn('th10Audio.resume failed', error);
+      }
+    }
+  };
+  window.addEventListener('pointerdown', resume);
+  window.addEventListener('keydown', resume);
+  window.addEventListener('touchstart', resume, { passive: true });
+}
+
 async function main() {
   try {
     await init();
     installKeyboardBridge();
+    installAudioResume();
     setStatus(`${web_init()} (VFS: ${web_vfs_list_files().split('\n').filter(Boolean).length} файлов)`);
   } catch (error) {
     console.error(error);
@@ -170,7 +325,7 @@ async function main() {
     const file = archiveFileEl.files && archiveFileEl.files[0];
     if (!file) return;
     try {
-      setStatus(`Чтение ${file.name}…`);
+      stopGameLoop();
       await loadArchiveFile(file);
     } catch (error) {
       console.error(error);
@@ -179,6 +334,13 @@ async function main() {
   });
 
   readEntryEl.addEventListener('click', readSelectedEntry);
+
+  const autoLoaded = await tryAutoLoadArchive();
+  if (!autoLoaded) {
+    setStatus(
+      'Выберите th10.dat вручную или положите его рядом со страницей (fetch th10.dat).',
+    );
+  }
 }
 
 main();

@@ -577,19 +577,21 @@ pub unsafe fn CreateFontA(
 }
 
 pub unsafe extern "C" fn D3DXLoadSurfaceFromMemory(
-    _destinationSurface: *mut D3d9SurfaceView,
-    _destinationPalette: *const c_void,
-    _destinationRect: *const D3d9RectView,
-    _sourceMemory: *const c_void,
-    _sourceFormat: u32,
-    _sourcePitch: u32,
-    _sourcePalette: *const c_void,
-    _sourceRect: *const D3d9RectView,
-    _filter: u32,
-    _colorKey: u32,
+    destinationSurface: *mut D3d9SurfaceView,
+    destinationPalette: *const c_void,
+    destinationRect: *const D3d9RectView,
+    sourceMemory: *const c_void,
+    sourceFormat: u32,
+    sourcePitch: u32,
+    sourcePalette: *const c_void,
+    sourceRect: *const D3d9RectView,
+    filter: u32,
+    colorKey: u32,
 ) -> i32 {
-    // TODO(Renderer): surface upload is replaced by the WebGL2 renderer.
-    0
+    crate::Renderer::D3DXLoadSurfaceFromMemory(
+        destinationSurface, destinationPalette, destinationRect, sourceMemory,
+        sourceFormat, sourcePitch, sourcePalette, sourceRect, filter, colorKey,
+    )
 }
 
 // ---------------------------------------------------------------------------

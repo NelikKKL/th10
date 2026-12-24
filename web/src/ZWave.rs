@@ -726,10 +726,35 @@ impl CStreamingSoundMethods for CSound {
         let (_playPosition, writePosition) = audio_backend()
             .buffer_get_current_position(buffer)
             .unwrap_or((0, 0));
-        if self.m_dwNextWriteOffset >= writePosition.wrapping_sub(self.m_dwNotifySize)
-            && self.m_dwNextWriteOffset < writePosition
+        #[cfg(not(target_arch = "wasm32"))]
         {
-            return CO_E_NOTINITIALIZED;
+            let _ = _playPosition;
+            if self.m_dwNextWriteOffset >= writePosition.wrapping_sub(self.m_dwNotifySize)
+                && self.m_dwNextWriteOffset < writePosition
+            {
+                return CO_E_NOTINITIALIZED;
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            // Web: there is no DirectSound notification event; the game loop
+            // pumps this function through SoundPlayerView_ServiceBgmFades.
+            // Gate refills on the real ring play cursor instead: overwrite the
+            // slot at nextWriteOffset only after playback has fully passed it.
+            let _ = writePosition;
+            let bufferSize = self.m_dwDSBufferSize;
+            let notifySize = self.m_dwNotifySize;
+            if bufferSize == 0 || notifySize == 0 {
+                return CO_E_NOTINITIALIZED;
+            }
+            let next = self.m_dwNextWriteOffset % bufferSize;
+            let played = _playPosition
+                .wrapping_sub(next)
+                .wrapping_add(bufferSize)
+                % bufferSize;
+            if played < notifySize {
+                return CO_E_NOTINITIALIZED;
+            }
         }
 
         let mut restored = false;

@@ -1,13 +1,15 @@
 // Port of Sound.hpp + Sound.cpp.
 //
 // Platform note (web): DirectSound buffers/devices are modelled through the
-// small `AudioBackend` trait below. The default `StubAudioBackend` keeps the
-// full state machine testable in memory; real WebAudio calls will replace the
-// stub implementation without changing Sound.cpp's logic (TODO(WebAudio)).
+// small `AudioBackend` trait below. Native builds/tests use `StubAudioBackend`
+// (in-memory state machine); wasm32 builds use `WebAudioBackend`, which forwards
+// buffer operations to `web/www/th10Audio.js` (`th10Audio` namespace).
 // Win32 threads are single-threaded cooperative stubs: the sound data loader
 // and setup thread run synchronously from SoundDataLoaderThread().
 
 use std::collections::HashMap;
+
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::Platform::{self, DWORD, HANDLE, HWND};
 use crate::SoundFormat::{ThBgmFormat, WAVEFORMATEX};
@@ -397,13 +399,365 @@ impl AudioBackend for StubAudioBackend {
     }
 }
 
+// ---------------------------------------------------------------------------
+// WebAudio backend (wasm32)
+// ---------------------------------------------------------------------------
+//
+// DirectSound's COM interfaces are mirrored at the same granularity the
+// Sound.cpp / ZWave.cpp ports already use (`AudioBackend`): buffers are byte
+// arrays filled through lock/unlock, playback is started/stopped by handle and
+// volume/pan/position use DirectSound units (hundredths of dB). Everything
+// audible happens in `web/www/th10Audio.js` behind the `th10Audio` JS object.
+// Native builds never compile this module and keep `StubAudioBackend`.
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = createBuffer)]
+    fn js_audio_create_buffer(
+        handle: u32,
+        flags: u32,
+        bufferBytes: u32,
+        formatTag: u32,
+        channels: u32,
+        sampleRate: u32,
+        bitsPerSample: u32,
+        blockAlign: u32,
+    );
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = setBufferData)]
+    fn js_audio_set_buffer_data(handle: u32, offset: u32, data: &[u8]);
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = duplicateBuffer)]
+    fn js_audio_duplicate_buffer(dst: u32, src: u32);
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = releaseBuffer)]
+    fn js_audio_release_buffer(handle: u32);
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = play)]
+    fn js_audio_play(handle: u32, volume: i32, pan: i32, looping: bool);
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = stop)]
+    fn js_audio_stop(handle: u32);
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = setVolume)]
+    fn js_audio_set_volume(handle: u32, volume: i32);
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = setPan)]
+    fn js_audio_set_pan(handle: u32, pan: i32);
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = setPosition)]
+    fn js_audio_set_position(handle: u32, position: u32);
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = getPosition)]
+    fn js_audio_get_position(handle: u32) -> u32;
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = resumeContext)]
+    fn js_audio_resume_context();
+
+    #[wasm_bindgen(js_namespace = th10Audio, js_name = fadeOut)]
+    fn js_audio_fade_out(handle: u32, seconds: f32);
+}
+
+#[cfg(target_arch = "wasm32")]
+pub struct WebAudioBufferState {
+    pub desc: SoundBufferDesc,
+    pub data: Vec<u8>,
+    pub playing: bool,
+    pub looping: bool,
+    pub volume: i32,
+    pub pan: i32,
+    pub currentPosition: u32,
+    pub isPrimary: bool,
+    pub notifications: Vec<(u32, u32)>,
+}
+
+#[cfg(target_arch = "wasm32")]
+pub struct WebAudioBackend {
+    nextHandle: SoundHandle,
+    pub devices: HashMap<SoundHandle, bool>,
+    pub buffers: HashMap<SoundHandle, WebAudioBufferState>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl WebAudioBackend {
+    pub fn new() -> Self {
+        Self {
+            nextHandle: 1,
+            devices: HashMap::new(),
+            buffers: HashMap::new(),
+        }
+    }
+
+    fn alloc_handle(&mut self) -> SoundHandle {
+        let handle = self.nextHandle;
+        self.nextHandle = self.nextHandle.wrapping_add(1);
+        if self.nextHandle == 0 {
+            self.nextHandle = 1;
+        }
+        handle
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl AudioBackend for WebAudioBackend {
+    fn create_device(&mut self) -> Result<SoundHandle, HRESULT> {
+        let handle = self.alloc_handle();
+        self.devices.insert(handle, true);
+        Ok(handle)
+    }
+
+    fn release_device(&mut self, device: SoundHandle) {
+        self.devices.remove(&device);
+    }
+
+    fn set_cooperative_level(
+        &mut self,
+        device: SoundHandle,
+        _window: HWND,
+        _level: u32,
+    ) -> HRESULT {
+        if self.devices.contains_key(&device) {
+            S_OK
+        } else {
+            E_FAIL
+        }
+    }
+
+    fn create_sound_buffer(&mut self, desc: &SoundBufferDesc) -> Result<SoundHandle, HRESULT> {
+        let handle = self.alloc_handle();
+        let format = desc.lpwfxFormat;
+        let entry = WebAudioBufferState {
+            desc: *desc,
+            data: vec![0u8; desc.dwBufferBytes as usize],
+            playing: false,
+            looping: false,
+            volume: 0,
+            pan: 0,
+            currentPosition: 0,
+            isPrimary: (desc.dwFlags & DSBCAPS_PRIMARYBUFFER) != 0,
+            notifications: Vec::new(),
+        };
+        self.buffers.insert(handle, entry);
+        js_audio_create_buffer(
+            handle,
+            desc.dwFlags,
+            desc.dwBufferBytes,
+            format.wFormatTag as u32,
+            format.nChannels as u32,
+            format.nSamplesPerSec,
+            format.wBitsPerSample as u32,
+            format.nBlockAlign as u32,
+        );
+        Ok(handle)
+    }
+
+    fn duplicate_sound_buffer(&mut self, source: SoundHandle) -> Result<SoundHandle, HRESULT> {
+        let copy = match self.buffers.get(&source) {
+            Some(buffer) => WebAudioBufferState {
+                desc: buffer.desc,
+                data: buffer.data.clone(),
+                playing: false,
+                looping: false,
+                volume: buffer.volume,
+                pan: buffer.pan,
+                currentPosition: 0,
+                isPrimary: buffer.isPrimary,
+                notifications: Vec::new(),
+            },
+            None => return Err(E_FAIL),
+        };
+        let handle = self.alloc_handle();
+        self.buffers.insert(handle, copy);
+        js_audio_duplicate_buffer(handle, source);
+        Ok(handle)
+    }
+
+    fn release_buffer(&mut self, buffer: SoundHandle) {
+        if self.buffers.remove(&buffer).is_some() {
+            js_audio_release_buffer(buffer);
+        }
+    }
+
+    fn buffer_play(&mut self, buffer: SoundHandle, _priority: u32, flags: u32) -> HRESULT {
+        match self.buffers.get_mut(&buffer) {
+            Some(entry) => {
+                entry.playing = true;
+                entry.looping = (flags & DSBPLAY_LOOPING) != 0;
+                let volume = entry.volume;
+                let pan = entry.pan;
+                let looping = entry.looping;
+                js_audio_play(buffer, volume, pan, looping);
+                S_OK
+            }
+            None => E_FAIL,
+        }
+    }
+
+    fn buffer_stop(&mut self, buffer: SoundHandle) -> HRESULT {
+        match self.buffers.get_mut(&buffer) {
+            Some(entry) => {
+                entry.playing = false;
+                js_audio_stop(buffer);
+                S_OK
+            }
+            None => E_FAIL,
+        }
+    }
+
+    fn buffer_restore(&mut self, buffer: SoundHandle) -> HRESULT {
+        if self.buffers.contains_key(&buffer) {
+            S_OK
+        } else {
+            DSERR_BUFFERLOST
+        }
+    }
+
+    fn buffer_get_status(&mut self, buffer: SoundHandle) -> Result<u32, HRESULT> {
+        match self.buffers.get(&buffer) {
+            Some(entry) => {
+                let mut status = 0u32;
+                if entry.playing {
+                    status |= DSBSTATUS_PLAYING;
+                    if entry.looping {
+                        status |= DSBSTATUS_LOOPING;
+                    }
+                }
+                Ok(status)
+            }
+            None => Err(E_FAIL),
+        }
+    }
+
+    fn buffer_set_volume(&mut self, buffer: SoundHandle, volume: i32) -> HRESULT {
+        match self.buffers.get_mut(&buffer) {
+            Some(entry) => {
+                entry.volume = volume;
+                js_audio_set_volume(buffer, volume);
+                S_OK
+            }
+            None => E_FAIL,
+        }
+    }
+
+    fn buffer_set_pan(&mut self, buffer: SoundHandle, pan: i32) -> HRESULT {
+        match self.buffers.get_mut(&buffer) {
+            Some(entry) => {
+                entry.pan = pan;
+                js_audio_set_pan(buffer, pan);
+                S_OK
+            }
+            None => E_FAIL,
+        }
+    }
+
+    fn buffer_set_current_position(&mut self, buffer: SoundHandle, position: u32) -> HRESULT {
+        match self.buffers.get_mut(&buffer) {
+            Some(entry) => {
+                entry.currentPosition = position;
+                js_audio_set_position(buffer, position);
+                S_OK
+            }
+            None => E_FAIL,
+        }
+    }
+
+    fn buffer_get_current_position(
+        &mut self,
+        buffer: SoundHandle,
+    ) -> Result<(u32, u32), HRESULT> {
+        match self.buffers.get_mut(&buffer) {
+            Some(entry) => {
+                // The JS side tracks the real ring-buffer play cursor.
+                let position = js_audio_get_position(buffer);
+                entry.currentPosition = position;
+                Ok((position, position))
+            }
+            None => Err(E_FAIL),
+        }
+    }
+
+    fn buffer_lock(
+        &mut self,
+        buffer: SoundHandle,
+        offset: u32,
+        bytes: u32,
+    ) -> Result<LockedBuffer, HRESULT> {
+        let entry = match self.buffers.get(&buffer) {
+            Some(entry) => entry,
+            None => return Err(E_FAIL),
+        };
+        let start = offset as usize;
+        let length = bytes as usize;
+        let mut data = vec![0u8; length];
+        if start < entry.data.len() {
+            let available = (entry.data.len() - start).min(length);
+            data[..available].copy_from_slice(&entry.data[start..start + available]);
+        }
+        Ok(LockedBuffer { offset, data })
+    }
+
+    fn buffer_unlock(&mut self, buffer: SoundHandle, locked: LockedBuffer) -> HRESULT {
+        let entry = match self.buffers.get_mut(&buffer) {
+            Some(entry) => entry,
+            None => return E_FAIL,
+        };
+        let start = locked.offset as usize;
+        let end = start.saturating_add(locked.data.len());
+        if end > entry.data.len() {
+            entry.data.resize(end, 0);
+        }
+        if !locked.data.is_empty() {
+            entry.data[start..end].copy_from_slice(&locked.data);
+        }
+        js_audio_set_buffer_data(buffer, locked.offset, &locked.data);
+        S_OK
+    }
+
+    fn buffer_set_format(&mut self, buffer: SoundHandle, format: &WAVEFORMATEX) -> HRESULT {
+        match self.buffers.get_mut(&buffer) {
+            Some(entry) => {
+                entry.desc.lpwfxFormat = *format;
+                S_OK
+            }
+            None => E_FAIL,
+        }
+    }
+
+    fn buffer_set_notification_positions(
+        &mut self,
+        buffer: SoundHandle,
+        offsets: &[u32],
+        event: u32,
+    ) -> HRESULT {
+        match self.buffers.get_mut(&buffer) {
+            Some(entry) => {
+                entry.notifications = offsets.iter().map(|&offset| (offset, event)).collect();
+                S_OK
+            }
+            None => E_FAIL,
+        }
+    }
+
+    fn as_stub(&mut self) -> Option<&mut StubAudioBackend> {
+        None
+    }
+}
+
 static mut g_AudioBackend: Option<Box<dyn AudioBackend>> = None;
 
 pub fn audio_backend() -> &'static mut dyn AudioBackend {
     unsafe {
         let slot = &mut *core::ptr::addr_of_mut!(g_AudioBackend);
         if slot.is_none() {
-            *slot = Some(Box::new(StubAudioBackend::new()));
+            #[cfg(target_arch = "wasm32")]
+            {
+                *slot = Some(Box::new(WebAudioBackend::new()));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                *slot = Some(Box::new(StubAudioBackend::new()));
+            }
         }
         slot.as_deref_mut().unwrap()
     }
@@ -417,7 +771,14 @@ pub fn stub_audio_backend() -> &'static mut StubAudioBackend {
 
 pub fn reset_audio_backend() {
     unsafe {
-        *core::ptr::addr_of_mut!(g_AudioBackend) = Some(Box::new(StubAudioBackend::new()));
+        #[cfg(target_arch = "wasm32")]
+        {
+            *core::ptr::addr_of_mut!(g_AudioBackend) = Some(Box::new(WebAudioBackend::new()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            *core::ptr::addr_of_mut!(g_AudioBackend) = Some(Box::new(StubAudioBackend::new()));
+        }
     }
 }
 
@@ -1925,6 +2286,10 @@ impl SoundPlayerView {
             let configuration = supervisor_configuration();
             (*this).bgmVolume = configuration.bgmVolume as i32;
             (*this).sfxVolume = configuration.sfxVolume as i32;
+            // Publish the startup volumes for ZWave/CSound::SetVolume (the
+            // options screen would otherwise be the first writer).
+            crate::FrontEnd::g_FrontEndSoundBgmVolume = (*this).bgmVolume;
+            crate::FrontEnd::g_FrontEndSoundSfxVolume = (*this).sfxVolume;
             if (*this).sfxVolume != 0 {
                 let mut scale = 1.0f32 - (*this).bgmVolume as f32 / 100.0f32;
                 scale *= scale;
@@ -2206,6 +2571,13 @@ pub unsafe fn FrontEndQueueSoundCommand(path: &str, opcode: i32, argument: i32) 
 pub unsafe fn SoundPlayerView_ServiceBgmFades() {
     let owner = sound_owner_ptr();
     (*owner).ServiceBgmFades();
+    #[cfg(target_arch = "wasm32")]
+    {
+        // Web: the Win32 BGM notification thread does not exist. Pump one
+        // streaming step per frame; WebAudioBackend/ZWave gate the refill on
+        // the real ring-buffer play cursor, so extra calls are harmless.
+        let _ = SoundPlayerView::BgmPlayerThread(core::ptr::null_mut());
+    }
 }
 
 pub unsafe fn SoundPlayerView_ProcessQueues() -> i32 {

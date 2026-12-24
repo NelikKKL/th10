@@ -1045,8 +1045,15 @@ pub unsafe fn GetStartupInfoA(info: &mut STARTUPINFOA) {
     info.lpTitle = null_mut();
 }
 
-pub fn GetSystemMetrics(_index: i32) -> i32 {
-    0
+pub fn GetSystemMetrics(index: i32) -> i32 {
+    match index {
+        0 => 640, // SM_CXSCREEN
+        1 => 480, // SM_CYSCREEN
+        SM_CYCAPTION => 19,
+        SM_CXDLGFRAME => 4,
+        SM_CYDLGFRAME => 4,
+        _ => 0,
+    }
 }
 
 pub fn GetStockObject(_index: i32) -> usize {
@@ -1117,6 +1124,11 @@ pub unsafe fn RegisterClassA(_windowClass: *const WNDCLASSA) -> u16 {
     1
 }
 
+// The browser has no Win32 window: hand out a fixed non-zero fake HWND so
+// GameWindowView::CreateGameWindow succeeds and the Renderer/WebBridge can
+// present into the DOM canvas instead.
+pub const MAIN_FAKE_HWND: HWND = 0x10001;
+
 pub unsafe fn CreateWindowExA(
     _ex_style: u32,
     _class_name: *const u8,
@@ -1131,8 +1143,7 @@ pub unsafe fn CreateWindowExA(
     _instance: HINSTANCE,
     _param: *mut c_void,
 ) -> HWND {
-    // No real window on the web (Renderer/WebBridge will own the canvas).
-    0
+    MAIN_FAKE_HWND
 }
 
 pub unsafe fn SendMessageA(
@@ -1145,7 +1156,7 @@ pub unsafe fn SendMessageA(
 }
 
 pub unsafe fn ShowWindow(_window: HWND, _command: i32) -> i32 {
-    0
+    1
 }
 
 pub unsafe fn MoveWindow(
@@ -1156,7 +1167,7 @@ pub unsafe fn MoveWindow(
     _height: i32,
     _repaint: i32,
 ) -> i32 {
-    0
+    1
 }
 
 pub unsafe fn DestroyWindow(_window: HWND) -> i32 {
@@ -1266,11 +1277,292 @@ pub unsafe fn _beginthread(
     0
 }
 
-// Direct3DCreate9 / D3DX helpers: no real D3D9 on the web. Device creation is
-// supplied later by Renderer; the fallback ladder still runs if a device is
-// injected through g_MainSupervisorView.
+// ---------------------------------------------------------------------------
+// Minimal software D3D9 device (web bootstrap)
+// ---------------------------------------------------------------------------
+//
+// The browser has no D3D9. Direct3DCreate9 hands out a stub COM interface
+// whose CreateDevice() allocates a software device backed by a 640x480 RGBA
+// backbuffer: Clear() fills it and Present() forwards it to
+// Platform::present_frame(). Renderer.rs (WebGL2) can replace this later
+// without touching the game code, which only talks to the vtable views.
+
+const MAIN_SOFTWARE_WIDTH: usize = 640;
+const MAIN_SOFTWARE_HEIGHT: usize = 480;
+
+#[repr(C)]
+struct MainD3d9SoftwareDevice {
+    view: MainD3d9DeviceView,
+    _vtable: Box<MainD3d9DeviceVtableView>,
+    backbuffer: Vec<u8>,
+}
+
+unsafe fn main_d3d_sw_from_device(
+    device: *mut MainD3d9DeviceView,
+) -> Option<&'static mut MainD3d9SoftwareDevice> {
+    if device.is_null() {
+        None
+    } else {
+        Some(&mut *(device as *mut MainD3d9SoftwareDevice))
+    }
+}
+
+unsafe extern "system" fn main_d3d_interface_release_sw(_this: *mut c_void) -> u32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_get_adapter_display_mode_sw(
+    _d3d: *mut MainD3d9InterfaceView,
+    _adapter: u32,
+    display_mode: *mut MainD3d9DisplayModeView,
+) -> i32 {
+    if !display_mode.is_null() {
+        (*display_mode).width = 640;
+        (*display_mode).height = 480;
+        (*display_mode).refreshRate = 60;
+        (*display_mode).format = MAIN_D3D_FORMAT_X8R8G8B8;
+    }
+    0
+}
+
+unsafe extern "system" fn main_d3d_check_device_format_sw(
+    _d3d: *mut MainD3d9InterfaceView,
+    _adapter: u32,
+    _device_type: u32,
+    _adapter_format: u32,
+    _usage: u32,
+    _resource_type: u32,
+    _check_format: u32,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_release_sw(this: *mut c_void) -> u32 {
+    if !this.is_null() {
+        drop(Box::from_raw(this as *mut MainD3d9SoftwareDevice));
+    }
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_test_coop_sw(
+    _device: *mut MainD3d9DeviceView,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_get_caps_sw(
+    _device: *mut MainD3d9DeviceView,
+    caps: *mut c_void,
+) -> i32 {
+    if !caps.is_null() {
+        let bytes = caps as *mut u8;
+        for i in 0..0x130usize {
+            *bytes.add(i) = 0;
+        }
+        // InitD3DRendering checks D3DCAPS byte 0x90 bit 0x40 (texture
+        // operations) and the MaxTextureWidth dword at 0x58 (> 0x100).
+        *bytes.add(0x90) = 0x40;
+        let max_texture = 4096u32.to_le_bytes();
+        *bytes.add(0x58) = max_texture[0];
+        *bytes.add(0x59) = max_texture[1];
+        *bytes.add(0x5A) = max_texture[2];
+        *bytes.add(0x5B) = max_texture[3];
+    }
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_reset_sw(
+    _device: *mut MainD3d9DeviceView,
+    _present_parameters: *mut MainD3d9PresentParametersView,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_present_sw(
+    device: *mut MainD3d9DeviceView,
+    _source_rect: *const c_void,
+    _dest_rect: *const c_void,
+    _dest_window: HWND,
+    _dirty_region: *const c_void,
+) -> i32 {
+    if let Some(software) = main_d3d_sw_from_device(device) {
+        Platform::present_frame(
+            &software.backbuffer,
+            MAIN_SOFTWARE_WIDTH as u32,
+            MAIN_SOFTWARE_HEIGHT as u32,
+        );
+    }
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_begin_scene_sw(
+    _device: *mut MainD3d9DeviceView,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_end_scene_sw(
+    _device: *mut MainD3d9DeviceView,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_clear_sw(
+    device: *mut MainD3d9DeviceView,
+    _count: u32,
+    _rectangles: *const D3d9ClearRectView,
+    _flags: u32,
+    color: u32,
+    _z: f32,
+    _stencil: u32,
+) -> i32 {
+    if let Some(software) = main_d3d_sw_from_device(device) {
+        let a = ((color >> 24) & 0xff) as u8;
+        let r = ((color >> 16) & 0xff) as u8;
+        let g = ((color >> 8) & 0xff) as u8;
+        let b = (color & 0xff) as u8;
+        let alpha = if a == 0 { 255 } else { a };
+        for pixel in software.backbuffer.chunks_exact_mut(4) {
+            pixel[0] = r;
+            pixel[1] = g;
+            pixel[2] = b;
+            pixel[3] = alpha;
+        }
+    }
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_set_transform_sw(
+    _device: *mut MainD3d9DeviceView,
+    _state: u32,
+    _matrix: *const c_void,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_set_viewport_sw(
+    _device: *mut MainD3d9DeviceView,
+    _viewport: *const AnmViewportView,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_get_viewport_sw(
+    _device: *mut MainD3d9DeviceView,
+    viewport: *mut AnmViewportView,
+) -> i32 {
+    if !viewport.is_null() {
+        (*viewport).x = 0;
+        (*viewport).y = 0;
+        (*viewport).width = 640;
+        (*viewport).height = 480;
+        (*viewport).minZ = 0.0f32;
+        (*viewport).maxZ = 1.0f32;
+    }
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_set_render_state_sw(
+    _device: *mut MainD3d9DeviceView,
+    _state: u32,
+    _value: u32,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_set_texture_sw(
+    _device: *mut MainD3d9DeviceView,
+    _stage: u32,
+    _texture: *mut c_void,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_set_texture_stage_state_sw(
+    _device: *mut MainD3d9DeviceView,
+    _stage: u32,
+    _state: u32,
+    _value: u32,
+) -> i32 {
+    0
+}
+
+unsafe extern "system" fn main_d3d_device_set_sampler_state_sw(
+    _device: *mut MainD3d9DeviceView,
+    _sampler: u32,
+    _state: u32,
+    _value: u32,
+) -> i32 {
+    0
+}
+
+fn main_d3d_software_device_vtable() -> MainD3d9DeviceVtableView {
+    MainD3d9DeviceVtableView {
+        QueryInterface: null_mut(),
+        AddRef: null_mut(),
+        Release: Some(main_d3d_device_release_sw),
+        TestCooperativeLevel: Some(main_d3d_device_test_coop_sw),
+        slot010: null_mut(),
+        Call014: None,
+        slot018: null_mut(),
+        GetDeviceCaps: Some(main_d3d_device_get_caps_sw),
+        slots020To03C: [null_mut(); 8],
+        Reset: Some(main_d3d_device_reset_sw),
+        Present: Some(main_d3d_device_present_sw),
+        slots048To0A0: [null_mut(); 23],
+        BeginScene: Some(main_d3d_device_begin_scene_sw),
+        EndScene: Some(main_d3d_device_end_scene_sw),
+        Clear: Some(main_d3d_device_clear_sw),
+        SetTransform: Some(main_d3d_device_set_transform_sw),
+        slots0B4To0B8: [null_mut(); 2],
+        SetViewport: Some(main_d3d_device_set_viewport_sw),
+        GetViewport: Some(main_d3d_device_get_viewport_sw),
+        slots0C4To0E0: [null_mut(); 8],
+        SetRenderState: Some(main_d3d_device_set_render_state_sw),
+        slots0E8To100: [null_mut(); 7],
+        SetTexture: Some(main_d3d_device_set_texture_sw),
+        slot108: null_mut(),
+        SetTextureStageState: Some(main_d3d_device_set_texture_stage_state_sw),
+        slot110: null_mut(),
+        SetSamplerState: Some(main_d3d_device_set_sampler_state_sw),
+    }
+}
+
+unsafe extern "system" fn main_d3d_create_device_sw(
+    _d3d: *mut MainD3d9InterfaceView,
+    _adapter: u32,
+    _device_type: u32,
+    _focus_window: HWND,
+    _behavior_flags: u32,
+    _present_parameters: *mut MainD3d9PresentParametersView,
+    device: *mut *mut MainD3d9DeviceView,
+) -> i32 {
+    let vtable_box = Box::new(main_d3d_software_device_vtable());
+    let vtable_ptr: *mut MainD3d9DeviceVtableView =
+        &*vtable_box as *const MainD3d9DeviceVtableView as *mut MainD3d9DeviceVtableView;
+    let mut backbuffer = vec![0u8; MAIN_SOFTWARE_WIDTH * MAIN_SOFTWARE_HEIGHT * 4];
+    for pixel in backbuffer.chunks_exact_mut(4) {
+        pixel[0] = 0;
+        pixel[1] = 0;
+        pixel[2] = 0;
+        pixel[3] = 255;
+    }
+    let software = Box::into_raw(Box::new(MainD3d9SoftwareDevice {
+        view: MainD3d9DeviceView { vtable: vtable_ptr },
+        _vtable: vtable_box,
+        backbuffer,
+    }));
+    if !device.is_null() {
+        *device = software as *mut MainD3d9DeviceView;
+    }
+    0
+}
+
+static mut g_MainD3d9SoftwareInterface: *mut MainD3d9InterfaceView = null_mut();
+
+// Direct3DCreate9: real CPU/WebGL-compatible device supplied by Renderer.rs.
 pub unsafe fn Direct3DCreate9(_sdk_version: u32) -> *mut MainD3d9InterfaceView {
-    null_mut()
+    crate::Renderer::create_d3d9_interface()
 }
 
 pub unsafe fn D3DXMatrixLookAtLH(
@@ -2956,17 +3248,16 @@ unsafe fn MainWinMainStopCleanup() {
     ShowCursor(1);
 }
 
-pub unsafe fn WinMain(
-    instance: HINSTANCE,
-    previousInstance: HINSTANCE,
-    commandLine: *mut u8,
-    showCommand: i32,
-) -> i32 {
-    let _ = (previousInstance, commandLine, showCommand);
+// ---------------------------------------------------------------------------
+// WinMain bootstrap helpers (shared by blocking WinMain and WebRuntime)
+// ---------------------------------------------------------------------------
+
+// Pre-restart startup: allocation registry, critical sections, startup log,
+// single-instance check, configuration and executable checksum. Returns true
+// when WinMain would `goto stop`.
+unsafe fn MainProcessSetup(instance: HINSTANCE) -> bool {
     let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
     let gameWindow = core::ptr::addr_of_mut!(g_GameWindowView);
-    let mut message = MSG::new();
-    let mut renderResult = MAIN_RENDER_KEEP_RUNNING as i32;
 
     (*gameWindow).instance = instance;
     {
@@ -2991,11 +3282,7 @@ pub unsafe fn WinMain(
     if !goto_stop {
         (*supervisor).instance = instance;
         MainInitializeSystemParameters();
-        if crate::MainConfiguration::MainLoadConfiguration(
-            "th10.cfg",
-            supervisor,
-        ) != 0
-        {
+        if crate::MainConfiguration::MainLoadConfiguration("th10.cfg", supervisor) != 0 {
             goto_stop = true;
         }
     }
@@ -3015,139 +3302,161 @@ pub unsafe fn WinMain(
         GameWindowView::CalcExecutableChecksum();
     }
 
-    let mut final_cleanup = false;
-    if goto_stop {
-        MainWinMainStopCleanup();
-        final_cleanup = true;
+    goto_stop
+}
+
+// One iteration of the WinMain `restart:` block up to entering the frame loop.
+// Returns (stop, renderResult): when stop is false and renderResult is
+// MAIN_RENDER_KEEP_RUNNING the caller enters the frame loop, otherwise it
+// follows the WinMain teardown/restart path.
+unsafe fn MainRestartSetup(instance: HINSTANCE) -> (bool, i32) {
+    let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
+    let gameWindow = core::ptr::addr_of_mut!(g_GameWindowView);
+    let mut renderResult = MAIN_RENDER_KEEP_RUNNING as i32;
+
+    {
+        let chain = Box::into_raw(Box::new(crate::Chain::Chain::new()));
+        crate::Chain::g_Chain = chain;
     }
-
-    if !final_cleanup {
-        'restart: loop {
-            {
-                let chain = Box::into_raw(Box::new(crate::Chain::Chain::new()));
-                crate::Chain::g_Chain = chain;
-            }
-            let mut stop = false;
-            if GameWindowView::InitD3DInterface() != 0 {
-                stop = true;
-            }
-            if !stop && GameWindowView::CreateGameWindow(instance) != 0 {
-                stop = true;
-            }
-            if !stop {
-                for byte in g_MainSoundOwner.iter_mut() {
-                    *byte = 0;
-                }
-                MainStartSoundThread(
-                    core::ptr::addr_of_mut!(g_MainSoundOwner) as *mut u8,
-                    (*gameWindow).window,
-                );
-                if GameWindowView::InitD3DRendering() != 0 {
-                    stop = true;
-                }
-            }
-            if !stop {
-                MainInitializeControllerCaps();
-                MainResetInput();
-                {
-                    let layout = core::alloc::Layout::new::<AnmRenderManagerView>();
-                    let ptr = std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
-                    if ptr.is_null() {
-                        std::alloc::handle_alloc_error(layout);
-                    }
-                    crate::AnmManager::g_AnmRenderManagerView = ptr;
-                }
-
-                if (*supervisor).configuration.windowed == 0 {
-                    WINNLSEnableIME(0, 0);
-                    ShowCursor(0);
-                    SetCursor(null_mut());
-                }
-
-                (*gameWindow).timeOrigin = 0.0;
-                let ts = GameWindowView::GetTimestamp();
-                (*gameWindow).lastTimestamp = ts;
-                (*gameWindow).currentTimestamp = ts;
-                (*gameWindow).lastFrameTime = ts;
-                (*gameWindow).timeOrigin = ts;
-                SetForegroundWindow((*gameWindow).window);
-
-                renderResult = crate::SupervisorModes::MainRegisterChain();
-                if renderResult != MAIN_RENDER_KEEP_RUNNING as i32 {
-                    if renderResult != MAIN_RENDER_ERROR as i32 {
-                        renderResult = MAIN_RENDER_RESTART as i32;
-                    }
-                    // goto releaseGame: skip the message loop, but still call
-                    // MainSupervisorView::ReleaseGame below.
-                } else {
-                    renderResult = MAIN_RENDER_KEEP_RUNNING as i32;
-                    (*gameWindow).framesSinceRedraw = -4;
-                    while (*gameWindow).windowIsClosing == 0 {
-                        if PeekMessageA(&mut message, 0, 0, 0, PM_REMOVE) != 0 {
-                            TranslateMessage(&message);
-                            DispatchMessageA(&message);
-                        } else {
-                            let device = (*supervisor).d3dDevice;
-                            let deviceStatus = main_d3d_device_test_cooperative_level(device);
-                            if deviceStatus == 0 {
-                                renderResult = (*gameWindow).Render();
-                                if renderResult != MAIN_RENDER_KEEP_RUNNING as i32 {
-                                    break;
-                                }
-                                (*supervisor).flags &= !MAIN_FLAG_DEVICE_NEEDS_RESET;
-                            } else if deviceStatus == 0x8876_0869u32 as i32 {
-                                MainReleaseAnmSurfaces(crate::AnmManager::g_AnmRenderManagerView);
-                                let device = (*supervisor).d3dDevice;
-                                if main_d3d_device_reset(
-                                    device,
-                                    core::ptr::addr_of_mut!((*supervisor).presentParameters),
-                                ) != 0
-                                {
-                                    break;
-                                }
-                                GameWindowView::ResetRenderState();
-                                (*supervisor).screenTransitionCountdown = 3;
-                                (*supervisor).flags |= MAIN_FLAG_DEVICE_NEEDS_RESET;
-                            }
-                        }
-                    }
-                }
-            }
-
-            if !stop {
-                // releaseGame:
-                (*supervisor).ReleaseGame();
-            }
-            if !crate::Chain::g_Chain.is_null() {
-                drop(Box::from_raw(crate::Chain::g_Chain));
-                crate::Chain::g_Chain = null_mut();
-            }
-            while SoundPlayerView_ProcessQueues() != 0 {}
-
-            // stop:
-            MainRequestSoundThreadStop(core::ptr::addr_of_mut!(g_MainSoundOwner) as *mut u8);
-            MainJoinSoundThread(core::ptr::addr_of_mut!(g_MainSoundOwner) as *mut u8);
-            MainReleaseSound(core::ptr::addr_of_mut!(g_MainSoundOwner) as *mut u8);
-            MainWinMainStopCleanup();
-
-            if renderResult == MAIN_RENDER_RESTART as i32 {
-                (*core::ptr::addr_of_mut!(g_GameErrorContext)).ResetBuffer();
-                (*core::ptr::addr_of_mut!(g_GameErrorContext)).Log(g_MainRestartLog);
-                if (*supervisor).configuration.windowed == 0 {
-                    WINNLSEnableIME(0, 1);
-                }
-                for _ in 0..60 {
-                    if PeekMessageA(&mut message, 0, 0, 0, PM_REMOVE) != 0 {
-                        TranslateMessage(&message);
-                        DispatchMessageA(&message);
-                    }
-                }
-                continue 'restart;
-            }
-            break 'restart;
+    let mut stop = false;
+    if GameWindowView::InitD3DInterface() != 0 {
+        stop = true;
+    }
+    if !stop && GameWindowView::CreateGameWindow(instance) != 0 {
+        stop = true;
+    }
+    if !stop {
+        for byte in g_MainSoundOwner.iter_mut() {
+            *byte = 0;
+        }
+        MainStartSoundThread(
+            core::ptr::addr_of_mut!(g_MainSoundOwner) as *mut u8,
+            (*gameWindow).window,
+        );
+        if GameWindowView::InitD3DRendering() != 0 {
+            stop = true;
         }
     }
+    if !stop {
+        MainInitializeControllerCaps();
+        MainResetInput();
+        {
+            let layout = core::alloc::Layout::new::<AnmRenderManagerView>();
+            let ptr = std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
+            if ptr.is_null() {
+                std::alloc::handle_alloc_error(layout);
+            }
+            // Main.cpp uses `new AnmRenderManagerView`, which runs the
+            // constructor (VM pool init + chain callback registration).
+            AnmRenderManagerView::construct_at(ptr);
+            crate::AnmManager::g_AnmRenderManagerView = ptr;
+        }
 
+        if (*supervisor).configuration.windowed == 0 {
+            WINNLSEnableIME(0, 0);
+            ShowCursor(0);
+            SetCursor(null_mut());
+        }
+
+        (*gameWindow).timeOrigin = 0.0;
+        let ts = GameWindowView::GetTimestamp();
+        (*gameWindow).lastTimestamp = ts;
+        (*gameWindow).currentTimestamp = ts;
+        (*gameWindow).lastFrameTime = ts;
+        (*gameWindow).timeOrigin = ts;
+        SetForegroundWindow((*gameWindow).window);
+
+        renderResult = crate::SupervisorModes::MainRegisterChain();
+        if renderResult != MAIN_RENDER_KEEP_RUNNING as i32 {
+            if renderResult != MAIN_RENDER_ERROR as i32 {
+                renderResult = MAIN_RENDER_RESTART as i32;
+            }
+        } else {
+            renderResult = MAIN_RENDER_KEEP_RUNNING as i32;
+            (*gameWindow).framesSinceRedraw = -4;
+        }
+    }
+    (stop, renderResult)
+}
+
+// One iteration of the WinMain inner message/device/render loop. Returns false
+// when the loop must break (renderResult != KEEP_RUNNING or device reset
+// failed).
+unsafe fn MainFrameStep(renderResult: &mut i32) -> bool {
+    let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
+    let gameWindow = core::ptr::addr_of_mut!(g_GameWindowView);
+    let mut message = MSG::new();
+    if PeekMessageA(&mut message, 0, 0, 0, PM_REMOVE) != 0 {
+        TranslateMessage(&message);
+        DispatchMessageA(&message);
+        true
+    } else {
+        let device = (*supervisor).d3dDevice;
+        let deviceStatus = main_d3d_device_test_cooperative_level(device);
+        if deviceStatus == 0 {
+            *renderResult = (*gameWindow).Render();
+            if *renderResult != MAIN_RENDER_KEEP_RUNNING as i32 {
+                return false;
+            }
+            (*supervisor).flags &= !MAIN_FLAG_DEVICE_NEEDS_RESET;
+        } else if deviceStatus == 0x8876_0869u32 as i32 {
+            MainReleaseAnmSurfaces(crate::AnmManager::g_AnmRenderManagerView);
+            let device = (*supervisor).d3dDevice;
+            if main_d3d_device_reset(
+                device,
+                core::ptr::addr_of_mut!((*supervisor).presentParameters),
+            ) != 0
+            {
+                return false;
+            }
+            GameWindowView::ResetRenderState();
+            (*supervisor).screenTransitionCountdown = 3;
+            (*supervisor).flags |= MAIN_FLAG_DEVICE_NEEDS_RESET;
+        }
+        true
+    }
+}
+
+// `releaseGame` through the `stop:` label of WinMain (one run).
+unsafe fn MainTearDownRun(stop: bool, _renderResult: i32) {
+    let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
+    if !stop {
+        (*supervisor).ReleaseGame();
+    }
+    if !crate::Chain::g_Chain.is_null() {
+        drop(Box::from_raw(crate::Chain::g_Chain));
+        crate::Chain::g_Chain = null_mut();
+    }
+    while SoundPlayerView_ProcessQueues() != 0 {}
+
+    MainRequestSoundThreadStop(core::ptr::addr_of_mut!(g_MainSoundOwner) as *mut u8);
+    MainJoinSoundThread(core::ptr::addr_of_mut!(g_MainSoundOwner) as *mut u8);
+    MainReleaseSound(core::ptr::addr_of_mut!(g_MainSoundOwner) as *mut u8);
+    MainWinMainStopCleanup();
+}
+
+// Restart preamble from WinMain: reset the error buffer, log the restart,
+// restore IME and drain at most 60 pending messages.
+unsafe fn MainRestartPreamble() {
+    let supervisor = core::ptr::addr_of!(g_MainSupervisorView);
+    (*core::ptr::addr_of_mut!(g_GameErrorContext)).ResetBuffer();
+    (*core::ptr::addr_of_mut!(g_GameErrorContext)).Log(g_MainRestartLog);
+    if (*supervisor).configuration.windowed == 0 {
+        WINNLSEnableIME(0, 1);
+    }
+    let mut message = MSG::new();
+    for _ in 0..60 {
+        if PeekMessageA(&mut message, 0, 0, 0, PM_REMOVE) != 0 {
+            TranslateMessage(&message);
+            DispatchMessageA(&message);
+        }
+    }
+}
+
+// Final WinMain tail after the restart loop.
+unsafe fn MainFinalizeProcess() {
+    let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
+    let gameWindow = core::ptr::addr_of_mut!(g_GameWindowView);
     let configurationBytes = core::slice::from_raw_parts(
         core::ptr::addr_of!((*supervisor).configuration) as *const u8,
         0x34,
@@ -3193,7 +3502,286 @@ pub unsafe fn WinMain(
         drop(Box::from_raw(g_MainAllocationRegistry));
         g_MainAllocationRegistry = null_mut();
     }
+}
+
+pub unsafe fn WinMain(
+    instance: HINSTANCE,
+    previousInstance: HINSTANCE,
+    commandLine: *mut u8,
+    showCommand: i32,
+) -> i32 {
+    let _ = (previousInstance, commandLine, showCommand);
+    let gameWindow = core::ptr::addr_of_mut!(g_GameWindowView);
+    let mut renderResult = MAIN_RENDER_KEEP_RUNNING as i32;
+
+    let early_stop = MainProcessSetup(instance);
+    if early_stop {
+        MainWinMainStopCleanup();
+    }
+
+    if !early_stop {
+        'restart: loop {
+            let (stop, setup_result) = MainRestartSetup(instance);
+            if !stop {
+                renderResult = setup_result;
+                if renderResult == MAIN_RENDER_KEEP_RUNNING as i32 {
+                    while (*gameWindow).windowIsClosing == 0 {
+                        if !MainFrameStep(&mut renderResult) {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            MainTearDownRun(stop, renderResult);
+
+            if renderResult == MAIN_RENDER_RESTART as i32 {
+                MainRestartPreamble();
+                continue 'restart;
+            }
+            break 'restart;
+        }
+    }
+
+    MainFinalizeProcess();
     0
+}
+
+// ---------------------------------------------------------------------------
+// WebRuntime: non-blocking, frame-stepped replacement for the WinMain loop
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WebRuntimeState {
+    NotStarted = 0,
+    Running = 1,
+    Closed = 2,
+    Failed = 3,
+}
+
+pub struct WebRuntime {
+    pub state: WebRuntimeState,
+    pub instance: HINSTANCE,
+    pub renderResult: i32,
+    pub frames: u64,
+    pub error: String,
+}
+
+impl WebRuntime {
+    pub const fn new() -> Self {
+        Self {
+            state: WebRuntimeState::NotStarted,
+            instance: 0,
+            renderResult: MAIN_RENDER_KEEP_RUNNING,
+            frames: 0,
+            error: String::new(),
+        }
+    }
+
+    // Initializes everything WinMain does before entering the frame loop
+    // (Win32/COM shims, config, chain, AnmRenderManagerView, MainRegisterChain).
+    // Returns 0 on success, negative on failure (see error message).
+    pub unsafe fn start() -> i32 {
+        let rt = &mut *core::ptr::addr_of_mut!(g_WebRuntime);
+        match rt.state {
+            WebRuntimeState::Running => return 0,
+            WebRuntimeState::Closed => return 1,
+            WebRuntimeState::Failed => return -1,
+            WebRuntimeState::NotStarted => {}
+        }
+        rt.error.clear();
+        rt.frames = 0;
+        rt.renderResult = MAIN_RENDER_KEEP_RUNNING;
+
+        let instance: HINSTANCE = 0;
+        rt.instance = instance;
+
+        let goto_stop = MainProcessSetup(instance);
+        if goto_stop {
+            MainTearDownRun(true, MAIN_RENDER_KEEP_RUNNING);
+            MainFinalizeProcess();
+            rt.state = WebRuntimeState::Failed;
+            rt.error = "startup failed (configuration or running-instance check)".to_string();
+            return -1;
+        }
+
+        let (mut stop, mut result) = MainRestartSetup(instance);
+        let mut restart_guard = 0u32;
+        loop {
+            if stop {
+                MainTearDownRun(true, result);
+                MainFinalizeProcess();
+                rt.state = WebRuntimeState::Failed;
+                rt.renderResult = result;
+                rt.error = format!("startup failed (renderResult={})", result);
+                return -1;
+            }
+            if result == MAIN_RENDER_KEEP_RUNNING as i32 {
+                break;
+            }
+            // MainRegisterChain returned EXIT / RESTART / ERROR before the
+            // frame loop: follow the WinMain teardown/restart path.
+            MainTearDownRun(false, result);
+            if result == MAIN_RENDER_RESTART as i32 && restart_guard < 4 {
+                restart_guard += 1;
+                MainRestartPreamble();
+                let next = MainRestartSetup(instance);
+                stop = next.0;
+                result = next.1;
+                continue;
+            }
+            MainFinalizeProcess();
+            rt.renderResult = result;
+            if result == MAIN_RENDER_ERROR as i32 || result == MAIN_RENDER_RESTART as i32 {
+                rt.state = WebRuntimeState::Failed;
+                rt.error = format!("startup aborted (renderResult={})", result);
+                return -1;
+            }
+            rt.state = WebRuntimeState::Closed;
+            return 0;
+        }
+
+        rt.renderResult = result;
+        rt.state = WebRuntimeState::Running;
+        0
+    }
+
+    // Advances exactly one frame. Returns MAIN_RENDER_KEEP_RUNNING while the
+    // game is running, MAIN_RENDER_EXIT when it closed, or MAIN_RENDER_ERROR.
+    pub unsafe fn frame() -> i32 {
+        let rt = &mut *core::ptr::addr_of_mut!(g_WebRuntime);
+        if rt.state == WebRuntimeState::Closed {
+            return MAIN_RENDER_EXIT as i32;
+        }
+        if rt.state != WebRuntimeState::Running {
+            return MAIN_RENDER_ERROR as i32;
+        }
+
+        rt.frames = rt.frames.wrapping_add(1);
+        let gameWindow = core::ptr::addr_of!(g_GameWindowView);
+        let mut finished = (*gameWindow).windowIsClosing != 0;
+        if !finished && !MainFrameStep(&mut rt.renderResult) {
+            finished = true;
+        }
+        if !finished {
+            MainServiceWebWorkers();
+            return MAIN_RENDER_KEEP_RUNNING as i32;
+        }
+
+        // Inner loop finished: releaseGame .. stop:, then restart or finalize.
+        MainTearDownRun(false, rt.renderResult);
+        if rt.renderResult == MAIN_RENDER_RESTART as i32 {
+            MainRestartPreamble();
+            let (stop, result) = MainRestartSetup(rt.instance);
+            if !stop && result == MAIN_RENDER_KEEP_RUNNING as i32 {
+                rt.renderResult = result;
+                MainServiceWebWorkers();
+                return MAIN_RENDER_KEEP_RUNNING as i32;
+            }
+            MainTearDownRun(stop, result);
+            rt.renderResult = result;
+        }
+
+        let failed = rt.renderResult == MAIN_RENDER_ERROR as i32
+            || rt.renderResult == MAIN_RENDER_RESTART as i32;
+        rt.state = if failed {
+            WebRuntimeState::Failed
+        } else {
+            WebRuntimeState::Closed
+        };
+        rt.renderResult = if failed {
+            MAIN_RENDER_ERROR as i32
+        } else {
+            MAIN_RENDER_EXIT as i32
+        };
+        if failed {
+            rt.error = "runtime aborted".to_string();
+        }
+        MainFinalizeProcess();
+        rt.renderResult
+    }
+
+    pub unsafe fn current_state() -> WebRuntimeState {
+        (*core::ptr::addr_of!(g_WebRuntime)).state
+    }
+
+    pub unsafe fn current_mode() -> i32 {
+        (*core::ptr::addr_of!(g_MainSupervisorView)).currentGameMode
+    }
+
+    pub unsafe fn frame_count() -> u64 {
+        (*core::ptr::addr_of!(g_WebRuntime)).frames
+    }
+
+    pub unsafe fn error_message() -> String {
+        (*core::ptr::addr_of!(g_WebRuntime)).error.clone()
+    }
+}
+
+static mut g_WebRuntime: WebRuntime = WebRuntime::new();
+
+// Single-threaded web: background workers (StartupThread, FrontEndLoadThread,
+// GameManagerLoadThread, InputDeviceInitThread, ScriptViewerLoadThread) are
+// stored as entry pointers + running flags by the port when C++ would call
+// _beginthreadex. Drive those pending entries cooperatively from the frame
+// loop instead of blocking the browser.
+pub unsafe fn MainServiceWebWorkers() {
+    let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
+    let startup = crate::Startup::g_StartupWorker;
+    if !startup.is_null() {
+        let worker = &mut (*startup).worker;
+        if worker.running != 0 && !worker.entry018.is_null() && worker.stopRequested == 0 {
+            worker.running = 0;
+            let _ = crate::Startup::StartupWorkerView::StartupThread(startup);
+        }
+    }
+
+    // C++ FrontEndLoadThread waits on the startup signature animation
+    // (g_StartupWorker->frames < 300) before releasing sig.anm (index 1) and
+    // enabling the front-end update task. The web port is single-threaded, so
+    // defer the call until that frame count is reached (or close requested)
+    // instead of releasing sig.anm while its VM is still on screen.
+    let front = crate::SupervisorModes::g_FrontEndControllerView;
+    if !front.is_null() {
+        let startup_frames = if startup.is_null() {
+            300
+        } else {
+            (*startup).frames
+        };
+        let close_requested = ((*supervisor).flags & MAIN_FLAG_CLOSE_REQUESTED) != 0;
+        let worker = &mut (*front).worker;
+        if worker.running != 0
+            && !worker.entry018.is_null()
+            && worker.stopRequested == 0
+            && (startup_frames >= 300 || close_requested)
+        {
+            worker.running = 0;
+            let _ = crate::FrontEnd::FrontEndLoadThread();
+        }
+    }
+
+    if (*supervisor).modeWorker.running != 0
+        && !(*supervisor).modeWorker.entry018.is_null()
+        && (*supervisor).modeWorker.stopRequested == 0
+    {
+        (*supervisor).modeWorker.running = 0;
+        let _ = crate::GameManagerLifecycle::GameManagerLoadThread();
+    }
+
+    let scan = core::ptr::addr_of_mut!(crate::MainLifecycle::g_MainScanWorker);
+    if (*scan).running != 0 && !(*scan).entry018.is_null() && (*scan).stopRequested == 0 {
+        (*scan).running = 0;
+        let _ = crate::InputDirectInputInit::InputDeviceInitThread();
+    }
+
+    let script_viewer = crate::ScriptViewer::g_ScriptViewer;
+    if !script_viewer.is_null() {
+        let worker = &mut (*script_viewer).worker;
+        if worker.running != 0 && !worker.entry018.is_null() && worker.stopRequested == 0 {
+            worker.running = 0;
+            let _ = crate::ScriptViewer::ScriptViewerLoadThread();
+        }
+    }
 }
 
 #[cfg(test)]

@@ -6848,69 +6848,77 @@ unsafe fn anm_device_update_surface(
     }
 }
 
-// TODO(Renderer): D3DX9 helpers are replaced by the WebGL2 renderer later.
-// They keep the original call shapes; the texture-creation stubs leave the
-// destination pointer untouched and report success so the ANM parser still
-// walks sprite/script tables without a device.
-
+// D3DX9 helpers forwarded to the Renderer.rs implementation (CPU/WebGL2
+// compatible textures and surfaces).
 unsafe fn anm_d3dx_create_texture(
-    _device: *mut D3d9DeviceView,
-    _width: u32,
-    _height: u32,
-    _levels: u32,
-    _usage: u32,
-    _format: u32,
-    _pool: u32,
-    _texture: *mut *mut D3d9TextureView,
+    device: *mut D3d9DeviceView,
+    width: u32,
+    height: u32,
+    levels: u32,
+    usage: u32,
+    format: u32,
+    pool: u32,
+    texture: *mut *mut D3d9TextureView,
 ) -> i32 {
-    0
+    crate::Renderer::D3DXCreateTexture(
+        device, width, height, levels, usage, format, pool, texture,
+    )
 }
 
 unsafe fn anm_d3dx_create_texture_from_file_in_memory_ex(
-    _device: *mut D3d9DeviceView,
-    _sourceData: *const c_void,
-    _sourceDataSize: u32,
-    _width: u32,
-    _height: u32,
-    _levels: u32,
-    _usage: u32,
-    _format: u32,
-    _pool: u32,
-    _filter: u32,
-    _mipFilter: u32,
-    _colorKey: u32,
-    _sourceInfo: *mut c_void,
-    _palette: *mut c_void,
-    _texture: *mut *mut D3d9TextureView,
+    device: *mut D3d9DeviceView,
+    sourceData: *const c_void,
+    sourceDataSize: u32,
+    width: u32,
+    height: u32,
+    levels: u32,
+    usage: u32,
+    format: u32,
+    pool: u32,
+    filter: u32,
+    mipFilter: u32,
+    colorKey: u32,
+    sourceInfo: *mut c_void,
+    palette: *mut c_void,
+    texture: *mut *mut D3d9TextureView,
 ) -> i32 {
-    0
+    crate::Renderer::D3DXCreateTextureFromFileInMemoryEx(
+        device, sourceData, sourceDataSize, width, height, levels, usage, format, pool,
+        filter, mipFilter, colorKey, sourceInfo, palette, texture,
+    )
 }
 
 unsafe fn anm_d3dx_load_surface_from_file_in_memory(
-    _destinationSurface: *mut D3d9SurfaceView,
-    _destinationPalette: *const c_void,
-    _destinationRect: *const D3d9RectView,
-    _sourceData: *const c_void,
-    _sourceDataSize: u32,
-    _sourceRect: *const D3d9RectView,
-    _filter: u32,
-    _colorKey: u32,
-    _sourceInfo: *mut c_void,
+    destinationSurface: *mut D3d9SurfaceView,
+    destinationPalette: *const c_void,
+    destinationRect: *const D3d9RectView,
+    sourceData: *const c_void,
+    sourceDataSize: u32,
+    sourceRect: *const D3d9RectView,
+    filter: u32,
+    colorKey: u32,
+    sourceInfo: *mut c_void,
 ) -> i32 {
-    0
+    crate::Renderer::D3DXLoadSurfaceFromFileInMemory(
+        destinationSurface, destinationPalette, destinationRect, sourceData,
+        sourceDataSize, sourceRect, filter, colorKey, sourceInfo,
+    )
 }
 
 unsafe fn anm_d3dx_load_surface_from_surface(
-    _destinationSurface: *mut D3d9SurfaceView,
-    _destinationPalette: *const c_void,
-    _destinationRect: *const D3d9RectView,
-    _sourceSurface: *mut D3d9SurfaceView,
-    _sourcePalette: *const c_void,
-    _sourceRect: *const D3d9RectView,
-    _filter: u32,
-    _colorKey: u32,
+    destinationSurface: *mut D3d9SurfaceView,
+    destinationPalette: *const c_void,
+    destinationRect: *const D3d9RectView,
+    sourceSurface: *mut D3d9SurfaceView,
+    sourcePalette: *const c_void,
+    sourceRect: *const D3d9RectView,
+    filter: u32,
+    colorKey: u32,
 ) -> i32 {
-    0
+    crate::Renderer::D3DXLoadSurfaceFromSurface(
+        destinationSurface, destinationPalette, destinationRect, sourceSurface,
+        sourcePalette, sourceRect, filter, colorKey,
+    )
 }
 
 // ---------------------------------------------------------------------------

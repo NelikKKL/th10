@@ -106,6 +106,30 @@ button:hover {
   background: #2c405f;
 }
 
+.hint.small {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.game-stage {
+  display: flex;
+  justify-content: center;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  background: #000;
+  image-rendering: pixelated;
+}
+
 .preview {
   background: #0d1117;
   border: 1px solid var(--border);
