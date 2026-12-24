@@ -1,9 +1,14 @@
 // Port of AnmManager.hpp (types, enums, constants, inline methods and globals)
-// plus selected concrete helpers ported from AnmManager.cpp:
-// AnmVmTimerView::Initialize/Add, AnmMatrixView::SetIdentity,
-// AnmVmLayerNodeView::InsertAfter, AnmRenderManagerView::FindVm and
-// MarkVmForDeletion. Interpreter/resource-loading methods (ExecuteScript,
-// AnmLoadedView::SetSprite, SetAndExecuteScriptIndex) remain todo!() stubs
+// plus concrete helpers ported from AnmManager.cpp:
+// AnmRandomU32InRange, AddNormalizeAngle, CalculateAnmInterpolation,
+// AnmVmView::GetFloatVar/GetIntVar/GetFloatVarPtr/GetIntVarPtr and the
+// Start*Interpolation installers, AnmFloat3View::FromAngleMagnitude, the
+// AnmVm*InterpolationView evaluators, AnmRenderManagerView VM list/update/
+// allocation/removal helpers, AnmLoadedView::SetSprite,
+// SetAndExecuteScriptIndex, SetAndExecuteScriptIdx, AnmVmTimerView::Initialize/
+// Add, AnmMatrixView::SetIdentity, AnmVmLayerNodeView::InsertAfter and
+// AnmRenderManagerView::FindVm/MarkVmForDeletion. The interpreter
+// (ExecuteScript), draw path and ANM resource loading remain todo!() stubs
 // for the next batch.
 
 use core::ffi::c_void;
@@ -11,6 +16,7 @@ use core::ops::{Add, AddAssign, Mul, Sub};
 use core::ptr::{self, null_mut};
 
 use crate::AnmVmId::AnmVmIdView;
+use crate::Rng::{g_AlternateRngView, g_RngView, RngView};
 use crate::D3d9View::{
     D3d9DeviceView, D3d9ImageInfoView, D3d9SurfaceView, D3d9TextureView, D3d9VertexBufferView,
 };
@@ -39,6 +45,13 @@ impl AnmFloat3View {
     // AnmFloat3View(float x, float y, float z)
     pub const fn from_xyz(x: f32, y: f32, z: f32) -> Self {
         Self { x, y, z }
+    }
+
+    // AnmManager.cpp: AnmFloat3View::FromAngleMagnitude
+    // Polar vector helper used by generated radial trails: x = cos*m, y = sin*m.
+    pub fn FromAngleMagnitude(&mut self, angle: f32, magnitude: f32) {
+        self.x = angle.cos() * magnitude;
+        self.y = angle.sin() * magnitude;
     }
 }
 
@@ -488,6 +501,170 @@ pub const ANM_INTERPOLATION_ACCELERATE: i32 =
     AnmInterpolationModeView::ANM_INTERPOLATION_ACCELERATE as i32;
 
 // ---------------------------------------------------------------------------
+// AnmVariableView (AnmManager.cpp enum) and small math helpers
+// ---------------------------------------------------------------------------
+
+pub const ANM_VAR_I0: i32 = 10000;
+pub const ANM_VAR_I1: i32 = 10001;
+pub const ANM_VAR_I2: i32 = 10002;
+pub const ANM_VAR_I3: i32 = 10003;
+pub const ANM_VAR_F0: i32 = 10004;
+pub const ANM_VAR_F1: i32 = 10005;
+pub const ANM_VAR_F2: i32 = 10006;
+pub const ANM_VAR_F3: i32 = 10007;
+pub const ANM_VAR_IC0: i32 = 10008;
+pub const ANM_VAR_IC1: i32 = 10009;
+pub const ANM_VAR_RANDOM_ANGLE: i32 = 10010;
+pub const ANM_VAR_RANDOM: i32 = 10011;
+pub const ANM_VAR_RANDOM_SIGNED: i32 = 10012;
+pub const ANM_VAR_POSITION_X: i32 = 10013;
+pub const ANM_VAR_POSITION_Y: i32 = 10014;
+pub const ANM_VAR_POSITION_Z: i32 = 10015;
+pub const ANM_VAR_GLOBAL_491D7C_X: i32 = 10016;
+pub const ANM_VAR_GLOBAL_491D7C_Y: i32 = 10017;
+pub const ANM_VAR_GLOBAL_491D7C_Z: i32 = 10018;
+pub const ANM_VAR_GLOBAL_491DA0_X: i32 = 10019;
+pub const ANM_VAR_GLOBAL_491DA0_Y: i32 = 10020;
+pub const ANM_VAR_GLOBAL_491DA0_Z: i32 = 10021;
+
+// AnmManager.cpp: AnmRandomU32InRange
+// The upper 16 bits come from the FIRST GetRandomU16 call, the lower bits
+// from the second one.
+pub fn AnmRandomU32InRange(rng: &mut RngView, range: u32) -> u32 {
+    if range == 0 {
+        return 0;
+    }
+
+    let upper = rng.GetRandomU16();
+    let lower = rng.GetRandomU16();
+
+    (((upper as u32) << 16) | (lower as u32)) % range
+}
+
+// AnmManager.cpp: AddNormalizeAngle
+// Adds an angular delta and bounds the result to the signed-pi interval.
+// The 32-iteration cap is part of the target body and is preserved.
+pub fn AddNormalizeAngle(angle: f32, delta: f32) -> f32 {
+    let mut angle = angle;
+    let mut i: i32 = 0;
+
+    angle += delta;
+    while angle > 3.1415927f32 {
+        angle -= 6.2831855f32;
+        if i > 32 {
+            break;
+        }
+        i += 1;
+    }
+    while angle < -3.1415927f32 {
+        angle += 6.2831855f32;
+        if i > 32 {
+            break;
+        }
+        i += 1;
+    }
+    angle
+}
+
+// AnmManager.cpp: CalculateAnmInterpolation
+// Normalized interpolation progress. Modes ADD(7), HERMITE(8) and
+// ACCELERATE(17) are handled by the evaluators and fall into the default.
+pub fn CalculateAnmInterpolation(mode: i32, current: f32, duration: f32) -> f32 {
+    let mut value = current / duration;
+
+    match mode {
+        ANM_INTERPOLATION_EASE_IN => value * value,
+        ANM_INTERPOLATION_EASE_OUT => 1.0f32 - (1.0f32 - value) * (1.0f32 - value),
+        ANM_INTERPOLATION_EASE_IN_CUBIC => value * value * value,
+        ANM_INTERPOLATION_EASE_OUT_CUBIC => {
+            1.0f32 - (1.0f32 - value) * (1.0f32 - value) * (1.0f32 - value)
+        }
+        ANM_INTERPOLATION_EASE_IN_QUARTIC => value * value * value * value,
+        ANM_INTERPOLATION_EASE_OUT_QUARTIC => {
+            1.0f32
+                - (1.0f32 - value)
+                    * (1.0f32 - value)
+                    * (1.0f32 - value)
+                    * (1.0f32 - value)
+        }
+        ANM_INTERPOLATION_EASE_IN_OUT => {
+            value += value;
+            if value < 1.0f32 {
+                value * value * 0.5f32
+            } else {
+                (2.0f32 - (2.0f32 - value) * (2.0f32 - value)) * 0.5f32
+            }
+        }
+        ANM_INTERPOLATION_EASE_OUT_IN => {
+            value += value;
+            if value < 1.0f32 {
+                0.5f32 - (1.0f32 - value) * (1.0f32 - value) * 0.5f32
+            } else {
+                value -= 1.0f32;
+                value * value * 0.5f32 + 0.5f32
+            }
+        }
+        ANM_INTERPOLATION_EASE_IN_OUT_CUBIC => {
+            value += value;
+            if value < 1.0f32 {
+                value * value * value * 0.5f32
+            } else {
+                (2.0f32
+                    - (2.0f32 - value) * (2.0f32 - value) * (2.0f32 - value))
+                    * 0.5f32
+            }
+        }
+        ANM_INTERPOLATION_EASE_OUT_IN_CUBIC => {
+            value += value;
+            if value < 1.0f32 {
+                0.5f32
+                    - (1.0f32 - value) * (1.0f32 - value) * (1.0f32 - value) * 0.5f32
+            } else {
+                (value - 1.0f32)
+                    * (value - 1.0f32)
+                    * (value - 1.0f32)
+                    * 0.5f32
+                    + 0.5f32
+            }
+        }
+        ANM_INTERPOLATION_EASE_IN_OUT_QUARTIC => {
+            value += value;
+            if value < 1.0f32 {
+                value * value * value * value * 0.5f32
+            } else {
+                (2.0f32
+                    - (2.0f32 - value)
+                        * (2.0f32 - value)
+                        * (2.0f32 - value)
+                        * (2.0f32 - value))
+                    * 0.5f32
+            }
+        }
+        ANM_INTERPOLATION_EASE_OUT_IN_QUARTIC => {
+            value += value;
+            if value < 1.0f32 {
+                0.5f32
+                    - (1.0f32 - value)
+                        * (1.0f32 - value)
+                        * (1.0f32 - value)
+                        * (1.0f32 - value)
+                        * 0.5f32
+            } else {
+                (value - 1.0f32)
+                    * (value - 1.0f32)
+                    * (value - 1.0f32)
+                    * (value - 1.0f32)
+                    * 0.5f32
+                    + 0.5f32
+            }
+        }
+        ANM_INTERPOLATION_CONSTANT_ZERO => 0.0f32,
+        ANM_INTERPOLATION_CONSTANT_ONE => 1.0f32,
+        _ => value,
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Wire layouts of ANM instruction payloads
 // ---------------------------------------------------------------------------
 
@@ -834,6 +1011,238 @@ pub struct AnmVmFloat2InterpolationView {
     pub timer: AnmVmTimerView,
     pub duration: i32,
     pub mode: i32,
+}
+
+impl AnmVmFloat3InterpolationView {
+    // AnmManager.cpp: AnmVmFloat3InterpolationView::ResetTimer
+    pub fn ResetTimer(&mut self) {
+        self.timer.SetCurrent(0);
+    }
+
+    // AnmManager.cpp: AnmVmFloat3InterpolationView::Evaluate
+    pub fn Evaluate(&mut self, output: *mut AnmFloat3View) -> *mut AnmFloat3View {
+        unsafe {
+            if self.duration > 0 {
+                self.timer.Tick();
+                if self.timer.current >= self.duration {
+                    self.timer.SetCurrent(self.duration);
+                    self.duration = 0;
+                    if self.mode != ANM_INTERPOLATION_ADD {
+                        *output = self.r#final;
+                        return output;
+                    }
+                    *output = self.initial;
+                    return output;
+                }
+            }
+
+            if self.mode == ANM_INTERPOLATION_ADD {
+                let initialValue = self.initial;
+                self.initial = initialValue + self.r#final;
+                *output = self.initial;
+                return output;
+            }
+
+            if self.mode == ANM_INTERPOLATION_ACCELERATE {
+                let initialValue = self.initial;
+                self.initial = initialValue + self.finalTangent;
+                self.finalTangent = self.finalTangent + self.r#final;
+                *output = self.initial;
+                return output;
+            }
+
+            if self.mode == ANM_INTERPOLATION_HERMITE {
+                let value = self.timer.subframe / self.duration as f32;
+                let twiceValue = value + value;
+                let minusOne = value - 1.0f32;
+                let initialWeight = (1.0f32 + twiceValue) * minusOne * minusOne;
+                let finalWeight = (3.0f32 - twiceValue) * value * value;
+                let initialTangentWeight = (1.0f32 - value) * (1.0f32 - value) * value;
+                let finalTangentWeight = minusOne * value * value;
+
+                *output = self.initial * initialWeight
+                    + self.r#final * finalWeight
+                    + self.initialTangent * initialTangentWeight
+                    + self.finalTangent * finalTangentWeight;
+                return output;
+            }
+
+            let value = CalculateAnmInterpolation(
+                self.mode,
+                self.timer.subframe,
+                self.duration as f32,
+            );
+            *output = (self.r#final - self.initial) * value + self.initial;
+            output
+        }
+    }
+}
+
+impl AnmVmColorInterpolationView {
+    // AnmManager.cpp: AnmVmColorInterpolationView::Evaluate
+    // Integer-triplet counterpart used by the two RGB slots. Hermite mode
+    // truncates each weighted triplet before summing it (via Mul<f32>).
+    pub fn Evaluate(&mut self) -> AnmInt3View {
+        if self.duration > 0 {
+            self.timer.Tick();
+            if self.timer.current >= self.duration {
+                self.timer.SetCurrent(self.duration);
+                self.duration = 0;
+                if self.mode != ANM_INTERPOLATION_ADD {
+                    return self.r#final;
+                }
+                return self.initial;
+            }
+        }
+
+        if self.mode == ANM_INTERPOLATION_ADD {
+            let initialValue = self.initial;
+            self.initial = initialValue + self.r#final;
+            return self.initial;
+        }
+
+        if self.mode == ANM_INTERPOLATION_ACCELERATE {
+            let initialValue = self.initial;
+            self.initial = initialValue + self.finalTangent;
+            self.finalTangent = self.finalTangent + self.r#final;
+            return self.initial;
+        }
+
+        if self.mode == ANM_INTERPOLATION_HERMITE {
+            let value = self.timer.subframe / self.duration as f32;
+            let twiceValue = value + value;
+            let initialWeight = (1.0f32 + twiceValue) * (value - 1.0f32) * (value - 1.0f32);
+            let finalWeight = (3.0f32 - twiceValue) * value * value;
+            let initialTangentWeight = (1.0f32 - value) * (1.0f32 - value) * value;
+            let finalTangentWeight = (value - 1.0f32) * value * value;
+
+            let result = self.initial * initialWeight
+                + self.r#final * finalWeight
+                + self.initialTangent * initialTangentWeight
+                + self.finalTangent * finalTangentWeight;
+            return result;
+        }
+
+        let value = CalculateAnmInterpolation(
+            self.mode,
+            self.timer.subframe,
+            self.duration as f32,
+        );
+        (self.r#final - self.initial).Scale(value) + self.initial
+    }
+}
+
+impl AnmVmAlphaInterpolationView {
+    // AnmManager.cpp: AnmVmAlphaInterpolationView::Evaluate
+    // Evaluates either primary or secondary alpha through the scalar slot.
+    pub fn Evaluate(&mut self) -> i32 {
+        if self.duration > 0 {
+            self.timer.Tick();
+            if self.timer.current >= self.duration {
+                self.timer.SetCurrent(self.duration);
+                self.duration = 0;
+                return if self.mode == ANM_INTERPOLATION_ADD {
+                    self.initial
+                } else {
+                    self.r#final
+                };
+            }
+        }
+
+        if self.mode == ANM_INTERPOLATION_ADD {
+            self.initial = self.initial.wrapping_add(self.r#final);
+            return self.initial;
+        }
+
+        if self.mode == ANM_INTERPOLATION_ACCELERATE {
+            self.initial = self.initial.wrapping_add(self.initialTangent);
+            self.finalTangent = self.finalTangent.wrapping_add(self.r#final);
+            return self.initial;
+        }
+
+        if self.mode == ANM_INTERPOLATION_HERMITE {
+            let value = self.timer.subframe / self.duration as f32;
+            let twiceValue = value + value;
+            let minusOne = value - 1.0f32;
+            let initialWeight = (1.0f32 + twiceValue) * minusOne * minusOne;
+            let finalWeight = (3.0f32 - twiceValue) * value * value;
+            let initialTangentWeight = (1.0f32 - value) * (1.0f32 - value) * value;
+            let finalTangentWeight = minusOne * value * value;
+            let mut result = finalWeight * self.r#final as f32;
+            result += finalTangentWeight * self.finalTangent as f32;
+            result += initialTangentWeight * self.initialTangent as f32;
+            result += initialWeight * self.initial as f32;
+            return result as i32;
+        }
+
+        let initialValue = self.initial;
+        let value = CalculateAnmInterpolation(
+            self.mode,
+            self.timer.subframe,
+            self.duration as f32,
+        );
+        ((self.r#final.wrapping_sub(initialValue) as f32) * value + initialValue as f32) as i32
+    }
+}
+
+impl AnmVmFloat2InterpolationView {
+    // AnmManager.cpp: AnmVmFloat2InterpolationView::Evaluate
+    // Evaluates the 0x3c-byte scale slot.
+    pub fn Evaluate(&mut self, output: *mut AnmFloat2View) -> *mut AnmFloat2View {
+        unsafe {
+            if self.duration > 0 {
+                self.timer.Tick();
+                if self.timer.current >= self.duration {
+                    self.timer.SetCurrent(self.duration);
+                    self.duration = 0;
+                    if self.mode != ANM_INTERPOLATION_ADD {
+                        *output = self.r#final;
+                        return output;
+                    }
+                    *output = self.initial;
+                    return output;
+                }
+            }
+
+            if self.mode == ANM_INTERPOLATION_ADD {
+                let initialValue = self.initial;
+                self.initial = initialValue + self.r#final;
+                *output = self.initial;
+                return output;
+            }
+
+            if self.mode == ANM_INTERPOLATION_ACCELERATE {
+                let initialValue = self.initial;
+                self.initial = initialValue + self.finalTangent;
+                self.finalTangent = self.finalTangent + self.r#final;
+                *output = self.initial;
+                return output;
+            }
+
+            if self.mode == ANM_INTERPOLATION_HERMITE {
+                let value = self.timer.subframe / self.duration as f32;
+                let twiceValue = value + value;
+                let minusOne = value - 1.0f32;
+                let initialWeight = (1.0f32 + twiceValue) * minusOne * minusOne;
+                let finalWeight = (3.0f32 - twiceValue) * value * value;
+                let initialTangentWeight = (1.0f32 - value) * (1.0f32 - value) * value;
+                let finalTangentWeight = minusOne * value * value;
+                *output = self.initial * initialWeight
+                    + self.r#final * finalWeight
+                    + self.initialTangent * initialTangentWeight
+                    + self.finalTangent * finalTangentWeight;
+                return output;
+            }
+
+            let value = CalculateAnmInterpolation(
+                self.mode,
+                self.timer.subframe,
+                self.duration as f32,
+            );
+            *output = (self.r#final - self.initial) * value + self.initial;
+            output
+        }
+    }
 }
 
 #[repr(C)]
@@ -1250,6 +1659,253 @@ impl AnmVmView {
     pub fn set_generatedVertexCount(&mut self, value: i32) {
         self.intVar0 = value;
     }
+
+    // AnmManager.cpp: AnmVmView::GetFloatVar
+    // Resolves the float-valued script variables (VM locals, RNG sources,
+    // positions and the two global Float3 sources).
+    pub fn GetFloatVar(&mut self, variable: f32) -> f32 {
+        match variable as i32 {
+            ANM_VAR_I0 => self.intVar0 as f32,
+            ANM_VAR_I1 => self.intVar1 as f32,
+            ANM_VAR_I2 => self.intVar2 as f32,
+            ANM_VAR_I3 => self.intVar3 as f32,
+            ANM_VAR_F0 => self.floatVar0,
+            ANM_VAR_F1 => self.floatVar1,
+            ANM_VAR_F2 => self.floatVar2,
+            ANM_VAR_F3 => self.floatVar3,
+            ANM_VAR_IC0 => self.counterVar0 as f32,
+            ANM_VAR_IC1 => self.counterVar1 as f32,
+            ANM_VAR_RANDOM => {
+                if (self.flags35C & 0x4000_0000u32) != 0 {
+                    unsafe { (*core::ptr::addr_of_mut!(g_AlternateRngView)).GetRandomF32() }
+                } else {
+                    unsafe { (*core::ptr::addr_of_mut!(g_RngView)).GetRandomF32() }
+                }
+            }
+            ANM_VAR_RANDOM_SIGNED => {
+                if (self.flags35C & 0x4000_0000u32) != 0 {
+                    unsafe {
+                        (*core::ptr::addr_of_mut!(g_AlternateRngView)).GetRandomF32Signed()
+                    }
+                } else {
+                    unsafe { (*core::ptr::addr_of_mut!(g_RngView)).GetRandomF32Signed() }
+                }
+            }
+            ANM_VAR_RANDOM_ANGLE => {
+                if (self.flags35C & 0x4000_0000u32) != 0 {
+                    unsafe {
+                        (*core::ptr::addr_of_mut!(g_AlternateRngView)).GetRandomF32Signed()
+                            * 3.1415927f32
+                    }
+                } else {
+                    unsafe {
+                        (*core::ptr::addr_of_mut!(g_RngView)).GetRandomF32Signed() * 3.1415927f32
+                    }
+                }
+            }
+            ANM_VAR_POSITION_X => self.position.x,
+            ANM_VAR_POSITION_Y => self.position.y,
+            ANM_VAR_POSITION_Z => self.position.z,
+            ANM_VAR_GLOBAL_491D7C_X => unsafe { g_AnmBackgroundCameraPosition.x },
+            ANM_VAR_GLOBAL_491D7C_Y => unsafe { g_AnmBackgroundCameraPosition.y },
+            ANM_VAR_GLOBAL_491D7C_Z => unsafe { g_AnmBackgroundCameraPosition.z },
+            ANM_VAR_GLOBAL_491DA0_X => unsafe { g_AnmPosition491DA0.x },
+            ANM_VAR_GLOBAL_491DA0_Y => unsafe { g_AnmPosition491DA0.y },
+            ANM_VAR_GLOBAL_491DA0_Z => unsafe { g_AnmPosition491DA0.z },
+            _ => variable,
+        }
+    }
+
+    // AnmManager.cpp: AnmVmView::GetIntVar
+    // Converts the four float locals through static_cast<int> and directly
+    // returns the integer/counter locals.
+    pub fn GetIntVar(&mut self, variable: i32) -> i32 {
+        match variable {
+            ANM_VAR_I0 => self.intVar0,
+            ANM_VAR_I1 => self.intVar1,
+            ANM_VAR_I2 => self.intVar2,
+            ANM_VAR_I3 => self.intVar3,
+            ANM_VAR_F0 => self.floatVar0 as i32,
+            ANM_VAR_F1 => self.floatVar1 as i32,
+            ANM_VAR_F2 => self.floatVar2 as i32,
+            ANM_VAR_F3 => self.floatVar3 as i32,
+            ANM_VAR_IC0 => self.counterVar0,
+            ANM_VAR_IC1 => self.counterVar1,
+            _ => variable,
+        }
+    }
+
+    // AnmManager.cpp: AnmVmView::GetFloatVarPtr
+    // Redirects a masked float instruction argument to one of the VM's
+    // writable float or position slots.
+    pub fn GetFloatVarPtr(
+        &mut self,
+        value: *mut f32,
+        variableMask: u16,
+        argumentNumber: u32,
+    ) -> *mut f32 {
+        let mask = AnmVariableArgumentMaskView {
+            bits: variableMask,
+        };
+        if !mask.SelectsVariable(argumentNumber) {
+            return value;
+        }
+        if value.is_null() {
+            return value;
+        }
+
+        unsafe {
+            match *value as i32 {
+                ANM_VAR_F0 => core::ptr::addr_of_mut!(self.floatVar0),
+                ANM_VAR_F1 => core::ptr::addr_of_mut!(self.floatVar1),
+                ANM_VAR_F2 => core::ptr::addr_of_mut!(self.floatVar2),
+                ANM_VAR_F3 => core::ptr::addr_of_mut!(self.floatVar3),
+                ANM_VAR_POSITION_X => core::ptr::addr_of_mut!(self.position.x),
+                ANM_VAR_POSITION_Y => core::ptr::addr_of_mut!(self.position.y),
+                ANM_VAR_POSITION_Z => core::ptr::addr_of_mut!(self.position.z),
+                _ => value,
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmVmView::GetIntVarPtr
+    // Integer counterpart: only the integer locals and the two counters are
+    // legal writable destinations.
+    pub fn GetIntVarPtr(
+        &mut self,
+        value: *mut i32,
+        variableMask: u16,
+        argumentNumber: u32,
+    ) -> *mut i32 {
+        let mask = AnmVariableArgumentMaskView {
+            bits: variableMask,
+        };
+        if !mask.SelectsVariable(argumentNumber) {
+            return value;
+        }
+        if value.is_null() {
+            return value;
+        }
+
+        unsafe {
+            match *value {
+                ANM_VAR_I0 => core::ptr::addr_of_mut!(self.intVar0),
+                ANM_VAR_I1 => core::ptr::addr_of_mut!(self.intVar1),
+                ANM_VAR_I2 => core::ptr::addr_of_mut!(self.intVar2),
+                ANM_VAR_I3 => core::ptr::addr_of_mut!(self.intVar3),
+                ANM_VAR_IC0 => core::ptr::addr_of_mut!(self.counterVar0),
+                ANM_VAR_IC1 => core::ptr::addr_of_mut!(self.counterVar1),
+                _ => value,
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmVmView::StartScaleInterpolation
+    // (C++ parameter `final` is renamed `finalValue`: `final` is reserved in Rust.)
+    pub fn StartScaleInterpolation(
+        &mut self,
+        duration: i32,
+        mode: u8,
+        initial: &AnmFloat2View,
+        finalValue: &AnmFloat2View,
+    ) {
+        self.scaleInterpolation.duration = duration;
+        self.scaleInterpolation.mode = mode as i32;
+        self.scaleInterpolation.initial = *initial;
+        self.scaleInterpolation.r#final = *finalValue;
+        self.scaleInterpolation.timer.SetCurrent(0);
+    }
+
+    // AnmManager.cpp: AnmVmView::StartSecondaryColorInterpolation
+    // Converts the packed secondary BGRA endpoints into the integer triplets
+    // consumed by the color interpolator (x=blue, y=green, z=red).
+    pub fn StartSecondaryColorInterpolation(
+        &mut self,
+        initial: &AnmColorView,
+        finalColor: &AnmColorView,
+        duration: i32,
+        mode: u8,
+    ) {
+        self.secondaryColorInterpolation.duration = duration;
+        self.secondaryColorInterpolation.initialTangent = AnmInt3View::new();
+        self.secondaryColorInterpolation.finalTangent = AnmInt3View::new();
+        self.secondaryColorInterpolation.mode = mode as i32;
+
+        let initialValue = AnmInt3View {
+            x: initial.blue() as i32,
+            y: initial.green() as i32,
+            z: initial.red() as i32,
+        };
+        let finalValue = AnmInt3View {
+            x: finalColor.blue() as i32,
+            y: finalColor.green() as i32,
+            z: finalColor.red() as i32,
+        };
+        self.secondaryColorInterpolation.initial = initialValue;
+        self.secondaryColorInterpolation.r#final = finalValue;
+        self.secondaryColorInterpolation.timer.SetCurrent(0);
+    }
+
+    // AnmManager.cpp: AnmVmView::StartSecondaryAlphaInterpolation
+    pub fn StartSecondaryAlphaInterpolation(
+        &mut self,
+        duration: i32,
+        mode: u8,
+        initial: u8,
+        finalValue: u8,
+    ) {
+        self.secondaryAlphaInterpolation.duration = duration;
+        self.secondaryAlphaInterpolation.mode = mode as i32;
+        self.secondaryAlphaInterpolation.initial = initial as i32;
+        self.secondaryAlphaInterpolation.r#final = finalValue as i32;
+        self.secondaryAlphaInterpolation.timer.SetCurrent(0);
+    }
+
+    // AnmManager.cpp: AnmVmView::StartPrimaryColorInterpolation
+    // Primary-color counterpart of StartSecondaryColorInterpolation.
+    pub fn StartPrimaryColorInterpolation(
+        &mut self,
+        initial: &AnmColorView,
+        finalColor: &AnmColorView,
+        duration: i32,
+        mode: u8,
+    ) {
+        self.primaryColorInterpolation.duration = duration;
+        self.primaryColorInterpolation.initialTangent = AnmInt3View::new();
+        self.primaryColorInterpolation.finalTangent = AnmInt3View::new();
+        self.primaryColorInterpolation.mode = mode as i32;
+
+        let initialValue = AnmInt3View {
+            x: initial.blue() as i32,
+            y: initial.green() as i32,
+            z: initial.red() as i32,
+        };
+        let finalValue = AnmInt3View {
+            x: finalColor.blue() as i32,
+            y: finalColor.green() as i32,
+            z: finalColor.red() as i32,
+        };
+        self.primaryColorInterpolation.initial = initialValue;
+        self.primaryColorInterpolation.r#final = finalValue;
+        self.primaryColorInterpolation.timer.SetCurrent(0);
+    }
+
+    // AnmManager.cpp: AnmVmView::StartPrimaryAlphaInterpolation
+    pub fn StartPrimaryAlphaInterpolation(
+        &mut self,
+        duration: i32,
+        mode: u8,
+        initial: u8,
+        finalValue: u8,
+    ) {
+        self.primaryAlphaInterpolation.initialTangent = 0;
+        self.primaryAlphaInterpolation.finalTangent = 0;
+        self.primaryAlphaInterpolation.duration = duration;
+        self.primaryAlphaInterpolation.mode = mode as i32;
+        self.primaryAlphaInterpolation.initial = initial as i32;
+        self.primaryAlphaInterpolation.r#final = finalValue as i32;
+        self.primaryAlphaInterpolation.timer.SetCurrent(0);
+    }
 }
 
 // Inline destructor from the bottom of AnmManager.hpp. The original calls
@@ -1351,17 +2007,157 @@ pub struct AnmLoadedView {
     pub mapData: *mut c_void,
 }
 
+// AnmManager.cpp: AnmScriptAtWord (static helper)
+// TH10 looks up script slots through a flat 32-bit table. Script indices come
+// from VM instructions and are not range-checked by these entrypoints; form
+// the native word offset instead of an out-of-bounds C++ array pointer.
+fn AnmScriptAtWord(
+    scripts: *mut *mut AnmRawInstructionView,
+    index: i32,
+) -> *mut AnmRawInstructionView {
+    unsafe { *scripts.wrapping_offset(index as isize) }
+}
+
 impl AnmLoadedView {
-    // AnmManager.cpp: AnmLoadedView::SetSprite (not ported in this batch).
+    // AnmManager.cpp: AnmLoadedView::SetSprite
+    // Binds one loaded sprite to a VM and rebuilds the two texture-space
+    // matrices derived from its dimensions.
     pub fn SetSprite(&mut self, vm: *mut AnmVmView, spriteIndex: i32) -> i32 {
-        let _ = (vm, spriteIndex);
-        todo!("AnmManager.cpp: AnmLoadedView::SetSprite not ported yet")
+        if vm.is_null() {
+            return -1;
+        }
+        let this: *mut AnmLoadedView = core::ptr::from_mut(self);
+        unsafe {
+            if (*this).rawData.is_null() || (*this).pendingLoadCount != 0 {
+                return -1;
+            }
+
+            (*vm).activeSpriteIndex = spriteIndex as u16 as i16;
+            (*vm).anmFile = this;
+            let sprite = (*this).sprites.wrapping_offset(spriteIndex as isize);
+            (*vm).loadedSprite = sprite;
+            (*vm).spriteWidth = (*sprite).width;
+            (*vm).spriteHeight = (*sprite).height;
+
+            (*vm).matrix23C.SetIdentity();
+            (*vm).textureMatrix2BC.SetIdentity();
+            (*vm).matrix23C.values[0] = (*vm).spriteWidth * (1.0f32 / 256.0f32);
+            (*vm).matrix23C.values[5] = (*vm).spriteHeight * (1.0f32 / 256.0f32);
+            (*vm).textureMatrix2BC.values[0] = (*sprite).horizontalScale
+                / (*sprite).textureWidth
+                * (*vm).spriteWidth;
+            (*vm).textureMatrix2BC.values[5] = (*sprite).verticalScale
+                / (*sprite).textureHeight
+                * (*vm).spriteHeight;
+            (*vm).matrix27C = (*vm).matrix23C;
+            0
+        }
     }
 
-    // AnmManager.cpp: AnmLoadedView::SetAndExecuteScriptIndex (not ported in this batch).
+    // AnmManager.cpp: AnmLoadedView::SetAndExecuteScriptIndex
+    // Invalid or still-loading entries clear the whole VM; a valid entry
+    // resets the script timer, executes frame zero and accounts for the
+    // newly started script.
     pub fn SetAndExecuteScriptIndex(&mut self, vm: *mut AnmVmView, scriptIndex: i32) {
-        let _ = (vm, scriptIndex);
-        todo!("AnmManager.cpp: AnmLoadedView::SetAndExecuteScriptIndex not ported yet")
+        if vm.is_null() {
+            return;
+        }
+        let this: *mut AnmLoadedView = core::ptr::from_mut(self);
+        unsafe {
+            let beginningOfScript = AnmScriptAtWord((*this).scripts, scriptIndex);
+
+            if beginningOfScript.is_null() || (*this).pendingLoadCount != 0 {
+                ptr::write_bytes(vm as *mut u8, 0, core::mem::size_of::<AnmVmView>());
+            } else {
+                (*vm).scriptIndex = scriptIndex as i16;
+                (*vm).anmFileIndex = (*this).anmFileIndex as i16;
+                let mut flags = (*vm).flags35C;
+                flags &= !0x600u32;
+                (*vm).anmFile = this;
+                (*vm).flags35C = flags;
+                (*vm).beginningOfScript = AnmScriptAtWord((*this).scripts, scriptIndex);
+                (*vm).currentInstruction = (*vm).beginningOfScript;
+                (*vm).scriptTimer.SetCurrent(0);
+                (*vm).set_visible(0);
+                let _ = AnmRenderManagerView::ExecuteScript(vm);
+                let manager = g_AnmRenderManagerView;
+                if !manager.is_null() {
+                    (*manager).scriptsStartedThisFrame =
+                        (*manager).scriptsStartedThisFrame.wrapping_add(1);
+                }
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmLoadedView::SetAndExecuteScriptIdx
+    // Switches an existing VM to another script while retaining its placement
+    // and list identity. The script-local timer, color, interpolation state and
+    // flip transform are rebuilt before frame zero executes.
+    pub fn SetAndExecuteScriptIdx(&mut self, vm: *mut AnmVmView, scriptIndex: i32) {
+        if vm.is_null() {
+            return;
+        }
+        let this: *mut AnmLoadedView = core::ptr::from_mut(self);
+        unsafe {
+            // Capture both script positions before the VM reset.
+            let beginningOfScript = AnmScriptAtWord((*this).scripts, scriptIndex);
+            let currentInstruction = AnmScriptAtWord((*this).scripts, scriptIndex);
+            if beginningOfScript.is_null() || currentInstruction.is_null() {
+                return;
+            }
+            if (*this).pendingLoadCount != 0 {
+                return;
+            }
+
+            (*vm).scriptIndex = scriptIndex as i16;
+            let mut flags = (*vm).flags35C;
+            (*vm).anmFile = this;
+            if (flags & 0x200u32) != 0 {
+                flags |= 8u32;
+                (*vm).scaleX *= -1.0f32;
+                flags ^= 0x200u32;
+                (*vm).flags35C = flags;
+            }
+
+            (*vm).set_flagsLow16(7);
+            (*vm).primaryColor = AnmColorView::from_value(0xffff_ffffu32);
+            (*vm).scriptTimer.Initialize();
+            (*vm).positionInterpolation.duration = 0;
+            (*vm).primaryColorInterpolation.duration = 0;
+            (*vm).primaryAlphaInterpolation.duration = 0;
+            (*vm).rotationInterpolation.duration = 0;
+            (*vm).scaleInterpolation.duration = 0;
+            (*vm).secondaryColorInterpolation.duration = 0;
+            (*vm).secondaryAlphaInterpolation.duration = 0;
+
+            (*vm).anmFileIndex = (*this).anmFileIndex as i16;
+            flags = (*vm).flags35C;
+            flags &= !0x600u32;
+            (*vm).anmFile = this;
+            (*vm).flags35C = flags;
+            (*vm).beginningOfScript = beginningOfScript;
+            (*vm).currentInstruction = currentInstruction;
+
+            let timer = &mut (*vm).scriptTimer;
+            if (timer.flags & 1u32) == 0 {
+                timer.current = 0;
+                timer.previous = -999999;
+                timer.subframe = 0.0f32;
+                timer.scale = core::ptr::addr_of_mut!(g_AnmGameSpeed);
+                timer.flags |= 1u32;
+            }
+            timer.current = 0;
+            timer.subframe = 0.0f32;
+            timer.previous = -1;
+
+            (*vm).set_visible(0);
+            let _ = AnmRenderManagerView::ExecuteScript(vm);
+            let manager = g_AnmRenderManagerView;
+            if !manager.is_null() {
+                (*manager).scriptsStartedThisFrame =
+                    (*manager).scriptsStartedThisFrame.wrapping_add(1);
+            }
+        }
     }
 }
 
@@ -1716,6 +2512,421 @@ impl AnmRenderManagerView {
     }
 }
 
+// VM tree/list management, lifecycle and update helpers from AnmManager.cpp.
+impl AnmRenderManagerView {
+    // AnmManager.cpp: AnmRenderManagerView::SetVmPendingInterrupt
+    // Sends one interrupt to a VM and, for a root VM, to every following node
+    // in its child layer chain.
+    pub fn SetVmPendingInterrupt(&mut self, id: AnmVmIdView, interrupt: i16) {
+        let vm = self.FindVm(id);
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            (*vm).pendingInterrupt = interrupt;
+            if !(*vm).layerNode.previous.is_null() {
+                return;
+            }
+
+            let mut node = (*vm).layerNode.next;
+            while !node.is_null() {
+                let child = (*node).owner as *mut AnmVmView;
+                if !child.is_null() {
+                    (*child).pendingInterrupt = interrupt;
+                }
+                node = (*node).next;
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::SetVmPendingInterruptAndExecute
+    // Same propagation, then advances each affected VM through the executor
+    // (ExecuteScript is still a todo!() stub).
+    pub fn SetVmPendingInterruptAndExecute(&mut self, id: AnmVmIdView, interrupt: i16) {
+        let vm = self.FindVm(id);
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            (*vm).pendingInterrupt = interrupt;
+            let _ = AnmRenderManagerView::ExecuteScript(vm);
+            if !(*vm).layerNode.previous.is_null() {
+                return;
+            }
+
+            let mut node = (*vm).layerNode.next;
+            while !node.is_null() {
+                let child = (*node).owner as *mut AnmVmView;
+                if !child.is_null() {
+                    (*child).pendingInterrupt = interrupt;
+                    let _ = AnmRenderManagerView::ExecuteScript(child);
+                }
+                node = (*node).next;
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::SetVmPosition
+    // Updates the screen-space offset of a VM tree.
+    pub fn SetVmPosition(&mut self, id: AnmVmIdView, position: &AnmFloat3View) {
+        let vm = self.FindVm(id);
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            (*vm).positionOffset = *position;
+            if !(*vm).layerNode.previous.is_null() {
+                return;
+            }
+
+            let mut node = (*vm).layerNode.next;
+            while !node.is_null() {
+                let child = (*node).owner as *mut AnmVmView;
+                if !child.is_null() {
+                    (*child).positionOffset = *position;
+                }
+                node = (*node).next;
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::SetVmWorldPosition
+    // Applies TH10's playfield origin (+224, +16) before propagating the
+    // position through the same VM tree.
+    pub fn SetVmWorldPosition(&mut self, id: AnmVmIdView, position: &AnmFloat3View) {
+        let vm = self.FindVm(id);
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            (*vm).positionOffset.x = position.x + 224.0f32;
+            (*vm).positionOffset.y = position.y + 16.0f32;
+            (*vm).positionOffset.z = position.z;
+            if !(*vm).layerNode.previous.is_null() {
+                return;
+            }
+
+            let mut node = (*vm).layerNode.next;
+            while !node.is_null() {
+                let child = (*node).owner as *mut AnmVmView;
+                if !child.is_null() {
+                    (*child).positionOffset.x = position.x + 224.0f32;
+                    (*child).positionOffset.y = position.y + 16.0f32;
+                    (*child).positionOffset.z = position.z;
+                }
+                node = (*node).next;
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::GetVmPosition
+    pub fn GetVmPosition(&mut self, id: AnmVmIdView) -> *mut AnmFloat3View {
+        let vm = self.FindVm(id);
+        if vm.is_null() {
+            return null_mut();
+        }
+        unsafe { core::ptr::addr_of_mut!((*vm).positionOffset) }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::MarkLoadedVmsForDeletion
+    // Scans both manager-order lists and marks every VM backed by the selected
+    // loaded ANM resource.
+    pub fn MarkLoadedVmsForDeletion(&mut self, loaded: *mut AnmLoadedView) {
+        const deletionFlag: u32 = 0x0400_0000u32;
+        unsafe {
+            let mut node = self.primaryVmListHead;
+            while !node.is_null() {
+                let nextNode = (*node).next;
+                let vm = (*node).owner as *mut AnmVmView;
+                if !vm.is_null() && (*vm).anmFile == loaded {
+                    (*vm).flags35C |= deletionFlag;
+                }
+                node = nextNode;
+            }
+
+            node = self.secondaryVmListHead;
+            while !node.is_null() {
+                let nextNode = (*node).next;
+                let vm = (*node).owner as *mut AnmVmView;
+                if !vm.is_null() && (*vm).anmFile == loaded {
+                    (*vm).flags35C |= deletionFlag;
+                }
+                node = nextNode;
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::AllocateVm
+    // Tries the current 4096-VM inline pool slot, then the next slot, and
+    // falls back to a separately allocated (Box) VM when both are occupied.
+    pub fn AllocateVm(&mut self) -> *mut AnmVmView {
+        unsafe {
+            let this: *mut AnmRenderManagerView = core::ptr::from_mut(self);
+            let mut index = ((*this).nextVmPoolIndex as u32 % 0x1000u32) as usize;
+            let mut vm: *mut AnmVmView = core::ptr::addr_of_mut!((*this).vmPool[index]);
+
+            if (*this).vmPoolUsed[index] != 0 {
+                index = (index + 1) % 0x1000;
+                (*this).nextVmPoolIndex = index as i32;
+                vm = core::ptr::addr_of_mut!((*this).vmPool[index]);
+                if (*this).vmPoolUsed[index] != 0 {
+                    let raw = Box::into_raw(Box::new(core::mem::zeroed::<AnmVmView>()));
+                    (*raw).Initialize();
+                    vm = raw;
+                } else {
+                    (*this).vmPoolUsed[index] = 1;
+                }
+            } else {
+                (*this).vmPoolUsed[index] = 1;
+            }
+
+            (*this).nextVmPoolIndex =
+                ((((*this).nextVmPoolIndex as u32 % 0x1000u32) + 1) % 0x1000u32) as i32;
+            vm
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::AddVmVariant0
+    // Appends to the primary VM list back.
+    pub fn AddVmVariant0(&mut self, vm: *mut AnmVmView) -> AnmVmIdView {
+        *AddVmToPrimaryBack(self, vm)
+    }
+
+    // Shared id assignment for AddVmVariant1/2/3: post-increment nextVmId,
+    // skip zero, store into vm->id and return the id.
+    fn AdvanceNextVmId(&mut self, vm: *mut AnmVmView) -> AnmVmIdView {
+        self.nextVmId.post_increment();
+        if self.nextVmId == AnmVmIdView::new() {
+            self.nextVmId.post_increment();
+        }
+        unsafe {
+            if !vm.is_null() {
+                (*vm).id = self.nextVmId.value;
+            }
+        }
+        self.nextVmId
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::AddVmVariant1
+    // Appends to the secondary VM list back.
+    pub fn AddVmVariant1(&mut self, vm: *mut AnmVmView) -> AnmVmIdView {
+        if vm.is_null() {
+            return self.nextVmId;
+        }
+        unsafe {
+            let node = core::ptr::addr_of_mut!((*vm).managerNode);
+            (*node).owner = vm as *mut c_void;
+            (*node).next = null_mut();
+            (*node).previous = null_mut();
+
+            if self.secondaryVmListHead.is_null() {
+                self.secondaryVmListHead = node;
+            } else {
+                let tail = self.secondaryVmListTail;
+                (*tail).InsertAfter(node);
+            }
+            self.secondaryVmListTail = node;
+        }
+        self.AdvanceNextVmId(vm)
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::AddVmVariant2
+    // Inserts at the primary VM list head.
+    pub fn AddVmVariant2(&mut self, vm: *mut AnmVmView) -> AnmVmIdView {
+        if vm.is_null() {
+            return self.nextVmId;
+        }
+        unsafe {
+            let node = core::ptr::addr_of_mut!((*vm).managerNode);
+            (*node).owner = vm as *mut c_void;
+            (*node).next = null_mut();
+            (*node).previous = null_mut();
+
+            if self.primaryVmListHead.is_null() {
+                self.primaryVmListTail = node;
+            } else {
+                (*node).InsertAfter(self.primaryVmListHead);
+            }
+            self.primaryVmListHead = node;
+        }
+        self.AdvanceNextVmId(vm)
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::AddVmVariant3
+    // Inserts at the secondary VM list head.
+    pub fn AddVmVariant3(&mut self, vm: *mut AnmVmView) -> AnmVmIdView {
+        if vm.is_null() {
+            return self.nextVmId;
+        }
+        unsafe {
+            let node = core::ptr::addr_of_mut!((*vm).managerNode);
+            (*node).owner = vm as *mut c_void;
+            (*node).next = null_mut();
+            (*node).previous = null_mut();
+
+            if self.secondaryVmListHead.is_null() {
+                self.secondaryVmListTail = node;
+            } else {
+                (*node).InsertAfter(self.secondaryVmListHead);
+            }
+            self.secondaryVmListHead = node;
+        }
+        self.AdvanceNextVmId(vm)
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::UpdatePrimaryVms
+    // Rebuilds draw layers 0 through 18 from the primary VM ordering. Deleted
+    // VMs are removed immediately; surviving VMs are appended to the transient
+    // draw chain selected by renderLayer. ExecuteScript is still a stub.
+    pub fn UpdatePrimaryVms(&mut self) -> i32 {
+        unsafe {
+            let mut drawLayerTails: [*mut AnmVmView; 20] = [null_mut(); 20];
+            let mut layer: usize = 0;
+            let mut sentinel: *mut AnmVmView = self.drawLayerSentinels.as_mut_ptr();
+
+            loop {
+                drawLayerTails[layer] = sentinel;
+                (*sentinel).nextInDrawLayer = null_mut();
+                layer += 1;
+                sentinel = sentinel.add(1);
+                if layer >= 19 {
+                    break;
+                }
+            }
+
+            let mut node = self.primaryVmListHead;
+            while !node.is_null() {
+                let vm = (*node).owner as *mut AnmVmView;
+                let next = (*node).next;
+
+                if ((*vm).flags35C & 0x0400_0000u32) != 0 {
+                    self.RemoveVm(vm);
+                } else {
+                    if let Some(callback) = (*vm).positionCallback {
+                        let _ = callback(vm);
+                    }
+
+                    if AnmRenderManagerView::ExecuteScript(vm) != 0 {
+                        self.RemoveVm(vm);
+                    } else {
+                        let renderLayer = (*vm).renderLayer as usize;
+                        let tail = drawLayerTails[renderLayer];
+                        (*tail).nextInDrawLayer = vm;
+                        drawLayerTails[renderLayer] = vm;
+                        (*vm).nextInDrawLayer = null_mut();
+                    }
+                }
+
+                self.vmsProcessedThisFrame = self.vmsProcessedThisFrame.wrapping_add(1);
+                node = next;
+            }
+        }
+        1
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::UpdateSecondaryVms
+    // Rebuilds the secondary manager list into reserved draw layer 19 and
+    // resets the shared processed count before visiting VMs.
+    pub fn UpdateSecondaryVms(&mut self) -> i32 {
+        unsafe {
+            let sentinel = core::ptr::addr_of_mut!(self.drawLayerSentinels[19]);
+            (*sentinel).nextInDrawLayer = null_mut();
+            let mut tail = sentinel;
+            self.vmsProcessedThisFrame = 0;
+
+            let mut node = self.secondaryVmListHead;
+            while !node.is_null() {
+                let vm = (*node).owner as *mut AnmVmView;
+                let next = (*node).next;
+
+                if ((*vm).flags35C & 0x0400_0000u32) != 0 {
+                    self.RemoveVm(vm);
+                } else {
+                    if let Some(callback) = (*vm).positionCallback {
+                        let _ = callback(vm);
+                    }
+
+                    if AnmRenderManagerView::ExecuteScript(vm) != 0 {
+                        self.RemoveVm(vm);
+                    } else {
+                        (*tail).nextInDrawLayer = vm;
+                        tail = vm;
+                        (*vm).nextInDrawLayer = null_mut();
+                    }
+                }
+
+                self.vmsProcessedThisFrame = self.vmsProcessedThisFrame.wrapping_add(1);
+                node = next;
+            }
+        }
+        1
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::RemoveVm
+    // Unlinks both intrusive VM nodes. Inline-pool VMs are reset in place and
+    // made available to AllocateVm; heap fallbacks (Box) are freed.
+    pub fn RemoveVm(&mut self, vm: *mut AnmVmView) -> i32 {
+        if vm.is_null() {
+            return 0;
+        }
+        unsafe {
+            let node = core::ptr::addr_of_mut!((*vm).managerNode);
+
+            if node == self.primaryVmListTail {
+                self.primaryVmListTail = (*node).previous;
+            }
+            if node == self.primaryVmListHead {
+                self.primaryVmListHead = (*node).next;
+            }
+            if node == self.secondaryVmListTail {
+                self.secondaryVmListTail = (*node).previous;
+            }
+            if node == self.secondaryVmListHead {
+                self.secondaryVmListHead = (*node).next;
+            }
+
+            if !(*node).next.is_null() {
+                (*(*node).next).previous = (*node).previous;
+            }
+            if !(*node).previous.is_null() {
+                (*(*node).previous).next = (*node).next;
+            }
+            (*node).next = null_mut();
+            (*node).previous = null_mut();
+
+            let node = core::ptr::addr_of_mut!((*vm).layerNode);
+            if !(*node).next.is_null() {
+                (*(*node).next).previous = (*node).previous;
+            }
+            if !(*node).previous.is_null() {
+                (*(*node).previous).next = (*node).next;
+            }
+            (*node).next = null_mut();
+            (*node).previous = null_mut();
+
+            let poolStart = self.vmPool.as_mut_ptr();
+            let poolEnd = poolStart.add(0x1000);
+            if vm >= poolStart && vm < poolEnd {
+                // offset_from is only evaluated once vm is known to lie inside
+                // the vmPool allocation.
+                let index = vm.offset_from(poolStart) as usize;
+                self.vmPoolUsed[index] = 0;
+                if !(*vm).generatedVertices.is_null() {
+                    // TODO(AnmManager.cpp): free(vm->generatedVertices) once the
+                    // generated-vertex allocation/ownership is ported
+                    // (malloc/free -> Vec/Box).
+                }
+                (*vm).generatedVertices = null_mut();
+                (*vm).Initialize();
+            } else {
+                // Heap fallback VMs are created in AllocateVm via Box::into_raw.
+                drop(Box::from_raw(vm));
+            }
+        }
+        0
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct AnmViewportView {
@@ -1866,6 +3077,52 @@ pub fn AddVmToPrimaryBack(
         }
         (*vm).id = manager.nextVmId.value;
         &mut manager.nextVmId
+    }
+}
+
+// AnmManager.cpp: AnmSetVmScriptIndexAndExecute
+// Resolves an existing VM ID through the shared manager, selects its new
+// loaded-ANM script and immediately executes that script.
+pub fn AnmSetVmScriptIndexAndExecute(vmId: *const u32, scriptIndex: i32) {
+    if vmId.is_null() {
+        return;
+    }
+    let manager = unsafe { g_AnmRenderManagerView };
+    if manager.is_null() {
+        return;
+    }
+    let id = AnmVmIdView::from_value(unsafe { *vmId } as i32);
+    let vm = unsafe { (*manager).FindVm(id) };
+    if vm.is_null() {
+        return;
+    }
+    unsafe {
+        let anm = (*vm).anmFile;
+        if !anm.is_null() {
+            (*anm).SetAndExecuteScriptIdx(vm, scriptIndex);
+        }
+    }
+}
+
+// AnmManager.cpp: PlayerMarkManagedVmPending
+// Owner-local bridge to the shared manager's MarkVmForDeletion.
+pub fn PlayerMarkManagedVmPending(vmId: u32) {
+    let manager = unsafe { g_AnmRenderManagerView };
+    if manager.is_null() {
+        return;
+    }
+    unsafe {
+        (*manager).MarkVmForDeletion(AnmVmIdView::from_value(vmId as i32));
+    }
+}
+
+// AnmManager.cpp: PlayerMarkManagedVmPendingWithManager
+pub fn PlayerMarkManagedVmPendingWithManager(manager: *mut AnmRenderManagerView, vmId: u32) {
+    if manager.is_null() {
+        return;
+    }
+    unsafe {
+        (*manager).MarkVmForDeletion(AnmVmIdView::from_value(vmId as i32));
     }
 }
 
@@ -2317,5 +3574,1076 @@ mod tests {
         assert!(vm.managerNode.previous.is_null());
         assert!(vm.layerNode.next.is_null());
         assert!(vm.layerNode.previous.is_null());
+    }
+
+    use crate::Platform::g_PlatformTestLock;
+
+    fn zeroed_vm() -> AnmVmView {
+        unsafe { core::mem::MaybeUninit::zeroed().assume_init() }
+    }
+
+    fn approx_eq(a: f32, b: f32, eps: f32) {
+        assert!(
+            (a - b).abs() <= eps,
+            "approx_eq failed: {} vs {} (eps {})",
+            a,
+            b,
+            eps
+        );
+    }
+
+    #[test]
+    fn add_normalize_angle_wraps_to_signed_pi() {
+        approx_eq(AddNormalizeAngle(0.1, 0.2), 0.3, 1e-6);
+
+        let wrapped = AddNormalizeAngle(0.0, 3.5);
+        approx_eq(wrapped, 3.5 - 6.2831855, 1e-5);
+        assert!(wrapped > -core::f32::consts::PI && wrapped <= core::f32::consts::PI);
+
+        let wrapped_neg = AddNormalizeAngle(-3.0, -0.5);
+        approx_eq(wrapped_neg, -3.5 + 6.2831855, 1e-5);
+        assert!(wrapped_neg > -core::f32::consts::PI && wrapped_neg <= core::f32::consts::PI);
+
+        // Large delta: the 32-iteration cap of the target body limits the loop.
+        let mut expected = 1000.0f32;
+        for _ in 0..34 {
+            expected -= 6.2831855f32;
+        }
+        assert_eq!(AddNormalizeAngle(0.0, 1000.0), expected);
+    }
+
+    #[test]
+    fn calculate_anm_interpolation_all_modes() {
+        let d = 10.0f32;
+
+        // value = 0.5 (current = 5).
+        let mid = [
+            (ANM_INTERPOLATION_LINEAR, 0.5f32),
+            (ANM_INTERPOLATION_EASE_IN, 0.25),
+            (ANM_INTERPOLATION_EASE_IN_CUBIC, 0.125),
+            (ANM_INTERPOLATION_EASE_IN_QUARTIC, 0.0625),
+            (ANM_INTERPOLATION_EASE_OUT, 0.75),
+            (ANM_INTERPOLATION_EASE_OUT_CUBIC, 0.875),
+            (ANM_INTERPOLATION_EASE_OUT_QUARTIC, 0.9375),
+            (ANM_INTERPOLATION_ADD, 0.5),
+            (ANM_INTERPOLATION_HERMITE, 0.5),
+            (ANM_INTERPOLATION_ACCELERATE, 0.5),
+            (ANM_INTERPOLATION_EASE_IN_OUT, 0.5),
+            (ANM_INTERPOLATION_EASE_IN_OUT_CUBIC, 0.5),
+            (ANM_INTERPOLATION_EASE_IN_OUT_QUARTIC, 0.5),
+            (ANM_INTERPOLATION_EASE_OUT_IN, 0.5),
+            (ANM_INTERPOLATION_EASE_OUT_IN_CUBIC, 0.5),
+            (ANM_INTERPOLATION_EASE_OUT_IN_QUARTIC, 0.5),
+            (ANM_INTERPOLATION_CONSTANT_ZERO, 0.0),
+            (ANM_INTERPOLATION_CONSTANT_ONE, 1.0),
+        ];
+        for (mode, expected) in mid {
+            approx_eq(CalculateAnmInterpolation(mode, 5.0, d), expected, 1e-6);
+        }
+
+        // value = 0.25 (current = 2.5): low half of the in/out families.
+        let low = [
+            (ANM_INTERPOLATION_EASE_IN_OUT, 0.125f32),
+            (ANM_INTERPOLATION_EASE_OUT_IN, 0.375),
+            (ANM_INTERPOLATION_EASE_IN_OUT_CUBIC, 0.0625),
+            (ANM_INTERPOLATION_EASE_OUT_IN_CUBIC, 0.4375),
+            (ANM_INTERPOLATION_EASE_IN_OUT_QUARTIC, 0.03125),
+            (ANM_INTERPOLATION_EASE_OUT_IN_QUARTIC, 0.46875),
+        ];
+        for (mode, expected) in low {
+            approx_eq(CalculateAnmInterpolation(mode, 2.5, d), expected, 1e-6);
+        }
+
+        // value = 0.75 (current = 7.5): high half of the in/out families.
+        let high = [
+            (ANM_INTERPOLATION_EASE_IN_OUT, 0.875f32),
+            (ANM_INTERPOLATION_EASE_OUT_IN, 0.625),
+            (ANM_INTERPOLATION_EASE_IN_OUT_CUBIC, 0.9375),
+            (ANM_INTERPOLATION_EASE_OUT_IN_CUBIC, 0.5625),
+            (ANM_INTERPOLATION_EASE_IN_OUT_QUARTIC, 0.96875),
+            (ANM_INTERPOLATION_EASE_OUT_IN_QUARTIC, 0.53125),
+        ];
+        for (mode, expected) in high {
+            approx_eq(CalculateAnmInterpolation(mode, 7.5, d), expected, 1e-6);
+        }
+
+        // Constant modes ignore the progress value.
+        assert_eq!(CalculateAnmInterpolation(ANM_INTERPOLATION_CONSTANT_ZERO, 0.0, d), 0.0);
+        assert_eq!(CalculateAnmInterpolation(ANM_INTERPOLATION_CONSTANT_ONE, 0.0, d), 1.0);
+    }
+
+    #[test]
+    fn anm_random_u32_in_range_uses_upper_then_lower_word() {
+        let mut zeroRange = RngView::new();
+        zeroRange.seed = 0x1234;
+        let before = zeroRange;
+        assert_eq!(AnmRandomU32InRange(&mut zeroRange, 0), 0);
+        assert_eq!(zeroRange.seed, before.seed);
+        assert_eq!(zeroRange.generationCount, before.generationCount);
+
+        let mut rng = RngView::new();
+        rng.seed = 0x1234;
+        let mut probe = RngView::new();
+        probe.seed = 0x1234;
+        let upper = probe.GetRandomU16();
+        let lower = probe.GetRandomU16();
+        let expected = (((upper as u32) << 16) | (lower as u32)) % 7;
+        assert_eq!(AnmRandomU32InRange(&mut rng, 7), expected);
+        assert_eq!(rng.seed, probe.seed);
+        assert_eq!(rng.generationCount, probe.generationCount);
+    }
+
+    #[test]
+    fn get_float_and_int_vars() {
+        let mut vm = zeroed_vm();
+        vm.intVar0 = 7;
+        vm.intVar1 = -3;
+        vm.intVar2 = 4;
+        vm.intVar3 = 5;
+        vm.floatVar0 = 1.5;
+        vm.floatVar1 = -2.75;
+        vm.floatVar2 = 0.0;
+        vm.floatVar3 = 3.0;
+        vm.counterVar0 = 11;
+        vm.counterVar1 = 12;
+        vm.position = AnmFloat3View::from_xyz(1.0, 2.0, 3.0);
+
+        assert_eq!(vm.GetFloatVar(ANM_VAR_I0 as f32), 7.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_I1 as f32), -3.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_I2 as f32), 4.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_I3 as f32), 5.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_F0 as f32), 1.5);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_F1 as f32), -2.75);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_F2 as f32), 0.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_F3 as f32), 3.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_IC0 as f32), 11.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_IC1 as f32), 12.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_POSITION_X as f32), 1.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_POSITION_Y as f32), 2.0);
+        assert_eq!(vm.GetFloatVar(ANM_VAR_POSITION_Z as f32), 3.0);
+        assert_eq!(vm.GetFloatVar(123.5), 123.5);
+
+        assert_eq!(vm.GetIntVar(ANM_VAR_I0), 7);
+        assert_eq!(vm.GetIntVar(ANM_VAR_I1), -3);
+        assert_eq!(vm.GetIntVar(ANM_VAR_I2), 4);
+        assert_eq!(vm.GetIntVar(ANM_VAR_I3), 5);
+        assert_eq!(vm.GetIntVar(ANM_VAR_F0), 1); // 1.5 truncates to 1
+        assert_eq!(vm.GetIntVar(ANM_VAR_F1), -2); // -2.75 truncates toward zero
+        assert_eq!(vm.GetIntVar(ANM_VAR_F2), 0);
+        assert_eq!(vm.GetIntVar(ANM_VAR_F3), 3);
+        assert_eq!(vm.GetIntVar(ANM_VAR_IC0), 11);
+        assert_eq!(vm.GetIntVar(ANM_VAR_IC1), 12);
+        assert_eq!(vm.GetIntVar(12345), 12345);
+    }
+
+    #[test]
+    fn get_float_var_globals_and_rng_sources() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        unsafe {
+            let savedBg = g_AnmBackgroundCameraPosition;
+            let savedPos = g_AnmPosition491DA0;
+            let savedRng = g_RngView;
+            let savedAlt = g_AlternateRngView;
+
+            g_AnmBackgroundCameraPosition = AnmFloat3View::from_xyz(4.0, 5.0, 6.0);
+            g_AnmPosition491DA0 = AnmFloat3View::from_xyz(7.0, 8.0, 9.0);
+            g_RngView = RngView::new();
+            g_RngView.seed = 0x1234;
+            g_AlternateRngView = RngView::new();
+            g_AlternateRngView.seed = 0x4321;
+
+            let mut vm = zeroed_vm();
+            assert_eq!(vm.GetFloatVar(ANM_VAR_GLOBAL_491D7C_X as f32), 4.0);
+            assert_eq!(vm.GetFloatVar(ANM_VAR_GLOBAL_491D7C_Y as f32), 5.0);
+            assert_eq!(vm.GetFloatVar(ANM_VAR_GLOBAL_491D7C_Z as f32), 6.0);
+            assert_eq!(vm.GetFloatVar(ANM_VAR_GLOBAL_491DA0_X as f32), 7.0);
+            assert_eq!(vm.GetFloatVar(ANM_VAR_GLOBAL_491DA0_Y as f32), 8.0);
+            assert_eq!(vm.GetFloatVar(ANM_VAR_GLOBAL_491DA0_Z as f32), 9.0);
+
+            // ANM_VAR_RANDOM consumes g_RngView when bit 30 is clear.
+            let mut probe = g_RngView;
+            let expected = probe.GetRandomF32();
+            let actual = vm.GetFloatVar(ANM_VAR_RANDOM as f32);
+            approx_eq(actual, expected, 1e-6);
+            assert_eq!(g_RngView.seed, probe.seed);
+            assert_eq!(g_RngView.generationCount, probe.generationCount);
+
+            // With bit 30 set the alternate RNG feeds all three random vars.
+            vm.flags35C = 0x4000_0000u32;
+            let mut probeAlt = g_AlternateRngView;
+            let expectedSigned = probeAlt.GetRandomF32Signed();
+            approx_eq(
+                vm.GetFloatVar(ANM_VAR_RANDOM_SIGNED as f32),
+                expectedSigned,
+                1e-6,
+            );
+            let expectedAngle = probeAlt.GetRandomF32Signed() * 3.1415927f32;
+            approx_eq(
+                vm.GetFloatVar(ANM_VAR_RANDOM_ANGLE as f32),
+                expectedAngle,
+                1e-5,
+            );
+            assert_eq!(g_RngView.seed, probe.seed);
+            assert_eq!(g_AlternateRngView.seed, probeAlt.seed);
+
+            // Clear bit 30 again: RANDOM_SIGNED falls back to g_RngView.
+            vm.flags35C = 0;
+            let expectedSignedPrimary = probe.GetRandomF32Signed();
+            approx_eq(
+                vm.GetFloatVar(ANM_VAR_RANDOM_SIGNED as f32),
+                expectedSignedPrimary,
+                1e-6,
+            );
+            assert_eq!(g_RngView.seed, probe.seed);
+
+            g_AnmBackgroundCameraPosition = savedBg;
+            g_AnmPosition491DA0 = savedPos;
+            g_RngView = savedRng;
+            g_AlternateRngView = savedAlt;
+        }
+    }
+
+    #[test]
+    fn var_pointer_redirection() {
+        let mut vm = zeroed_vm();
+        vm.floatVar2 = 3.5;
+        vm.position = AnmFloat3View::from_xyz(1.0, 2.0, 3.0);
+        vm.counterVar1 = 77;
+
+        // Mask bit 0 not set: returns the original instruction argument pointer.
+        let mut argFloat: f32 = ANM_VAR_F2 as f32;
+        let original = &mut argFloat as *mut f32;
+        assert_eq!(vm.GetFloatVarPtr(original, 0, 0), original);
+        assert_eq!(vm.GetFloatVarPtr(original, 1, 1), original);
+
+        // Mask bit 0 set: redirects to floatVar2.
+        let target = vm.GetFloatVarPtr(original, 1, 0);
+        assert_eq!(target, core::ptr::addr_of_mut!(vm.floatVar2));
+        unsafe {
+            *target = 9.25;
+        }
+        assert_eq!(vm.floatVar2, 9.25);
+
+        // Position slots redirect as well.
+        let mut argPosY: f32 = ANM_VAR_POSITION_Y as f32;
+        let targetY = vm.GetFloatVarPtr(&mut argPosY as *mut f32, 0b10, 1);
+        assert_eq!(targetY, core::ptr::addr_of_mut!(vm.position.y));
+        unsafe {
+            *targetY = 4.5;
+        }
+        assert_eq!(vm.position.y, 4.5);
+
+        // Unknown variables return the argument pointer.
+        let mut argPlain: f32 = 42.0;
+        let plain = &mut argPlain as *mut f32;
+        assert_eq!(vm.GetFloatVarPtr(plain, 1, 0), plain);
+
+        // Integer variant.
+        let mut argInt: i32 = ANM_VAR_IC1;
+        let originalInt = &mut argInt as *mut i32;
+        assert_eq!(vm.GetIntVarPtr(originalInt, 0, 0), originalInt);
+        let targetInt = vm.GetIntVarPtr(originalInt, 1, 0);
+        assert_eq!(targetInt, core::ptr::addr_of_mut!(vm.counterVar1));
+        unsafe {
+            *targetInt = 88;
+        }
+        assert_eq!(vm.counterVar1, 88);
+
+        let mut argPlainInt: i32 = 5;
+        let plainInt = &mut argPlainInt as *mut i32;
+        assert_eq!(vm.GetIntVarPtr(plainInt, 1, 0), plainInt);
+    }
+
+    #[test]
+    fn float3_from_angle_magnitude() {
+        let mut v = AnmFloat3View::from_xyz(9.0, 9.0, 9.0);
+        v.FromAngleMagnitude(0.0, 5.0);
+        approx_eq(v.x, 5.0, 1e-6);
+        approx_eq(v.y, 0.0, 1e-6);
+        assert_eq!(v.z, 9.0); // z untouched
+
+        v.FromAngleMagnitude(core::f32::consts::FRAC_PI_2, 2.0);
+        approx_eq(v.x, 0.0, 1e-6);
+        approx_eq(v.y, 2.0, 1e-6);
+    }
+
+    #[test]
+    fn float3_interpolation_evaluate_modes() {
+        // Linear: 4-frame ramp from (0,0,0) to (8,4,12).
+        let mut scale = 1.0f32;
+        let mut linear: AnmVmFloat3InterpolationView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        linear.duration = 4;
+        linear.mode = ANM_INTERPOLATION_LINEAR;
+        linear.initial = AnmFloat3View::from_xyz(0.0, 0.0, 0.0);
+        linear.r#final = AnmFloat3View::from_xyz(8.0, 4.0, 12.0);
+        linear.timer.scale = &mut scale as *mut f32;
+        let mut out = AnmFloat3View::new();
+        let ret = linear.Evaluate(&mut out as *mut AnmFloat3View);
+        assert_eq!(ret, &mut out as *mut AnmFloat3View);
+        assert_eq!(out, AnmFloat3View::from_xyz(2.0, 1.0, 3.0));
+        assert_eq!(linear.timer.current, 1);
+        assert_eq!(linear.duration, 4);
+
+        // Three more ticks complete the interpolation on frame 4.
+        for _ in 0..3 {
+            linear.Evaluate(&mut out as *mut AnmFloat3View);
+        }
+        assert_eq!(out, AnmFloat3View::from_xyz(8.0, 4.0, 12.0));
+        assert_eq!(linear.duration, 0);
+        assert_eq!(linear.timer.current, 4);
+        assert_eq!(linear.timer.subframe, 4.0);
+
+        // ADD accumulates initial += final each tick; completion returns initial.
+        let mut scale_add = 1.0f32;
+        let mut add: AnmVmFloat3InterpolationView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        add.duration = 2;
+        add.mode = ANM_INTERPOLATION_ADD;
+        add.initial = AnmFloat3View::from_xyz(1.0, 1.0, 1.0);
+        add.r#final = AnmFloat3View::from_xyz(2.0, 0.0, -1.0);
+        add.timer.scale = &mut scale_add as *mut f32;
+        let mut out = AnmFloat3View::new();
+        add.Evaluate(&mut out as *mut AnmFloat3View);
+        assert_eq!(out, AnmFloat3View::from_xyz(3.0, 1.0, 0.0));
+        add.Evaluate(&mut out as *mut AnmFloat3View);
+        assert_eq!(out, AnmFloat3View::from_xyz(3.0, 1.0, 0.0)); // initial on ADD completion
+        assert_eq!(add.duration, 0);
+
+        // ACCELERATE integrates initialTangent into initial and final into the tangent.
+        let mut scale_acc = 1.0f32;
+        let mut accel: AnmVmFloat3InterpolationView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        accel.duration = 10;
+        accel.mode = ANM_INTERPOLATION_ACCELERATE;
+        accel.initial = AnmFloat3View::from_xyz(1.0, 1.0, 1.0);
+        accel.r#final = AnmFloat3View::from_xyz(2.0, 2.0, 2.0);
+        accel.initialTangent = AnmFloat3View::from_xyz(10.0, 10.0, 10.0);
+        accel.finalTangent = AnmFloat3View::from_xyz(3.0, 3.0, 3.0);
+        accel.timer.scale = &mut scale_acc as *mut f32;
+        let mut out = AnmFloat3View::new();
+        accel.Evaluate(&mut out as *mut AnmFloat3View);
+        assert_eq!(out, AnmFloat3View::from_xyz(11.0, 11.0, 11.0));
+        assert_eq!(accel.finalTangent, AnmFloat3View::from_xyz(5.0, 5.0, 5.0));
+        accel.Evaluate(&mut out as *mut AnmFloat3View);
+        assert_eq!(out, AnmFloat3View::from_xyz(16.0, 16.0, 16.0));
+        assert_eq!(accel.finalTangent, AnmFloat3View::from_xyz(7.0, 7.0, 7.0));
+
+        // HERMITE weights at value = 0.5: 0.5 / 0.5 / 0.125 / -0.125.
+        let mut scale_h = 1.0f32;
+        let mut hermite: AnmVmFloat3InterpolationView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        hermite.duration = 10;
+        hermite.mode = ANM_INTERPOLATION_HERMITE;
+        hermite.initial = AnmFloat3View::from_xyz(0.0, 0.0, 0.0);
+        hermite.r#final = AnmFloat3View::from_xyz(10.0, 10.0, 10.0);
+        hermite.initialTangent = AnmFloat3View::from_xyz(4.0, 4.0, 4.0);
+        hermite.finalTangent = AnmFloat3View::from_xyz(-2.0, -2.0, -2.0);
+        hermite.timer.scale = &mut scale_h as *mut f32;
+        let mut out = AnmFloat3View::new();
+        for _ in 0..5 {
+            hermite.Evaluate(&mut out as *mut AnmFloat3View);
+        }
+        // 0*0.5 + 10*0.5 + 4*0.125 + (-2)*(-0.125) = 5.75
+        approx_eq(out.x, 5.75, 1e-5);
+        approx_eq(out.y, 5.75, 1e-5);
+        approx_eq(out.z, 5.75, 1e-5);
+        assert_eq!(hermite.timer.current, 5);
+
+        // CONSTANT_ZERO / CONSTANT_ONE through the generic evaluator path.
+        let mut scale_c = 1.0f32;
+        let mut zeroInterp: AnmVmFloat3InterpolationView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        zeroInterp.duration = 10;
+        zeroInterp.mode = ANM_INTERPOLATION_CONSTANT_ZERO;
+        zeroInterp.initial = AnmFloat3View::from_xyz(3.0, 3.0, 3.0);
+        zeroInterp.r#final = AnmFloat3View::from_xyz(9.0, 9.0, 9.0);
+        zeroInterp.timer.scale = &mut scale_c as *mut f32;
+        let mut out = AnmFloat3View::new();
+        zeroInterp.Evaluate(&mut out as *mut AnmFloat3View);
+        assert_eq!(out, AnmFloat3View::from_xyz(3.0, 3.0, 3.0));
+
+        let mut oneInterp = zeroInterp;
+        oneInterp.mode = ANM_INTERPOLATION_CONSTANT_ONE;
+        oneInterp.Evaluate(&mut out as *mut AnmFloat3View);
+        assert_eq!(out, AnmFloat3View::from_xyz(9.0, 9.0, 9.0));
+
+        // ResetTimer resets the timer to current=0, previous=-1, subframe=0.
+        let mut reset: AnmVmFloat3InterpolationView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        reset.timer.flags = 1;
+        reset.timer.current = 5;
+        reset.timer.previous = 4;
+        reset.timer.subframe = 5.0;
+        reset.ResetTimer();
+        assert_eq!(reset.timer.current, 0);
+        assert_eq!(reset.timer.previous, -1);
+        assert_eq!(reset.timer.subframe, 0.0);
+    }
+
+    #[test]
+    fn color_interpolation_evaluate_modes() {
+        let zeroed_color = || -> AnmVmColorInterpolationView {
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() }
+        };
+
+        // Completion on a non-ADD mode returns final and zeroes duration.
+        let mut scale_done = 1.0f32;
+        let mut done = zeroed_color();
+        done.duration = 1;
+        done.mode = ANM_INTERPOLATION_LINEAR;
+        done.initial = AnmInt3View { x: 1, y: 1, z: 1 };
+        done.r#final = AnmInt3View { x: 9, y: 8, z: 7 };
+        done.timer.scale = &mut scale_done as *mut f32;
+        assert_eq!(done.Evaluate(), AnmInt3View { x: 9, y: 8, z: 7 });
+        assert_eq!(done.duration, 0);
+        assert_eq!(done.timer.current, 1);
+
+        // Linear 4-frame ramp: first tick gives 25% of the delta.
+        let mut scale_lin = 1.0f32;
+        let mut lin = zeroed_color();
+        lin.duration = 4;
+        lin.mode = ANM_INTERPOLATION_LINEAR;
+        lin.initial = AnmInt3View { x: 0, y: 0, z: 0 };
+        lin.r#final = AnmInt3View { x: 40, y: 20, z: 80 };
+        lin.timer.scale = &mut scale_lin as *mut f32;
+        assert_eq!(lin.Evaluate(), AnmInt3View { x: 10, y: 5, z: 20 });
+
+        // ADD completion returns initial without accumulating.
+        let mut scale_add_done = 1.0f32;
+        let mut add_done = zeroed_color();
+        add_done.duration = 1;
+        add_done.mode = ANM_INTERPOLATION_ADD;
+        add_done.initial = AnmInt3View { x: 1, y: 2, z: 3 };
+        add_done.r#final = AnmInt3View { x: 4, y: 5, z: 6 };
+        add_done.timer.scale = &mut scale_add_done as *mut f32;
+        assert_eq!(add_done.Evaluate(), AnmInt3View { x: 1, y: 2, z: 3 });
+        assert_eq!(add_done.duration, 0);
+
+        // ADD accumulates each tick.
+        let mut scale_add = 1.0f32;
+        let mut add = zeroed_color();
+        add.duration = 10;
+        add.mode = ANM_INTERPOLATION_ADD;
+        add.initial = AnmInt3View { x: 1, y: 2, z: 3 };
+        add.r#final = AnmInt3View { x: 4, y: 5, z: 6 };
+        add.timer.scale = &mut scale_add as *mut f32;
+        assert_eq!(add.Evaluate(), AnmInt3View { x: 5, y: 7, z: 9 });
+        assert_eq!(add.initial, AnmInt3View { x: 5, y: 7, z: 9 });
+
+        // ACCELERATE.
+        let mut scale_acc = 1.0f32;
+        let mut acc = zeroed_color();
+        acc.duration = 10;
+        acc.mode = ANM_INTERPOLATION_ACCELERATE;
+        acc.initial = AnmInt3View { x: 1, y: 1, z: 1 };
+        acc.r#final = AnmInt3View { x: 2, y: 2, z: 2 };
+        acc.initialTangent = AnmInt3View { x: 10, y: 10, z: 10 };
+        acc.finalTangent = AnmInt3View { x: 3, y: 3, z: 3 };
+        acc.timer.scale = &mut scale_acc as *mut f32;
+        assert_eq!(acc.Evaluate(), AnmInt3View { x: 11, y: 11, z: 11 });
+        assert_eq!(acc.finalTangent, AnmInt3View { x: 5, y: 5, z: 5 });
+
+        // HERMITE truncates each weighted triplet before summing. At value 0.5:
+        // weights 0.5 / 0.5 / 0.125 / -0.125; 4*0.125 -> 0 and -2*-0.125 -> 0
+        // truncate, leaving final*0.5 = 5.
+        let mut scale_h = 1.0f32;
+        let mut h = zeroed_color();
+        h.duration = 10;
+        h.mode = ANM_INTERPOLATION_HERMITE;
+        h.initial = AnmInt3View { x: 0, y: 0, z: 0 };
+        h.r#final = AnmInt3View { x: 10, y: 10, z: 10 };
+        h.initialTangent = AnmInt3View { x: 4, y: 4, z: 4 };
+        h.finalTangent = AnmInt3View { x: -2, y: -2, z: -2 };
+        h.timer.scale = &mut scale_h as *mut f32;
+        let mut r = AnmInt3View::new();
+        for _ in 0..5 {
+            r = h.Evaluate();
+        }
+        assert_eq!(r, AnmInt3View { x: 5, y: 5, z: 5 });
+        assert_eq!(h.timer.current, 5);
+    }
+
+    #[test]
+    fn alpha_interpolation_evaluate_modes() {
+        let zeroed_alpha = || -> AnmVmAlphaInterpolationView {
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() }
+        };
+
+        // Linear: 25% on the first of four ticks.
+        let mut scale = 1.0f32;
+        let mut lin = zeroed_alpha();
+        lin.duration = 4;
+        lin.mode = ANM_INTERPOLATION_LINEAR;
+        lin.initial = 0;
+        lin.r#final = 100;
+        lin.timer.scale = &mut scale as *mut f32;
+        assert_eq!(lin.Evaluate(), 25);
+
+        // Ease-in over 10 frames: 5 ticks -> progress 0.5 -> value^2 = 0.25.
+        let mut scale_ease = 1.0f32;
+        let mut ease = zeroed_alpha();
+        ease.duration = 10;
+        ease.mode = ANM_INTERPOLATION_EASE_IN;
+        ease.initial = 0;
+        ease.r#final = 100;
+        ease.timer.scale = &mut scale_ease as *mut f32;
+        let mut last = 0;
+        for _ in 0..5 {
+            last = ease.Evaluate();
+        }
+        assert_eq!(last, 25);
+
+        // Completion on a non-ADD mode returns final.
+        let mut scale_done = 1.0f32;
+        let mut done = zeroed_alpha();
+        done.duration = 1;
+        done.mode = ANM_INTERPOLATION_LINEAR;
+        done.initial = 10;
+        done.r#final = 200;
+        done.timer.scale = &mut scale_done as *mut f32;
+        assert_eq!(done.Evaluate(), 200);
+        assert_eq!(done.duration, 0);
+
+        // Completion on ADD returns initial (no extra accumulation).
+        let mut scale_add_done = 1.0f32;
+        let mut add_done = zeroed_alpha();
+        add_done.duration = 1;
+        add_done.mode = ANM_INTERPOLATION_ADD;
+        add_done.initial = 10;
+        add_done.r#final = 5;
+        add_done.timer.scale = &mut scale_add_done as *mut f32;
+        assert_eq!(add_done.Evaluate(), 10);
+        assert_eq!(add_done.initial, 10);
+
+        // ADD running accumulates initial += final.
+        let mut scale_add = 1.0f32;
+        let mut add = zeroed_alpha();
+        add.duration = 10;
+        add.mode = ANM_INTERPOLATION_ADD;
+        add.initial = 10;
+        add.r#final = 5;
+        add.timer.scale = &mut scale_add as *mut f32;
+        assert_eq!(add.Evaluate(), 15);
+        assert_eq!(add.Evaluate(), 20);
+
+        // ACCELERATE.
+        let mut scale_acc = 1.0f32;
+        let mut acc = zeroed_alpha();
+        acc.duration = 10;
+        acc.mode = ANM_INTERPOLATION_ACCELERATE;
+        acc.initial = 10;
+        acc.r#final = 5;
+        acc.initialTangent = 2;
+        acc.finalTangent = 3;
+        acc.timer.scale = &mut scale_acc as *mut f32;
+        assert_eq!(acc.Evaluate(), 12);
+        assert_eq!(acc.finalTangent, 8);
+        assert_eq!(acc.Evaluate(), 20);
+        assert_eq!(acc.finalTangent, 13);
+
+        // HERMITE at value 0.5: 0.5*100 = 50.
+        let mut scale_h = 1.0f32;
+        let mut h = zeroed_alpha();
+        h.duration = 10;
+        h.mode = ANM_INTERPOLATION_HERMITE;
+        h.initial = 0;
+        h.r#final = 100;
+        h.initialTangent = 0;
+        h.finalTangent = 0;
+        h.timer.scale = &mut scale_h as *mut f32;
+        let mut last = 0;
+        for _ in 0..5 {
+            last = h.Evaluate();
+        }
+        assert_eq!(last, 50);
+    }
+
+    #[test]
+    fn float2_interpolation_evaluate_modes() {
+        let zeroed_f2 = || -> AnmVmFloat2InterpolationView {
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() }
+        };
+
+        // Linear: 4-frame ramp from (0,0) to (8,4).
+        let mut scale = 1.0f32;
+        let mut lin = zeroed_f2();
+        lin.duration = 4;
+        lin.mode = ANM_INTERPOLATION_LINEAR;
+        lin.initial = AnmFloat2View::from_xy(0.0, 0.0);
+        lin.r#final = AnmFloat2View::from_xy(8.0, 4.0);
+        lin.timer.scale = &mut scale as *mut f32;
+        let mut out = AnmFloat2View::new();
+        let ret = lin.Evaluate(&mut out as *mut AnmFloat2View);
+        assert_eq!(ret, &mut out as *mut AnmFloat2View);
+        assert_eq!(out, AnmFloat2View::from_xy(2.0, 1.0));
+
+        // Completion on non-ADD returns final.
+        let mut scale_done = 1.0f32;
+        let mut done = zeroed_f2();
+        done.duration = 1;
+        done.mode = ANM_INTERPOLATION_LINEAR;
+        done.initial = AnmFloat2View::from_xy(0.0, 0.0);
+        done.r#final = AnmFloat2View::from_xy(8.0, 4.0);
+        done.timer.scale = &mut scale_done as *mut f32;
+        let mut out = AnmFloat2View::new();
+        done.Evaluate(&mut out as *mut AnmFloat2View);
+        assert_eq!(out, AnmFloat2View::from_xy(8.0, 4.0));
+        assert_eq!(done.duration, 0);
+
+        // Completion on ADD returns initial.
+        let mut scale_add_done = 1.0f32;
+        let mut add_done = zeroed_f2();
+        add_done.duration = 1;
+        add_done.mode = ANM_INTERPOLATION_ADD;
+        add_done.initial = AnmFloat2View::from_xy(1.0, 1.0);
+        add_done.r#final = AnmFloat2View::from_xy(2.0, 2.0);
+        add_done.timer.scale = &mut scale_add_done as *mut f32;
+        let mut out = AnmFloat2View::new();
+        add_done.Evaluate(&mut out as *mut AnmFloat2View);
+        assert_eq!(out, AnmFloat2View::from_xy(1.0, 1.0));
+
+        // ADD running.
+        let mut scale_add = 1.0f32;
+        let mut add = zeroed_f2();
+        add.duration = 10;
+        add.mode = ANM_INTERPOLATION_ADD;
+        add.initial = AnmFloat2View::from_xy(1.0, 1.0);
+        add.r#final = AnmFloat2View::from_xy(2.0, 2.0);
+        add.timer.scale = &mut scale_add as *mut f32;
+        let mut out = AnmFloat2View::new();
+        add.Evaluate(&mut out as *mut AnmFloat2View);
+        assert_eq!(out, AnmFloat2View::from_xy(3.0, 3.0));
+
+        // ACCELERATE.
+        let mut scale_acc = 1.0f32;
+        let mut acc = zeroed_f2();
+        acc.duration = 10;
+        acc.mode = ANM_INTERPOLATION_ACCELERATE;
+        acc.initial = AnmFloat2View::from_xy(1.0, 1.0);
+        acc.r#final = AnmFloat2View::from_xy(2.0, 2.0);
+        acc.initialTangent = AnmFloat2View::from_xy(10.0, 10.0);
+        acc.finalTangent = AnmFloat2View::from_xy(3.0, 3.0);
+        acc.timer.scale = &mut scale_acc as *mut f32;
+        let mut out = AnmFloat2View::new();
+        acc.Evaluate(&mut out as *mut AnmFloat2View);
+        assert_eq!(out, AnmFloat2View::from_xy(11.0, 11.0));
+        assert_eq!(acc.finalTangent, AnmFloat2View::from_xy(5.0, 5.0));
+
+        // HERMITE at value 0.5 with weights 0.5 / 0.5 / 0.125 / -0.125.
+        let mut scale_h = 1.0f32;
+        let mut h = zeroed_f2();
+        h.duration = 10;
+        h.mode = ANM_INTERPOLATION_HERMITE;
+        h.initial = AnmFloat2View::from_xy(0.0, 0.0);
+        h.r#final = AnmFloat2View::from_xy(10.0, 20.0);
+        h.initialTangent = AnmFloat2View::from_xy(4.0, 4.0);
+        h.finalTangent = AnmFloat2View::from_xy(-2.0, -4.0);
+        h.timer.scale = &mut scale_h as *mut f32;
+        let mut out = AnmFloat2View::new();
+        for _ in 0..5 {
+            h.Evaluate(&mut out as *mut AnmFloat2View);
+        }
+        // x: 10*0.5 + 4*0.125 + (-2)*(-0.125) = 5.75
+        // y: 20*0.5 + 4*0.125 + (-4)*(-0.125) = 11.0
+        approx_eq(out.x, 5.75, 1e-5);
+        approx_eq(out.y, 11.0, 1e-5);
+    }
+
+    #[test]
+    fn start_interpolation_installers() {
+        let mut vm = zeroed_vm();
+
+        let init2 = AnmFloat2View::from_xy(1.0, 2.0);
+        let final2 = AnmFloat2View::from_xy(3.0, 4.0);
+        vm.scaleInterpolation.timer.current = 9;
+        vm.scaleInterpolation.timer.previous = 8;
+        vm.scaleInterpolation.timer.subframe = 9.0;
+        vm.StartScaleInterpolation(5, 2, &init2, &final2);
+        assert_eq!(vm.scaleInterpolation.duration, 5);
+        assert_eq!(vm.scaleInterpolation.mode, 2);
+        assert_eq!(vm.scaleInterpolation.initial, init2);
+        assert_eq!(vm.scaleInterpolation.r#final, final2);
+        assert_eq!(vm.scaleInterpolation.timer.current, 0);
+        assert_eq!(vm.scaleInterpolation.timer.previous, -1);
+        assert_eq!(vm.scaleInterpolation.timer.subframe, 0.0);
+
+        let colorInit = AnmColorView::from_channels(0x11, 0x22, 0x33, 0x44);
+        let colorFinal = AnmColorView::from_channels(0x55, 0x66, 0x77, 0x88);
+        let expectedInitial = AnmInt3View {
+            x: 0x11,
+            y: 0x22,
+            z: 0x33,
+        };
+        let expectedFinal = AnmInt3View {
+            x: 0x55,
+            y: 0x66,
+            z: 0x77,
+        };
+
+        vm.secondaryColorInterpolation.initialTangent = AnmInt3View { x: 7, y: 7, z: 7 };
+        vm.secondaryColorInterpolation.finalTangent = AnmInt3View { x: 7, y: 7, z: 7 };
+        vm.StartSecondaryColorInterpolation(&colorInit, &colorFinal, 7, 1);
+        assert_eq!(vm.secondaryColorInterpolation.duration, 7);
+        assert_eq!(vm.secondaryColorInterpolation.mode, 1);
+        assert_eq!(vm.secondaryColorInterpolation.initialTangent, AnmInt3View::new());
+        assert_eq!(vm.secondaryColorInterpolation.finalTangent, AnmInt3View::new());
+        assert_eq!(vm.secondaryColorInterpolation.initial, expectedInitial);
+        assert_eq!(vm.secondaryColorInterpolation.r#final, expectedFinal);
+        assert_eq!(vm.secondaryColorInterpolation.timer.current, 0);
+
+        vm.StartSecondaryAlphaInterpolation(3, 1, 10, 200);
+        assert_eq!(vm.secondaryAlphaInterpolation.duration, 3);
+        assert_eq!(vm.secondaryAlphaInterpolation.mode, 1);
+        assert_eq!(vm.secondaryAlphaInterpolation.initial, 10);
+        assert_eq!(vm.secondaryAlphaInterpolation.r#final, 200);
+        assert_eq!(vm.secondaryAlphaInterpolation.timer.current, 0);
+        assert_eq!(vm.secondaryAlphaInterpolation.timer.previous, -1);
+        assert_eq!(vm.secondaryAlphaInterpolation.timer.subframe, 0.0);
+
+        vm.primaryColorInterpolation.initialTangent = AnmInt3View { x: 7, y: 7, z: 7 };
+        vm.primaryColorInterpolation.finalTangent = AnmInt3View { x: 7, y: 7, z: 7 };
+        vm.StartPrimaryColorInterpolation(&colorInit, &colorFinal, 7, 1);
+        assert_eq!(vm.primaryColorInterpolation.duration, 7);
+        assert_eq!(vm.primaryColorInterpolation.mode, 1);
+        assert_eq!(vm.primaryColorInterpolation.initialTangent, AnmInt3View::new());
+        assert_eq!(vm.primaryColorInterpolation.finalTangent, AnmInt3View::new());
+        assert_eq!(vm.primaryColorInterpolation.initial, expectedInitial);
+        assert_eq!(vm.primaryColorInterpolation.r#final, expectedFinal);
+        assert_eq!(vm.primaryColorInterpolation.timer.current, 0);
+
+        vm.primaryAlphaInterpolation.initialTangent = 9;
+        vm.primaryAlphaInterpolation.finalTangent = 9;
+        vm.StartPrimaryAlphaInterpolation(3, 1, 10, 200);
+        assert_eq!(vm.primaryAlphaInterpolation.initialTangent, 0);
+        assert_eq!(vm.primaryAlphaInterpolation.finalTangent, 0);
+        assert_eq!(vm.primaryAlphaInterpolation.duration, 3);
+        assert_eq!(vm.primaryAlphaInterpolation.mode, 1);
+        assert_eq!(vm.primaryAlphaInterpolation.initial, 10);
+        assert_eq!(vm.primaryAlphaInterpolation.r#final, 200);
+        assert_eq!(vm.primaryAlphaInterpolation.timer.current, 0);
+        assert_eq!(vm.primaryAlphaInterpolation.timer.previous, -1);
+        assert_eq!(vm.primaryAlphaInterpolation.timer.subframe, 0.0);
+    }
+
+    #[test]
+    fn loaded_set_sprite_binds_sprite_and_matrices() {
+        let mut loaded: AnmLoadedView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        let mut vm = zeroed_vm();
+        assert_eq!(loaded.SetSprite(&mut vm as *mut AnmVmView, 0), -1);
+
+        let mut sprites: [AnmSpriteView; 2] =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        sprites[1].width = 32.0;
+        sprites[1].height = 16.0;
+        sprites[1].textureWidth = 256.0;
+        sprites[1].textureHeight = 128.0;
+        sprites[1].horizontalScale = 2.0;
+        sprites[1].verticalScale = 0.5;
+        loaded.rawData = 1usize as *mut c_void;
+        loaded.sprites = sprites.as_mut_ptr();
+        loaded.pendingLoadCount = 0;
+
+        let loadedPtr = &mut loaded as *mut AnmLoadedView;
+        assert_eq!(loaded.SetSprite(&mut vm as *mut AnmVmView, 1), 0);
+        assert_eq!(vm.activeSpriteIndex, 1);
+        assert_eq!(vm.anmFile, loadedPtr);
+        assert_eq!(vm.loadedSprite, sprites.as_mut_ptr().wrapping_add(1));
+        assert_eq!(vm.spriteWidth, 32.0);
+        assert_eq!(vm.spriteHeight, 16.0);
+        approx_eq(vm.matrix23C.values[0], 32.0 / 256.0, 1e-6);
+        approx_eq(vm.matrix23C.values[5], 16.0 / 256.0, 1e-6);
+        assert_eq!(vm.matrix23C.values[10], 1.0);
+        assert_eq!(vm.matrix23C.values[15], 1.0);
+        approx_eq(vm.textureMatrix2BC.values[0], 2.0 / 256.0 * 32.0, 1e-6);
+        approx_eq(vm.textureMatrix2BC.values[5], 0.5 / 128.0 * 16.0, 1e-6);
+        assert_eq!(vm.matrix27C.values, vm.matrix23C.values);
+    }
+
+    #[test]
+    fn allocate_and_remove_vm_pool_and_heap() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
+        unsafe {
+            let vm0 = (*m).AllocateVm();
+            let pool = (*m).vmPool.as_mut_ptr();
+            assert_eq!(vm0, pool);
+            assert_eq!((*m).vmPoolUsed[0], 1);
+            assert_eq!((*m).nextVmPoolIndex, 1);
+
+            let vm1 = (*m).AllocateVm();
+            assert_eq!(vm1, pool.add(1));
+            assert_eq!((*m).vmPoolUsed[1], 1);
+            assert_eq!((*m).nextVmPoolIndex, 2);
+
+            // Removing a pool VM resets it in place and clears its occupancy byte.
+            (*vm0).id = 55;
+            assert_eq!((*m).RemoveVm(vm0), 0);
+            assert_eq!((*m).vmPoolUsed[0], 0);
+            assert_eq!((*vm0).id, 0);
+            assert_eq!((*vm0).flagsLow16(), 7);
+
+            // Two occupied slots force the heap fallback.
+            (*m).vmPoolUsed[0] = 1;
+            (*m).vmPoolUsed[1] = 1;
+            (*m).nextVmPoolIndex = 0;
+            let heapVm = (*m).AllocateVm();
+            assert!(heapVm < pool || heapVm >= pool.add(0x1000));
+            assert_eq!((*m).nextVmPoolIndex, 2);
+            assert_eq!((*m).vmPoolUsed[0], 1);
+            assert_eq!((*m).vmPoolUsed[1], 1);
+
+            // Attach the heap VM to the primary list and release it (Box::from_raw path).
+            let id = (*m).AddVmVariant0(heapVm);
+            assert_eq!(id.value, 1);
+            assert_eq!((*heapVm).id, 1);
+            assert_eq!((*m).primaryVmListHead, core::ptr::addr_of_mut!((*heapVm).managerNode));
+            assert_eq!((*m).primaryVmListTail, core::ptr::addr_of_mut!((*heapVm).managerNode));
+
+            assert_eq!((*m).RemoveVm(heapVm), 0);
+            assert!((*m).primaryVmListHead.is_null());
+            assert!((*m).primaryVmListTail.is_null());
+        }
+    }
+
+    #[test]
+    fn add_vm_variants_list_order_and_ids() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
+        unsafe {
+            let a = (*m).AllocateVm();
+            let b = (*m).AllocateVm();
+            let c = (*m).AllocateVm();
+            let d = (*m).AllocateVm();
+            let e = (*m).AllocateVm();
+            let f = (*m).AllocateVm();
+
+            // Variant2 inserts at the primary head.
+            let ida = (*m).AddVmVariant2(a);
+            assert_eq!(ida.value, 1);
+            let idb = (*m).AddVmVariant2(b);
+            assert_eq!(idb.value, 2);
+            assert_eq!((*a).id, 1);
+            assert_eq!((*b).id, 2);
+            assert_eq!((*m).primaryVmListHead, core::ptr::addr_of_mut!((*b).managerNode));
+            assert_eq!((*m).primaryVmListTail, core::ptr::addr_of_mut!((*a).managerNode));
+            assert_eq!((*b).managerNode.next, core::ptr::addr_of_mut!((*a).managerNode));
+            assert_eq!((*a).managerNode.previous, core::ptr::addr_of_mut!((*b).managerNode));
+
+            // Variant0 appends to the primary back.
+            let idf = (*m).AddVmVariant0(f);
+            assert_eq!(idf.value, 3);
+            assert_eq!((*f).id, 3);
+            assert_eq!((*m).primaryVmListTail, core::ptr::addr_of_mut!((*f).managerNode));
+            assert_eq!((*a).managerNode.next, core::ptr::addr_of_mut!((*f).managerNode));
+            assert_eq!((*f).managerNode.previous, core::ptr::addr_of_mut!((*a).managerNode));
+
+            // Variant1 appends to the secondary back.
+            let idc = (*m).AddVmVariant1(c);
+            assert_eq!(idc.value, 4);
+            let idd = (*m).AddVmVariant1(d);
+            assert_eq!(idd.value, 5);
+            assert_eq!((*m).secondaryVmListHead, core::ptr::addr_of_mut!((*c).managerNode));
+            assert_eq!((*m).secondaryVmListTail, core::ptr::addr_of_mut!((*d).managerNode));
+            assert_eq!((*c).managerNode.next, core::ptr::addr_of_mut!((*d).managerNode));
+            assert_eq!((*d).managerNode.previous, core::ptr::addr_of_mut!((*c).managerNode));
+
+            // Variant3 inserts at the secondary head.
+            let ide = (*m).AddVmVariant3(e);
+            assert_eq!(ide.value, 6);
+            assert_eq!((*m).secondaryVmListHead, core::ptr::addr_of_mut!((*e).managerNode));
+            assert_eq!((*e).managerNode.next, core::ptr::addr_of_mut!((*c).managerNode));
+            assert_eq!((*c).managerNode.previous, core::ptr::addr_of_mut!((*e).managerNode));
+            assert_eq!((*m).secondaryVmListTail, core::ptr::addr_of_mut!((*d).managerNode));
+            assert_eq!((*m).nextVmId.value, 6);
+
+            // FindVm resolves both lists.
+            assert_eq!((*m).FindVm(AnmVmIdView::from_value(1)), a);
+            assert_eq!((*m).FindVm(AnmVmIdView::from_value(5)), d);
+            assert!((*m).FindVm(AnmVmIdView::from_value(0)).is_null());
+            assert!((*m).FindVm(AnmVmIdView::from_value(99)).is_null());
+
+            // Unlink everything in mixed order.
+            assert_eq!((*m).RemoveVm(b), 0);
+            assert_eq!((*m).RemoveVm(a), 0);
+            assert_eq!((*m).RemoveVm(f), 0);
+            assert!((*m).primaryVmListHead.is_null());
+            assert!((*m).primaryVmListTail.is_null());
+            assert_eq!((*m).RemoveVm(e), 0);
+            assert_eq!((*m).RemoveVm(d), 0);
+            assert_eq!((*m).RemoveVm(c), 0);
+            assert!((*m).secondaryVmListHead.is_null());
+            assert!((*m).secondaryVmListTail.is_null());
+        }
+    }
+
+    #[test]
+    fn update_vms_empty_and_deletion_marked() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
+
+        unsafe {
+            // Empty lists: both passes succeed and rebuild the sentinel chains.
+            // UpdatePrimaryVms does not reset the shared processed counter.
+            (*m).vmsProcessedThisFrame = 5;
+            assert_eq!((*m).UpdatePrimaryVms(), 1);
+            assert_eq!((*m).vmsProcessedThisFrame, 5);
+            for layer in 0..19 {
+                assert_eq!((*m).drawLayerSentinels[layer].nextInDrawLayer, null_mut());
+            }
+
+            (*m).vmsProcessedThisFrame = 7;
+            assert_eq!((*m).UpdateSecondaryVms(), 1);
+            assert_eq!((*m).vmsProcessedThisFrame, 0);
+            assert_eq!((*m).drawLayerSentinels[19].nextInDrawLayer, null_mut());
+
+            // Delete-marked primary VMs are removed without calling ExecuteScript.
+            let vm = (*m).AllocateVm();
+            let id = (*m).AddVmVariant2(vm);
+            assert_eq!(id.value, 1);
+            (*vm).flags35C |= 0x0400_0000u32;
+            assert_eq!((*m).UpdatePrimaryVms(), 1);
+            assert_eq!((*m).vmsProcessedThisFrame, 1);
+            assert!((*m).primaryVmListHead.is_null());
+            assert!((*m).primaryVmListTail.is_null());
+            assert_eq!((*m).vmPoolUsed[0], 0);
+            assert_eq!((*vm).id, 0);
+            assert_eq!((*vm).flagsLow16(), 7);
+
+            // Delete-marked secondary VMs are removed as well.
+            let vm2 = (*m).AllocateVm();
+            let _id2 = (*m).AddVmVariant1(vm2);
+            (*vm2).flags35C |= 0x0400_0000u32;
+            assert_eq!((*m).UpdateSecondaryVms(), 1);
+            assert_eq!((*m).vmsProcessedThisFrame, 1);
+            assert!((*m).secondaryVmListHead.is_null());
+            assert!((*m).secondaryVmListTail.is_null());
+            assert_eq!((*m).vmPoolUsed[1], 0);
+        }
+    }
+
+    #[test]
+    fn manager_marking_and_position_propagation() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
+
+        let mut loadedA: AnmLoadedView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        let mut loadedB: AnmLoadedView =
+            unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+        let loadedAPtr = &mut loadedA as *mut AnmLoadedView;
+        let loadedBPtr = &mut loadedB as *mut AnmLoadedView;
+
+        unsafe {
+            let root = (*m).AllocateVm();
+            let other = (*m).AllocateVm();
+            let idRoot = (*m).AddVmVariant2(root);
+            let idOther = (*m).AddVmVariant2(other);
+            assert_eq!(idRoot.value, 1);
+            assert_eq!(idOther.value, 2);
+
+            (*root).anmFile = loadedAPtr;
+            (*other).anmFile = loadedBPtr;
+
+            // MarkLoadedVmsForDeletion only marks VMs backed by the given resource.
+            (*m).MarkLoadedVmsForDeletion(loadedAPtr);
+            assert_eq!((*root).flags35C & 0x0400_0000u32, 0x0400_0000u32);
+            assert_eq!((*other).flags35C & 0x0400_0000u32, 0);
+            (*root).flags35C &= !0x0400_0000u32;
+
+            // Layer child linked through layerNode receives propagated updates.
+            let mut child = zeroed_vm();
+            let childPtr = &mut child as *mut AnmVmView;
+            (*childPtr).layerNode.owner = childPtr as *mut c_void;
+            (*childPtr).layerNode.previous = core::ptr::addr_of_mut!((*root).layerNode);
+            (*root).layerNode.next = core::ptr::addr_of_mut!((*childPtr).layerNode);
+
+            (*m).SetVmPendingInterrupt(idRoot, 42);
+            assert_eq!((*root).pendingInterrupt, 42);
+            assert_eq!((*childPtr).pendingInterrupt, 42);
+
+            let pos = AnmFloat3View::from_xyz(10.0, 20.0, 30.0);
+            (*m).SetVmPosition(idRoot, &pos);
+            assert_eq!((*root).positionOffset, pos);
+            assert_eq!((*childPtr).positionOffset, pos);
+
+            let world = AnmFloat3View::from_xyz(-224.0, -16.0, 5.0);
+            (*m).SetVmWorldPosition(idRoot, &world);
+            assert_eq!((*root).positionOffset, AnmFloat3View::from_xyz(0.0, 0.0, 5.0));
+            assert_eq!(
+                (*childPtr).positionOffset,
+                AnmFloat3View::from_xyz(0.0, 0.0, 5.0)
+            );
+
+            let got = (*m).GetVmPosition(idRoot);
+            assert_eq!(got, core::ptr::addr_of_mut!((*root).positionOffset));
+            assert!((*m).GetVmPosition(AnmVmIdView::from_value(99)).is_null());
+
+            // Unlink the layer child, then remove both managed VMs.
+            (*root).layerNode.next = null_mut();
+            (*childPtr).layerNode.previous = null_mut();
+            assert_eq!((*m).RemoveVm(root), 0);
+            assert_eq!((*m).RemoveVm(other), 0);
+            assert!((*m).primaryVmListHead.is_null());
+            assert!((*m).primaryVmListTail.is_null());
+        }
+    }
+
+    #[test]
+    fn player_mark_managed_vm_pending_bridges() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
+        unsafe {
+            let saved = g_AnmRenderManagerView;
+            let vm = (*m).AllocateVm();
+            let id = (*m).AddVmVariant2(vm);
+            assert_eq!(id.value, 1);
+
+            // Null global manager is guarded.
+            g_AnmRenderManagerView = null_mut();
+            PlayerMarkManagedVmPending(1);
+            assert_eq!((*vm).flags35C & 0x0400_0000u32, 0);
+
+            g_AnmRenderManagerView = m;
+            PlayerMarkManagedVmPending(1);
+            assert_eq!((*vm).flags35C & 0x0400_0000u32, 0x0400_0000u32);
+            (*vm).flags35C &= !0x0400_0000u32;
+
+            PlayerMarkManagedVmPendingWithManager(null_mut(), 1);
+            assert_eq!((*vm).flags35C & 0x0400_0000u32, 0);
+            PlayerMarkManagedVmPendingWithManager(m, 1);
+            assert_eq!((*vm).flags35C & 0x0400_0000u32, 0x0400_0000u32);
+            (*vm).flags35C &= !0x0400_0000u32;
+
+            // AnmSetVmScriptIndexAndExecute with unknown id or null manager is a no-op
+            // (never reaches the ExecuteScript todo!()).
+            let unknownId: u32 = 12345;
+            AnmSetVmScriptIndexAndExecute(&unknownId, 0);
+            g_AnmRenderManagerView = null_mut();
+            AnmSetVmScriptIndexAndExecute(&unknownId, 0);
+            AnmSetVmScriptIndexAndExecute(core::ptr::null(), 0);
+            assert_eq!((*vm).flags35C & 0x0400_0000u32, 0);
+
+            g_AnmRenderManagerView = saved;
+            assert_eq!((*m).RemoveVm(vm), 0);
+        }
     }
 }
