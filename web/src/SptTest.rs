@@ -183,14 +183,6 @@ impl ScriptViewerWorkerView {
     }
 }
 
-impl EclVmHost {
-    // EclVm.cpp: EclVmHost::Run (not ported yet).
-    pub fn Run(&mut self, timeDelta: f32) -> i32 {
-        let _ = timeDelta;
-        todo!("EclVm.cpp: EclVmHost::Run not ported yet")
-    }
-}
-
 impl EclVmScriptDatabase {
     // EclVm.cpp: EclVmScriptDatabase::CreateHost (not ported yet).
     pub fn CreateHost(&mut self, name: *const u8) -> *mut EnemyEclHostBaseView {

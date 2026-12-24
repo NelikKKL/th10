@@ -610,3 +610,1560 @@ mod tests {
         assert_eq!(core::mem::size_of::<EclVmHost>(), 0x103C);
     }
 }
+
+
+// ===========================================================================
+// EclVm.cpp port: stack, operand access, script database, host and Run
+// ===========================================================================
+
+// EclVmOpcode (selector table covers 0x00..0x57; omitted values go to the
+// host's extended dispatcher).
+pub const ECL_VM_NOP: i16 = 0x00;
+pub const ECL_VM_TERMINATE: i16 = 0x01;
+pub const ECL_VM_RETURN: i16 = 0x0A;
+pub const ECL_VM_CALL: i16 = 0x0B;
+pub const ECL_VM_JUMP: i16 = 0x0C;
+pub const ECL_VM_JUMP_IF_FALSE: i16 = 0x0D;
+pub const ECL_VM_JUMP_IF_TRUE: i16 = 0x0E;
+pub const ECL_VM_SPAWN_THREAD: i16 = 0x0F;
+pub const ECL_VM_SPAWN_THREAD_WITH_ID: i16 = 0x10;
+pub const ECL_VM_STOP_THREAD: i16 = 0x11;
+pub const ECL_VM_SET_THREAD_FLAG: i16 = 0x12;
+pub const ECL_VM_CLEAR_THREAD_FLAG: i16 = 0x13;
+pub const ECL_VM_SET_THREAD_CONTROL: i16 = 0x14;
+pub const ECL_VM_STOP_ALL_THREADS: i16 = 0x15;
+pub const ECL_VM_EVALUATE_FORMAT_OPERANDS: i16 = 0x1E;
+pub const ECL_VM_ENTER_FRAME: i16 = 0x28;
+pub const ECL_VM_LEAVE_FRAME: i16 = 0x29;
+pub const ECL_VM_PUSH_INT: i16 = 0x2A;
+pub const ECL_VM_STORE_INT: i16 = 0x2B;
+pub const ECL_VM_PUSH_FLOAT: i16 = 0x2C;
+pub const ECL_VM_STORE_FLOAT: i16 = 0x2D;
+pub const ECL_VM_ADD_INT: i16 = 0x32;
+pub const ECL_VM_ADD_FLOAT: i16 = 0x33;
+pub const ECL_VM_SUBTRACT_INT: i16 = 0x34;
+pub const ECL_VM_SUBTRACT_FLOAT: i16 = 0x35;
+pub const ECL_VM_MULTIPLY_INT: i16 = 0x36;
+pub const ECL_VM_MULTIPLY_FLOAT: i16 = 0x37;
+pub const ECL_VM_DIVIDE_INT: i16 = 0x38;
+pub const ECL_VM_DIVIDE_FLOAT: i16 = 0x39;
+pub const ECL_VM_MODULO_INT: i16 = 0x3A;
+pub const ECL_VM_EQUAL_INT: i16 = 0x3B;
+pub const ECL_VM_EQUAL_FLOAT: i16 = 0x3C;
+pub const ECL_VM_NOT_EQUAL_INT: i16 = 0x3D;
+pub const ECL_VM_NOT_EQUAL_FLOAT: i16 = 0x3E;
+pub const ECL_VM_LESS_INT: i16 = 0x3F;
+pub const ECL_VM_LESS_FLOAT: i16 = 0x40;
+pub const ECL_VM_LESS_EQUAL_INT: i16 = 0x41;
+pub const ECL_VM_LESS_EQUAL_FLOAT: i16 = 0x42;
+pub const ECL_VM_GREATER_INT: i16 = 0x43;
+pub const ECL_VM_GREATER_FLOAT: i16 = 0x44;
+pub const ECL_VM_GREATER_EQUAL_INT: i16 = 0x45;
+pub const ECL_VM_GREATER_EQUAL_FLOAT: i16 = 0x46;
+pub const ECL_VM_NOT_INT: i16 = 0x47;
+pub const ECL_VM_NOT_FLOAT: i16 = 0x48;
+pub const ECL_VM_LOGICAL_OR: i16 = 0x49;
+pub const ECL_VM_LOGICAL_AND: i16 = 0x4A;
+pub const ECL_VM_BITWISE_XOR: i16 = 0x4B;
+pub const ECL_VM_BITWISE_OR: i16 = 0x4C;
+pub const ECL_VM_BITWISE_AND: i16 = 0x4D;
+pub const ECL_VM_POST_DECREMENT_INT: i16 = 0x4E;
+pub const ECL_VM_SINE: i16 = 0x4F;
+pub const ECL_VM_COSINE: i16 = 0x50;
+pub const ECL_VM_POLAR_TO_CARTESIAN: i16 = 0x51;
+pub const ECL_VM_NORMALIZE_ANGLE: i16 = 0x52;
+pub const ECL_VM_SUBTRACT_TIME: i16 = 0x53;
+pub const ECL_VM_NEGATE_INT: i16 = 0x54;
+pub const ECL_VM_NEGATE_FLOAT_STORAGE: i16 = 0x55;
+pub const ECL_VM_LENGTH_SQUARED: i16 = 0x56;
+pub const ECL_VM_POINT_ANGLE: i16 = 0x57;
+
+// Virtual host hooks. The original EclVmScriptDatabase/EclVmHost are abstract
+// C++ classes; the EnemyEclHost override lives in Enemy.cpp/EnemyEclDispatcher
+// (not ported yet). These stubs keep the interpreter linkable until then.
+pub unsafe fn ecl_load_package(_database: *mut EclVmScriptDatabase, _data: *mut u8) {
+    todo!("EclVmScriptDatabase::LoadPackage (virtual) not ported yet")
+}
+
+pub unsafe fn ecl_host_read_int(_host: *mut EclVmHost, _value: i32) -> i32 {
+    todo!("EclVmHost::ReadEclInt (virtual) not ported yet")
+}
+
+pub unsafe fn ecl_host_resolve_int(_host: *mut EclVmHost, _value: i32) -> *mut i32 {
+    todo!("EclVmHost::ResolveEclInt (virtual) not ported yet")
+}
+
+pub unsafe fn ecl_host_read_float(_host: *mut EclVmHost, _value: i32) -> f32 {
+    todo!("EclVmHost::ReadEclFloat (virtual) not ported yet")
+}
+
+pub unsafe fn ecl_host_resolve_float(_host: *mut EclVmHost, _value: i32) -> *mut f32 {
+    todo!("EclVmHost::ResolveEclFloat (virtual) not ported yet")
+}
+
+pub unsafe fn ecl_host_dispatch_instruction(_host: *mut EclVmHost) -> i32 {
+    todo!("EclVmHost::DispatchEclInstruction (virtual) not ported yet")
+}
+
+// ---------------------------------------------------------------------------
+// Instruction operand access (flat 32-bit word arithmetic, stride 4)
+// ---------------------------------------------------------------------------
+
+#[inline]
+fn ecl_operand_base(instruction: *const EclVmInstruction) -> *mut u8 {
+    // offsetof(EclVmInstruction, scalarOperands) == 0x10 on both 32/64-bit.
+    (instruction as *mut u8).wrapping_add(0x10)
+}
+
+#[inline]
+unsafe fn ecl_operand_int(instruction: *const EclVmInstruction, index: u32) -> i32 {
+    let p = ecl_operand_base(instruction)
+        .wrapping_add((index as usize).wrapping_mul(4)) as *const i32;
+    *p
+}
+
+#[inline]
+unsafe fn ecl_operand_float(instruction: *const EclVmInstruction, index: u32) -> f32 {
+    let p = ecl_operand_base(instruction)
+        .wrapping_add((index as usize).wrapping_mul(4)) as *const f32;
+    *p
+}
+
+#[inline]
+unsafe fn ecl_is_operand_indirect(instruction: *const EclVmInstruction, index: u32) -> bool {
+    (((*instruction).operandFlags as u32) & (1u32.wrapping_shl(index))) != 0
+}
+
+unsafe fn ecl_cstr_len(s: *const u8) -> usize {
+    let mut n = 0usize;
+    while *s.add(n) != 0 {
+        n += 1;
+    }
+    n
+}
+
+unsafe fn ecl_cstr_cmp(a: *const u8, b: *const u8) -> i32 {
+    let mut i = 0usize;
+    loop {
+        let ca = *a.add(i) as i32;
+        let cb = *b.add(i) as i32;
+        if ca != cb {
+            return ca - cb;
+        }
+        if ca == 0 {
+            return 0;
+        }
+        i += 1;
+    }
+}
+
+#[inline]
+unsafe fn ecl_pop_int(context: *mut EclVmContext, destination: *mut i32) {
+    (*context).stack.PopInt(destination);
+}
+
+#[inline]
+unsafe fn ecl_pop_float(context: *mut EclVmContext, destination: *mut f32) {
+    (*context).stack.PopFloat(destination);
+}
+
+#[inline]
+unsafe fn ecl_push_int(context: *mut EclVmContext, value: i32) {
+    (*context)
+        .stack
+        .Push(b'i', 4, &value as *const i32 as *const c_void);
+}
+
+// ---------------------------------------------------------------------------
+// EclVmStackView
+// ---------------------------------------------------------------------------
+
+impl EclVmStackView {
+    pub unsafe fn Push(&mut self, r#type: u8, size: i32, value: *const c_void) -> i32 {
+        let nextStackTopBits = (self.stackTop as u32).wrapping_add(size as u32);
+        let nextStackTop = nextStackTopBits as i32;
+        if nextStackTop >= 0x1000 || nextStackTop < 0 {
+            return -1;
+        }
+        let data = self.data.as_mut_ptr();
+
+        if r#type != 0 {
+            let top = self.stackTop as u32 as usize;
+            if top + 4 > self.data.len() {
+                return -1;
+            }
+            // Push writes only the first byte of the 4-byte type slot.
+            *data.add(top) = r#type;
+            self.stackTop = (self.stackTop as u32).wrapping_add(4) as i32;
+        }
+
+        let top = self.stackTop as u32 as usize;
+        let n = size as u32 as usize;
+        if top + n > self.data.len() {
+            return -1;
+        }
+        if n != 0 {
+            core::ptr::copy_nonoverlapping(value as *const u8, data.add(top), n);
+        }
+        self.stackTop = (self.stackTop as u32).wrapping_add(size as u32) as i32;
+        0
+    }
+
+    pub unsafe fn Pop(&mut self, r#type: u8, size: i32, value: *mut c_void) -> i32 {
+        if self.stackTop - size < 0 {
+            return -1;
+        }
+        let data = self.data.as_mut_ptr();
+        self.stackTop -= size;
+        let top = self.stackTop as u32 as usize;
+        let n = size as u32 as usize;
+        if top + n > self.data.len() {
+            return -1;
+        }
+        if n != 0 {
+            core::ptr::copy_nonoverlapping(data.add(top), value as *mut u8, n);
+        }
+
+        if r#type != 0 {
+            if self.stackTop < 4 {
+                return -1;
+            }
+            self.stackTop -= 4;
+            let storedType = *data.add(self.stackTop as usize);
+            if storedType != b'f' {
+                if storedType == b'i' && r#type == b'f' {
+                    let integer = *(value as *const i32);
+                    *(value as *mut f32) = integer as f32;
+                }
+            } else if r#type == b'i' {
+                let real = *(value as *const f32);
+                *(value as *mut i32) = real as i32;
+            }
+        }
+        0
+    }
+
+    pub unsafe fn EnterFrame(&mut self, localBytes: i32) -> i32 {
+        let previousTop = self.stackTop;
+        let nativeBits = (previousTop as u32).wrapping_add(localBytes as u32);
+        let localTop = nativeBits as i32;
+        if localTop >= 0x1000 || localTop < 0 {
+            return -1;
+        }
+        self.stackTop = localTop;
+        let afterSavedBits = (self.stackTop as u32)
+            .wrapping_add(core::mem::size_of::<EclVmStackSavedWordView>() as u32);
+        if (afterSavedBits as i32) < 0x1000 {
+            let off = self.stackTop as u32 as usize;
+            if off + 4 <= self.data.len() {
+                *(self.data.as_mut_ptr().add(off) as *mut i32) = self.frameBase;
+                self.stackTop = afterSavedBits as i32;
+            }
+        }
+        self.frameBase = previousTop;
+        0
+    }
+
+    pub unsafe fn LeaveFrame(&mut self) -> i32 {
+        let previousFrame = self.frameBase;
+        let topMinus = (self.stackTop as u32)
+            .wrapping_sub(core::mem::size_of::<EclVmStackSavedWordView>() as u32)
+            as i32;
+        if topMinus >= 0 {
+            self.stackTop = topMinus;
+            let off = self.stackTop as u32 as usize;
+            if off + 4 <= self.data.len() {
+                self.frameBase = *(self.data.as_ptr().add(off) as *const i32);
+            }
+        }
+        self.stackTop = previousFrame;
+        0
+    }
+
+    pub unsafe fn PopWord(&mut self, destination: *mut c_void) -> bool {
+        let wordBytes = core::mem::size_of::<i32>() as i32;
+        if self.stackTop - wordBytes >= 0 {
+            self.stackTop -= wordBytes;
+            let off = self.stackTop as u32 as usize;
+            if off + 4 <= self.data.len() {
+                let word = *(self.data.as_ptr().add(off) as *const u32);
+                *(destination as *mut u32) = word;
+                return true;
+            }
+        }
+        false
+    }
+
+    pub unsafe fn PopInt(&mut self, destination: *mut i32) {
+        if self.PopWord(destination as *mut c_void) {
+            self.stackTop -= core::mem::size_of::<EclVmStackTypeSlotView>() as i32;
+            if self.stackTop < 0 {
+                return;
+            }
+            let tag = self.data[self.stackTop as usize];
+            if tag == b'f' {
+                let sourceValue = *(destination as *const f32);
+                *destination = sourceValue as i32;
+            }
+        }
+    }
+
+    pub unsafe fn PopFloat(&mut self, destination: *mut f32) {
+        if self.PopWord(destination as *mut c_void) {
+            self.stackTop -= core::mem::size_of::<EclVmStackTypeSlotView>() as i32;
+            if self.stackTop < 0 {
+                return;
+            }
+            let tag = self.data[self.stackTop as usize];
+            if tag == b'f' {
+                // Already in the requested representation.
+            } else if tag == b'i' {
+                let sourceValue = *(destination as *const i32);
+                *destination = sourceValue as f32;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// EclVmContext
+// ---------------------------------------------------------------------------
+
+impl EclVmContext {
+    pub unsafe fn ReadIntValue(&mut self, flagIndex: u32, mut value: i32) -> i32 {
+        if ecl_is_operand_indirect(self.instruction, flagIndex) {
+            if value >= 0 {
+                let off = (self.stack.frameBase as u32).wrapping_add(value as u32) as usize;
+                return *(self.stack.data.as_ptr().add(off) as *const i32);
+            }
+            if value == -1 {
+                self.stack.Pop(
+                    b'i',
+                    4,
+                    &mut value as *mut i32 as *mut c_void,
+                );
+            } else {
+                return ecl_host_read_int(self.host, value);
+            }
+        }
+        value
+    }
+
+    pub unsafe fn ReadInt(&mut self, mut index: u32) -> i32 {
+        if ecl_is_operand_indirect(self.instruction, index) {
+            let value = ecl_operand_int(self.instruction, index);
+            if value >= 0 {
+                let off = (self.stack.frameBase as u32).wrapping_add(value as u32) as usize;
+                return *(self.stack.data.as_ptr().add(off) as *const i32);
+            }
+            if value == -1 {
+                let topBits = (self.stack.stackTop as u32).wrapping_sub(4);
+                if (topBits as i32) >= 0 {
+                    self.stack.stackTop = (self.stack.stackTop as u32).wrapping_sub(4) as i32;
+                    let off1 = self.stack.stackTop as u32 as usize;
+                    let popped = *(self.stack.data.as_ptr().add(off1) as *const u32);
+                    index = popped;
+                    self.stack.stackTop = (self.stack.stackTop as u32).wrapping_sub(4) as i32;
+                    if self.stack.stackTop < 0 {
+                        return index as i32;
+                    }
+                    let off2 = self.stack.stackTop as usize;
+                    if *self.stack.data.as_ptr().add(off2) == b'f' {
+                        return f32::from_bits(index) as i32;
+                    }
+                    return index as i32;
+                }
+                return index as i32;
+            }
+            return ecl_host_read_int(self.host, value);
+        }
+        ecl_operand_int(self.instruction, index)
+    }
+
+    pub unsafe fn ReadFloatValue(context: *mut EclVmContext, flagIndex: u32, mut value: f32) -> f32 {
+        if ecl_is_operand_indirect((*context).instruction, flagIndex) {
+            if value >= 0.0f32 {
+                let off = ((*context).stack.frameBase as u32)
+                    .wrapping_add((value as i32) as u32) as usize;
+                return *((*context).stack.data.as_ptr().add(off) as *const f32);
+            }
+            if value == -1.0f32 {
+                (*context).stack.Pop(
+                    b'f',
+                    4,
+                    &mut value as *mut f32 as *mut c_void,
+                );
+            } else {
+                return ecl_host_read_float((*context).host, value as i32);
+            }
+        }
+        value
+    }
+
+    pub unsafe fn ReadFloat(&mut self, index: u32) -> f32 {
+        if ecl_is_operand_indirect(self.instruction, index) {
+            let operand = ecl_operand_float(self.instruction, index);
+            if operand >= 0.0f32 {
+                let off = (self.stack.frameBase as u32)
+                    .wrapping_add((operand as i32) as u32) as usize;
+                return *(self.stack.data.as_ptr().add(off) as *const f32);
+            }
+            if operand == -1.0f32 {
+                let mut result: f32 = 0.0f32;
+                self.stack.Pop(
+                    b'f',
+                    4,
+                    &mut result as *mut f32 as *mut c_void,
+                );
+                return result;
+            }
+            return ecl_host_read_float(self.host, operand as i32);
+        }
+        ecl_operand_float(self.instruction, index)
+    }
+
+    pub unsafe fn ResolveInt(&mut self, index: u32) -> *mut i32 {
+        if ecl_is_operand_indirect(self.instruction, index) {
+            let value = ecl_operand_int(self.instruction, index);
+            if value >= 0 {
+                let off = (self.stack.frameBase as u32).wrapping_add(value as u32) as usize;
+                return self.stack.data.as_mut_ptr().add(off) as *mut i32;
+            }
+            return ecl_host_resolve_int(self.host, value);
+        }
+        null_mut()
+    }
+
+    pub unsafe fn ResolveFloat(&mut self, index: u32) -> *mut f32 {
+        if ecl_is_operand_indirect(self.instruction, index) {
+            let operand = ecl_operand_float(self.instruction, index);
+            if operand >= 0.0f32 {
+                let off = (self.stack.frameBase as u32)
+                    .wrapping_add((operand as i32) as u32) as usize;
+                return self.stack.data.as_mut_ptr().add(off) as *mut f32;
+            }
+            return ecl_host_resolve_float(self.host, operand as i32);
+        }
+        null_mut()
+    }
+
+    pub unsafe fn StartSubroutine(
+        &mut self,
+        caller: *mut EclVmContext,
+        firstArgument: u32,
+    ) -> i32 {
+        let destination: *mut EclVmContext = self;
+        let callerInstruction: *mut *mut EclVmInstruction =
+            core::ptr::addr_of_mut!((*caller).instruction);
+        let call: *mut EclVmInstruction = *callerInstruction;
+        let inlineBytes = (*call).operands.callOperands.inlineNameBytes;
+        let mut metadataOffset: i32 = inlineBytes + (firstArgument as i32) * 4 + 4;
+        let mut preservedValue: i32 = 0;
+        let previousTop = (*destination).stack.stackTop;
+        let mut argumentOffset: i32 = (previousTop as u32).wrapping_add(8) as i32;
+
+        if previousTop == 0 {
+            (*destination).stack.Push(
+                0,
+                4,
+                &preservedValue as *const i32 as *const c_void,
+            );
+            argumentOffset = 12;
+        }
+
+        let operandCount = (**callerInstruction).operandCount as i32;
+        let mut argumentIndex: i32 = firstArgument as i32 + 1;
+        while argumentIndex < operandCount {
+            let argPtr = ecl_operand_base(*callerInstruction)
+                .wrapping_add(metadataOffset as u32 as usize);
+            let sourceType = *argPtr;
+            if sourceType == b'f' || sourceType == b'g' {
+                let wordIndex = ((metadataOffset + 4) as u32) >> 2;
+                let raw = ecl_operand_float(*callerInstruction, wordIndex);
+                let resolved = EclVmContext::ReadFloatValue(
+                    caller,
+                    argumentIndex as u32,
+                    raw,
+                );
+                let destinationType = *argPtr.add(1);
+                let dataPtr = (*destination)
+                    .stack
+                    .data
+                    .as_mut_ptr()
+                    .add(argumentOffset as u32 as usize);
+                if destinationType == b'f' {
+                    *(dataPtr as *mut f32) = resolved;
+                } else {
+                    *(dataPtr as *mut i32) = resolved as i32;
+                }
+            } else {
+                let operand = ((metadataOffset + 4) as u32) >> 2;
+                let raw = ecl_operand_int(*callerInstruction, operand);
+                let resolved = (*caller).ReadIntValue(argumentIndex as u32, raw);
+                let destinationType = *argPtr.add(1);
+                let dataPtr = (*destination)
+                    .stack
+                    .data
+                    .as_mut_ptr()
+                    .add(argumentOffset as u32 as usize);
+                if destinationType == b'f' {
+                    *(dataPtr as *mut f32) = resolved as f32;
+                } else {
+                    *(dataPtr as *mut i32) = resolved;
+                }
+            }
+            argumentIndex += 1;
+            metadataOffset += 8;
+            argumentOffset += 4;
+        }
+
+        let frameCaller = caller;
+        if previousTop != 0 {
+            (*destination).stack.Pop(
+                0,
+                4,
+                &mut preservedValue as *mut i32 as *mut c_void,
+            );
+            (*destination).stack.stackTop = previousTop;
+            let savedOff = (previousTop as u32).wrapping_sub(4) as usize;
+            *( (*destination).stack.data.as_mut_ptr().add(savedOff) as *mut i32 ) =
+                preservedValue;
+            (*destination).stack.Push(
+                0,
+                4,
+                &(*frameCaller).currentTime as *const f32 as *const c_void,
+            );
+            let pointerSize = core::mem::size_of::<*mut EclVmInstruction>() as i32;
+            (*destination).stack.Push(
+                0,
+                pointerSize,
+                callerInstruction as *const c_void,
+            );
+        } else {
+            preservedValue = 0;
+            (*destination).stack.stackTop = 4;
+            (*destination).stack.Push(
+                0,
+                4,
+                &preservedValue as *const i32 as *const c_void,
+            );
+            (*destination).stack.Push(
+                0,
+                4,
+                &preservedValue as *const i32 as *const c_void,
+            );
+        }
+
+        let previousContext = (*(*frameCaller).host).activeContext;
+        (*(*frameCaller).host).activeContext = destination;
+        let host = (*frameCaller).host;
+        let subroutineName = ecl_operand_base(*callerInstruction).wrapping_add(4) as *const u8;
+        let found = (*(*host).scriptDatabase).FindSubroutine(subroutineName);
+        (*(*host).activeContext).instruction = found;
+        (*(*host).activeContext).currentTime = 0.0f32;
+        if (*(*host).activeContext).instruction.is_null() {
+            *callerInstruction = null_mut();
+            return -1;
+        }
+        (*(*caller).host).activeContext = previousContext;
+        0
+    }
+
+    pub unsafe fn Run(&mut self, timeDelta: f32) -> i32 {
+        if self.instruction.is_null() {
+            return -1;
+        }
+        let ctx: *mut EclVmContext = core::ptr::from_mut(self);
+        let instructionCursor = core::ptr::addr_of_mut!((*self).instruction);
+        while ((**instructionCursor).time as f32) <= self.currentTime {
+            let current = *instructionCursor;
+            if (self.difficultyMask & (*current).difficultyMask) != 0 {
+                match (*current).opcode {
+                    ECL_VM_NOP => {}
+                    ECL_VM_TERMINATE => {
+                        *instructionCursor = null_mut();
+                        return -1;
+                    }
+                    ECL_VM_RETURN => {
+                        self.stack.LeaveFrame();
+                        if self.stack.stackTop == 0 {
+                            *instructionCursor = null_mut();
+                            return -1;
+                        }
+                        self.stack.PopWord(instructionCursor as *mut c_void);
+                        self.stack.PopWord(&mut self.currentTime as *mut f32 as *mut c_void);
+                        if (*instructionCursor).is_null() {
+                            return -1;
+                        }
+                    }
+                    ECL_VM_SPAWN_THREAD => {
+                        (*self.host).SpawnThread(-1, 0);
+                    }
+                    ECL_VM_STOP_ALL_THREADS => {
+                        (*self.host).StopAllThreads();
+                    }
+                    ECL_VM_SPAWN_THREAD_WITH_ID => {
+                        let inlineBytes = (*current).operands.spawnThreadOperands.inlineBytes;
+                        let wordIndex = ((inlineBytes as u32).wrapping_add(4)) >> 2;
+                        let raw = ecl_operand_int(current, wordIndex);
+                        let threadId = self.ReadIntValue(1, raw);
+                        (*self.host).SpawnThread(threadId, 1);
+                    }
+                    ECL_VM_STOP_THREAD => {
+                        let threadId = self.ReadInt(0);
+                        let thread = (*self.host).FindThread(threadId);
+                        if !thread.is_null() {
+                            (*(*thread).context).instruction = null_mut();
+                        }
+                    }
+                    ECL_VM_SET_THREAD_FLAG => {
+                        let threadId = self.ReadInt(0);
+                        let thread = (*self.host).FindThread(threadId);
+                        if !thread.is_null() {
+                            (*(*thread).context).set_threadFlag0(1);
+                        }
+                    }
+                    ECL_VM_CLEAR_THREAD_FLAG => {
+                        let threadId = self.ReadInt(0);
+                        let thread = (*self.host).FindThread(threadId);
+                        if !thread.is_null() {
+                            (*(*thread).context).set_threadFlag0(0);
+                        }
+                    }
+                    ECL_VM_SET_THREAD_CONTROL => {
+                        let threadId = self.ReadInt(0);
+                        let thread = (*self.host).FindThread(threadId);
+                        if !thread.is_null() {
+                            let control = self.ReadInt(1);
+                            (*(*thread).context).threadControl = control;
+                        }
+                    }
+                    ECL_VM_CALL => {
+                        if (*ctx).StartSubroutine(ctx, 0) != 0 {
+                            return -1;
+                        }
+                        continue;
+                    }
+                    ECL_VM_JUMP_IF_TRUE => {
+                        let mut condition: i32 = 0;
+                        ecl_pop_int(ctx, &mut condition);
+                        if condition != 0 {
+                            let branch = *instructionCursor;
+                            self.currentTime =
+                                (*branch).operands.jumpOperands.targetTime as f32;
+                            *instructionCursor = ((branch as *mut u8).wrapping_offset(
+                                (*branch).operands.jumpOperands.instructionByteOffset as isize,
+                            )) as *mut EclVmInstruction;
+                        }
+                        continue;
+                    }
+                    ECL_VM_JUMP_IF_FALSE => {
+                        let mut condition: i32 = 0;
+                        ecl_pop_int(ctx, &mut condition);
+                        if condition == 0 {
+                            let branch = *instructionCursor;
+                            self.currentTime =
+                                (*branch).operands.jumpOperands.targetTime as f32;
+                            *instructionCursor = ((branch as *mut u8).wrapping_offset(
+                                (*branch).operands.jumpOperands.instructionByteOffset as isize,
+                            )) as *mut EclVmInstruction;
+                            continue;
+                        }
+                    }
+                    ECL_VM_JUMP => {
+                        let branch = *instructionCursor;
+                        self.currentTime =
+                            (*branch).operands.jumpOperands.targetTime as f32;
+                        *instructionCursor = ((branch as *mut u8).wrapping_offset(
+                            (*branch).operands.jumpOperands.instructionByteOffset as isize,
+                        )) as *mut EclVmInstruction;
+                        continue;
+                    }
+                    ECL_VM_SUBTRACT_TIME => {
+                        let value = self.ReadInt(0);
+                        self.currentTime -= value as f32;
+                    }
+                    ECL_VM_ENTER_FRAME => {
+                        let value = self.ReadInt(0);
+                        self.stack.EnterFrame(value);
+                    }
+                    ECL_VM_LEAVE_FRAME => {
+                        self.stack.LeaveFrame();
+                    }
+                    ECL_VM_PUSH_INT => {
+                        let value = self.ReadInt(0);
+                        self.stack.Push(
+                            b'i',
+                            4,
+                            &value as *const i32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_STORE_INT => {
+                        let destination = self.ResolveInt(0);
+                        if !destination.is_null() {
+                            self.stack.PopInt(destination);
+                        }
+                    }
+                    ECL_VM_PUSH_FLOAT => {
+                        let value = self.ReadFloat(0);
+                        self.stack.Push(
+                            b'f',
+                            4,
+                            &value as *const f32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_STORE_FLOAT => {
+                        let destination = self.ResolveFloat(0);
+                        if !destination.is_null() {
+                            self.stack.PopFloat(destination);
+                        }
+                    }
+                    ECL_VM_ADD_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        left = (left as u32).wrapping_add(right as u32) as i32;
+                        ecl_push_int(ctx, left);
+                    }
+                    ECL_VM_SUBTRACT_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        left = (left as u32).wrapping_sub(right as u32) as i32;
+                        ecl_push_int(ctx, left);
+                    }
+                    ECL_VM_MULTIPLY_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        left = (left as u32).wrapping_mul(right as u32) as i32;
+                        ecl_push_int(ctx, left);
+                    }
+                    ECL_VM_DIVIDE_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        left = left / right;
+                        ecl_push_int(ctx, left);
+                    }
+                    ECL_VM_MODULO_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        left = left % right;
+                        ecl_push_int(ctx, left);
+                    }
+                    ECL_VM_ADD_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut right);
+                        let mut left: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut left);
+                        left = left + right;
+                        self.stack.Push(
+                            b'f',
+                            4,
+                            &left as *const f32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_SUBTRACT_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut right);
+                        let mut left: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut left);
+                        left = left - right;
+                        self.stack.Push(
+                            b'f',
+                            4,
+                            &left as *const f32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_MULTIPLY_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut right);
+                        let mut left: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut left);
+                        left = left * right;
+                        self.stack.Push(
+                            b'f',
+                            4,
+                            &left as *const f32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_DIVIDE_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut right);
+                        let mut left: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut left);
+                        left = left / right;
+                        self.stack.Push(
+                            b'f',
+                            4,
+                            &left as *const f32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_EQUAL_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        let result = if left == right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_NOT_EQUAL_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        let result = if left != right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_LESS_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        let result = if left < right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_LESS_EQUAL_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        let result = if left <= right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_GREATER_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        let result = if left > right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_GREATER_EQUAL_INT => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        let result = if left >= right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_NOT_INT => {
+                        let mut value: i32 = 0;
+                        ecl_pop_int(ctx, &mut value);
+                        let result = if value == 0 { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_EQUAL_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut right);
+                        let mut left: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut left);
+                        let result = if left == right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_NOT_EQUAL_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut right);
+                        let mut left: f32 = 0.0;
+                        self.stack.PopFloat(&mut left);
+                        let result = if left != right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_LESS_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        self.stack.PopFloat(&mut right);
+                        let mut left: f32 = 0.0;
+                        self.stack.PopFloat(&mut left);
+                        let result = if left < right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_LESS_EQUAL_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        self.stack.PopFloat(&mut right);
+                        let mut left: f32 = 0.0;
+                        self.stack.PopFloat(&mut left);
+                        let result = if left <= right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_GREATER_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        self.stack.PopFloat(&mut right);
+                        let mut left: f32 = 0.0;
+                        self.stack.PopFloat(&mut left);
+                        let result = if left > right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_GREATER_EQUAL_FLOAT => {
+                        let mut right: f32 = 0.0;
+                        self.stack.PopFloat(&mut right);
+                        let mut left: f32 = 0.0;
+                        self.stack.PopFloat(&mut left);
+                        let result = if left >= right { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_NOT_FLOAT => {
+                        let mut value: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut value);
+                        let result = if value == 0.0 { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_LOGICAL_OR => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        let result = if left != 0 || right != 0 { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_LOGICAL_AND => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        let result = if left != 0 && right != 0 { 1 } else { 0 };
+                        ecl_push_int(ctx, result);
+                    }
+                    ECL_VM_BITWISE_XOR => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        ecl_push_int(ctx, left ^ right);
+                    }
+                    ECL_VM_BITWISE_OR => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        ecl_push_int(ctx, left | right);
+                    }
+                    ECL_VM_BITWISE_AND => {
+                        let mut right: i32 = 0;
+                        ecl_pop_int(ctx, &mut right);
+                        let mut left: i32 = 0;
+                        ecl_pop_int(ctx, &mut left);
+                        ecl_push_int(ctx, left & right);
+                    }
+                    ECL_VM_NEGATE_INT => {
+                        let mut value: i32 = 0;
+                        ecl_pop_int(ctx, &mut value);
+                        value = 0u32.wrapping_sub(value as u32) as i32;
+                        ecl_push_int(ctx, value);
+                    }
+                    ECL_VM_NEGATE_FLOAT_STORAGE => {
+                        let mut word: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut word);
+                        let bits = 0u32.wrapping_sub(word.to_bits());
+                        let out = f32::from_bits(bits);
+                        self.stack.Push(
+                            b'f',
+                            4,
+                            &out as *const f32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_POST_DECREMENT_INT => {
+                        let originalValue = self.ReadInt(0);
+                        let destination = self.ResolveInt(0);
+                        if !destination.is_null() {
+                            *destination = (originalValue as u32).wrapping_sub(1) as i32;
+                        }
+                        ecl_push_int(ctx, originalValue);
+                    }
+                    ECL_VM_SINE => {
+                        let mut angle: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut angle);
+                        let result = (angle as f64).sin() as f32;
+                        self.stack.Push(
+                            b'f',
+                            4,
+                            &result as *const f32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_COSINE => {
+                        let mut angle: f32 = 0.0;
+                        ecl_pop_float(ctx, &mut angle);
+                        let result = (angle as f64).cos() as f32;
+                        self.stack.Push(
+                            b'f',
+                            4,
+                            &result as *const f32 as *const c_void,
+                        );
+                    }
+                    ECL_VM_POLAR_TO_CARTESIAN => {
+                        let angle = crate::EnemyMotion::EnemyWrapAngle(self.ReadFloat(2));
+                        let magnitude = self.ReadFloat(3);
+                        let vector = EclVmPolarVectorView::from_angle_magnitude(angle, magnitude);
+                        let x = self.ResolveFloat(0);
+                        if !x.is_null() {
+                            *x = vector.x;
+                        }
+                        let y = self.ResolveFloat(1);
+                        if !y.is_null() {
+                            *y = vector.y;
+                        }
+                    }
+                    ECL_VM_LENGTH_SQUARED => {
+                        let x = self.ReadFloat(1);
+                        let y = self.ReadFloat(2);
+                        let destination = self.ResolveFloat(0);
+                        if !destination.is_null() {
+                            *destination = y * y + x * x;
+                        }
+                    }
+                    ECL_VM_NORMALIZE_ANGLE => {
+                        let destination = self.ResolveFloat(0);
+                        let value = self.ReadFloat(0);
+                        let wrapped = crate::EnemyMotion::EnemyWrapAngle(value);
+                        if !destination.is_null() {
+                            *destination = wrapped;
+                        }
+                    }
+                    ECL_VM_POINT_ANGLE => {
+                        let x = self.ReadFloat(2) - self.ReadFloat(0);
+                        let y = self.ReadFloat(3) - self.ReadFloat(1);
+                        let angle = (y as f64).atan2(x as f64) as f32;
+                        let destination = self.ResolveFloat(0);
+                        if !destination.is_null() {
+                            *destination = angle;
+                        }
+                    }
+                    ECL_VM_EVALUATE_FORMAT_OPERANDS => {
+                        let operandsBase = ecl_operand_base(current);
+                        let mut cursor = operandsBase.wrapping_add(4) as *const u8;
+                        let mut argumentIndex: u32 = 0;
+                        loop {
+                            let mut p = cursor;
+                            let mut percent: *const u8 = core::ptr::null();
+                            loop {
+                                let c = *p;
+                                if c == 0 {
+                                    break;
+                                }
+                                if c == b'%' {
+                                    percent = p;
+                                    break;
+                                }
+                                p = p.add(1);
+                            }
+                            if percent.is_null() {
+                                break;
+                            }
+                            let spec = *percent.add(1);
+                            match spec {
+                                b'%' => {
+                                    // EclDebugTrace(scratch) is a no-op in retail.
+                                }
+                                b'd' | b'f' => {
+                                    ecl_trace_format_argument(self, argumentIndex);
+                                    argumentIndex = argumentIndex.wrapping_add(1);
+                                }
+                                _ => {}
+                            }
+                            cursor = percent.add(2);
+                        }
+                    }
+                    _ => {
+                        if (*self.host).DispatchEclInstruction() == -1 {
+                            return 0;
+                        }
+                    }
+                }
+            }
+
+            let instr = (*self).instruction;
+            if instr.is_null() {
+                return -1;
+            }
+            let size = (*instr).size as u32;
+            (*self).instruction =
+                (instr as *mut u8).wrapping_add(size as usize) as *mut EclVmInstruction;
+        }
+
+        self.currentTime += timeDelta;
+        0
+    }
+}
+
+struct EclVmPolarVectorView {
+    x: f32,
+    y: f32,
+}
+
+impl EclVmPolarVectorView {
+    fn from_angle_magnitude(angle: f32, magnitude: f32) -> Self {
+        let a = angle as f64;
+        let m = magnitude as f64;
+        Self {
+            x: (a.cos() * m) as f32,
+            y: (a.sin() * m) as f32,
+        }
+    }
+}
+
+// Disabled scalar trace sink (the retail EclDebugTrace body is empty); the
+// argument evaluation itself remains observable through stack reads.
+unsafe fn ecl_trace_format_argument(vm: *mut EclVmContext, argumentIndex: u32) {
+    let instruction = (*vm).instruction;
+    if instruction.is_null() {
+        return;
+    }
+    let operandsBase = ecl_operand_base(instruction);
+    let inlineBytes = *(operandsBase as *const i32);
+    let argumentPtr = operandsBase
+        .wrapping_add(4)
+        .wrapping_add(inlineBytes as u32 as usize)
+        .wrapping_add(argumentIndex.wrapping_mul(8) as usize);
+    let argumentType = *argumentPtr;
+    let wordIndex = ((inlineBytes / 4) as u32)
+        .wrapping_add(2)
+        .wrapping_add(argumentIndex.wrapping_mul(2));
+    if argumentType == b'f' || argumentType == b'g' {
+        let raw = ecl_operand_float(instruction, wordIndex);
+        let _ = EclVmContext::ReadFloatValue(vm, argumentIndex.wrapping_add(1), raw);
+    } else {
+        let raw = ecl_operand_int(instruction, wordIndex);
+        let _ = (*vm).ReadIntValue(argumentIndex.wrapping_add(1), raw);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// EclVmScriptDatabase
+// ---------------------------------------------------------------------------
+
+unsafe fn ecl_alloc_subroutine_entries(count: usize) -> *mut EclVmSubroutineEntry {
+    if count == 0 {
+        return null_mut();
+    }
+    let layout = std::alloc::Layout::array::<EclVmSubroutineEntry>(count).unwrap();
+    let ptr = std::alloc::alloc(layout) as *mut EclVmSubroutineEntry;
+    if ptr.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    ptr
+}
+
+unsafe fn ecl_free_subroutine_entries(ptr: *mut EclVmSubroutineEntry, count: usize) {
+    if !ptr.is_null() && count != 0 {
+        let layout = std::alloc::Layout::array::<EclVmSubroutineEntry>(count).unwrap();
+        std::alloc::dealloc(ptr as *mut u8, layout);
+    }
+}
+
+#[inline]
+fn ecl_subroutine_at_word(
+    base: *mut EclVmSubroutineEntry,
+    index: i32,
+) -> *mut EclVmSubroutineEntry {
+    (base as *mut u8)
+        .wrapping_add(
+            (index as u32 as usize).wrapping_mul(core::mem::size_of::<EclVmSubroutineEntry>()),
+        ) as *mut EclVmSubroutineEntry
+}
+
+impl EclVmScriptDatabase {
+    pub unsafe fn AddScriptData(&mut self, scriptData: *mut c_void) -> i32 {
+        const SCPT_MAGIC: u32 = 0x54504353;
+        if self.fileCount < 0 || (self.fileCount as usize) >= self.files.len() {
+            return -1;
+        }
+        self.files[self.fileCount as usize] = scriptData as *mut EclVmScriptFileHeader;
+        let file = self.files[self.fileCount as usize];
+        if (*file).magic != SCPT_MAGIC {
+            self.files[self.fileCount as usize] = null_mut();
+            return -1;
+        }
+        if (*file).version != 1 {
+            self.files[self.fileCount as usize] = null_mut();
+            return -1;
+        }
+        let dataBase = (file as *mut u8).wrapping_add(
+            ((*file).includeLength as u32) as usize
+                + core::mem::size_of::<EclVmScriptFileHeader>(),
+        );
+        let data = dataBase as *mut i32;
+        let mut names = data.add((*file).subroutineCount as usize) as *const u8;
+        let oldEntries = self.subroutines;
+        let oldCount = self.subroutineCount;
+        let added = (*file).subroutineCount as i32;
+        self.subroutineCount += added;
+        let newCount = self.subroutineCount;
+        let newEntries = ecl_alloc_subroutine_entries(newCount as usize);
+        self.subroutines = newEntries;
+
+        if oldEntries.is_null() {
+            let mut index: i32 = 0;
+            let mut dataCursor = data;
+            while index < newCount {
+                let entry = newEntries.add(index as usize);
+                (*entry).header =
+                    (file as *mut u8).wrapping_add(*dataCursor as u32 as usize);
+                (*entry).name = names;
+                names = names.add(ecl_cstr_len(names) + 1);
+                dataCursor = dataCursor.add(1);
+                index += 1;
+            }
+        } else {
+            let sub = added;
+            let mut kept = newCount - sub;
+            core::ptr::copy_nonoverlapping(oldEntries, newEntries, kept as usize);
+            ecl_free_subroutine_entries(oldEntries, oldCount as usize);
+            let mut dataCursor = data;
+            let mut merged: i32 = 0;
+            while merged < sub {
+                let mut index: i32 = 0;
+                while index < kept {
+                    if ecl_cstr_cmp(names, (*newEntries.add(index as usize)).name) <= 0 {
+                        break;
+                    }
+                    index += 1;
+                }
+                let mut i = newCount - 1;
+                while i > index {
+                    core::ptr::copy_nonoverlapping(
+                        newEntries.add((i - 1) as usize),
+                        newEntries.add(i as usize),
+                        1,
+                    );
+                    i -= 1;
+                }
+                let entry = newEntries.add(index as usize);
+                (*entry).header =
+                    (file as *mut u8).wrapping_add(*dataCursor as u32 as usize);
+                (*entry).name = names;
+                names = names.add(ecl_cstr_len(names) + 1);
+                dataCursor = dataCursor.add(1);
+                kept += 1;
+                merged += 1;
+            }
+        }
+
+        let registered = self.fileCount;
+        self.fileCount += 1;
+        if (*self.files[registered as usize]).includeLength != 0 {
+            let includePtr = (self.files[registered as usize] as *mut u8)
+                .wrapping_add(core::mem::size_of::<EclVmScriptFileHeader>());
+            ecl_load_package(self as *mut EclVmScriptDatabase, includePtr);
+        }
+        registered
+    }
+
+    pub unsafe fn FindSubroutine(&mut self, name: *const u8) -> *mut EclVmInstruction {
+        let mut lower: i32 = 0;
+        let mut upper: i32 = (self.subroutineCount as u32).wrapping_sub(1) as i32;
+        while lower <= upper {
+            let difference = (upper as u32).wrapping_sub(lower as u32) as i32;
+            let middle = ((difference / 2) as u32).wrapping_add(lower as u32) as i32;
+            let mid = ecl_subroutine_at_word(self.subroutines, middle);
+            let comparison = ecl_cstr_cmp(name, (*mid).name);
+            if comparison == 0 {
+                return ((*mid).header as *mut u8).wrapping_add(0x10) as *mut EclVmInstruction;
+            }
+            if comparison < 0 {
+                upper = (middle as u32).wrapping_sub(1) as i32;
+            } else {
+                lower = (middle as u32).wrapping_add(1) as i32;
+            }
+        }
+        null_mut()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// EclVmHost and EnemyRunEcl
+// ---------------------------------------------------------------------------
+
+impl EclVmHost {
+    pub unsafe fn Run(&mut self, timeDelta: f32) -> i32 {
+        let mut first = true;
+        let mut node: *mut EclVmThreadNode = core::ptr::addr_of_mut!(self.threadList);
+        while !node.is_null() {
+            let next = (*node).next;
+            self.activeContext = (*node).context;
+            if first {
+                if (*self.activeContext).Run(timeDelta) != 0 {
+                    return -1;
+                }
+                first = false;
+            } else if (*self.activeContext).Run(timeDelta) != 0 {
+                drop(Box::from_raw(self.activeContext));
+                if !(*node).next.is_null() {
+                    (*(*node).next).previous = (*node).previous;
+                }
+                if !(*node).previous.is_null() {
+                    (*(*node).previous).next = (*node).next;
+                }
+                (*node).next = null_mut();
+                (*node).previous = null_mut();
+                drop(Box::from_raw(node));
+            }
+            node = next;
+        }
+        self.activeContext = core::ptr::addr_of_mut!(self.embeddedContext);
+        0
+    }
+
+    pub unsafe fn SpawnThread(&mut self, threadId: i32, firstArgument: u32) {
+        let context =
+            Box::into_raw(Box::new(core::mem::zeroed::<EclVmContext>()));
+        let node = Box::into_raw(Box::new(EclVmThreadNode::new()));
+
+        (*context).threadId = threadId;
+        (*context).host = self as *mut EclVmHost;
+        (*context).currentTime = 0.0f32;
+        (*context).instruction = null_mut();
+        (*context).difficultyMask = (*self.activeContext).difficultyMask;
+
+        let list: *mut EclVmThreadNode = core::ptr::addr_of_mut!(self.threadList);
+        (*node).context = context;
+        (*node).next = null_mut();
+        (*node).previous = null_mut();
+        if !(*list).next.is_null() {
+            (*node).next = (*list).next;
+            (*(*list).next).previous = node;
+        }
+        (*list).next = node;
+        (*node).previous = list;
+
+        (*context).StartSubroutine(self.activeContext, firstArgument);
+    }
+
+    pub unsafe fn FindThread(&mut self, threadId: i32) -> *mut EclVmThreadNode {
+        let mut node: *mut EclVmThreadNode = core::ptr::addr_of_mut!(self.threadList);
+        while !node.is_null() {
+            let context = (*node).context;
+            if !context.is_null() && (*context).threadId == threadId {
+                return node;
+            }
+            node = (*node).next;
+        }
+        null_mut()
+    }
+
+    pub unsafe fn StopAllThreads(&mut self) {
+        let mut node = self.threadList.next;
+        while !node.is_null() {
+            let next = (*node).next;
+            (*((*node).context)).instruction = null_mut();
+            node = next;
+        }
+    }
+
+    pub unsafe fn DispatchEclInstruction(&mut self) -> i32 {
+        ecl_host_dispatch_instruction(self as *mut EclVmHost)
+    }
+}
+
+// Enemy.cpp: EnemyRunEcl reinterprets the enemy owner as the shared EclVmHost
+// prefix and runs its embedded context/thread list.
+pub unsafe fn EnemyRunEcl(
+    owner: *mut crate::Enemy::EnemyFullObjectView,
+    timeDelta: f32,
+) -> i32 {
+    (owner as *mut EclVmHost as *mut EclVmHost)
+        .as_mut()
+        .map(|host| host.Run(timeDelta))
+        .unwrap_or(-1)
+}
+
+#[cfg(test)]
+mod eclvm_cpp_tests {
+    use super::*;
+
+    #[test]
+    fn stack_push_pop_and_type_conversion() {
+        unsafe {
+            let mut stack = EclVmStackView::new();
+            let value: i32 = 1234;
+            assert_eq!(
+                stack.Push(b'i', 4, &value as *const i32 as *const c_void),
+                0
+            );
+            assert_eq!(stack.stackTop, 8);
+            assert_eq!(stack.data[0], b'i');
+            assert_eq!(stack.data[4], 0xd2);
+            assert_eq!(stack.data[5], 0x04);
+
+            // Pop as float converts the stored integer.
+            let mut as_float: f32 = 0.0;
+            assert_eq!(
+                stack.Pop(b'f', 4, &mut as_float as *mut f32 as *mut c_void),
+                0
+            );
+            assert_eq!(as_float, 1234.0);
+            assert_eq!(stack.stackTop, 0);
+
+            // Pop as int converts the stored float.
+            let fval: f32 = 7.9;
+            assert_eq!(
+                stack.Push(b'f', 4, &fval as *const f32 as *const c_void),
+                0
+            );
+            let mut as_int: i32 = 0;
+            assert_eq!(
+                stack.Pop(b'i', 4, &mut as_int as *mut i32 as *mut c_void),
+                0
+            );
+            assert_eq!(as_int, 7);
+
+            // Empty pop fails.
+            assert_eq!(
+                stack.Pop(b'i', 4, &mut as_int as *mut i32 as *mut c_void),
+                -1
+            );
+        }
+    }
+
+    #[test]
+    fn stack_enter_leave_frame_saves_base() {
+        unsafe {
+            let mut stack = EclVmStackView::new();
+            let v1: i32 = 0x55;
+            stack.Push(b'i', 4, &v1 as *const i32 as *const c_void);
+            assert_eq!(stack.EnterFrame(8), 0);
+            assert_eq!(stack.frameBase, 0);
+            assert_eq!(stack.stackTop, 8 + 8 + 4);
+            // Local word at frameBase+8 is addressable as a stack variable.
+            let local: i32 = 99;
+            *(stack.data.as_mut_ptr().add(8) as *mut i32) = local;
+            assert_eq!(stack.LeaveFrame(), 0);
+            assert_eq!(stack.frameBase, 0);
+            assert_eq!(stack.stackTop, 0);
+        }
+    }
+
+    #[test]
+    fn script_database_add_and_find_subroutine() {
+        unsafe {
+            // Build a synthetic SCPT file: 0x24 header, then one 32-bit
+            // instruction offset, then the NUL-terminated name, then a
+            // subroutine stream (0x10 opaque bytes + instruction).
+            let mut fileBytes = vec![0u8; 0x100];
+            let base = fileBytes.as_mut_ptr();
+            *(base as *mut u32) = 0x54504353; // "SCPT"
+            *(base.add(4) as *mut u16) = 1; // version
+            *(base.add(6) as *mut u16) = 0; // includeLength
+            *(base.add(0x10) as *mut u16) = 1; // subroutineCount
+            let dataOffset = 0x24usize;
+            let nameOffset = 0x30usize;
+            let streamOffset = 0x40usize;
+            *(base.add(dataOffset) as *mut u32) = streamOffset as u32;
+            let name = b"test_sub\0";
+            core::ptr::copy_nonoverlapping(
+                name.as_ptr(),
+                base.add(nameOffset),
+                name.len(),
+            );
+            // First instruction at stream + 0x10: NOP (time 0, size 8).
+            let instr = base.add(streamOffset + 0x10) as *mut EclVmInstruction;
+            (*instr).time = 0;
+            (*instr).opcode = ECL_VM_NOP;
+            (*instr).size = 8;
+
+            let mut db: EclVmScriptDatabase = core::mem::zeroed();
+            assert_eq!(db.AddScriptData(base as *mut c_void), 0);
+            assert_eq!(db.fileCount, 1);
+            assert_eq!(db.subroutineCount, 1);
+            assert_eq!((*db.subroutines).name, base.add(nameOffset));
+            assert_eq!((*db.subroutines).header, base.add(streamOffset));
+
+            let found = db.FindSubroutine(b"test_sub\0".as_ptr());
+            assert_eq!(found, base.add(streamOffset + 0x10) as *mut EclVmInstruction);
+            assert!(db.FindSubroutine(b"missing\0".as_ptr()).is_null());
+
+            // Invalid magic is rejected and the slot cleared.
+            let mut bad = [0u8; 0x40];
+            assert_eq!(db.AddScriptData(bad.as_mut_ptr() as *mut c_void), -1);
+            assert_eq!(db.fileCount, 1);
+            assert!(db.files[1].is_null());
+
+            ecl_free_subroutine_entries(db.subroutines, db.subroutineCount as usize);
+        }
+    }
+
+    #[test]
+    fn run_pushes_and_adds_ints() {
+        unsafe {
+            // Program: PUSH_INT 7; PUSH_INT 5; ADD_INT; TERMINATE
+            let mut code = [0u8; 0x80];
+            let base = code.as_mut_ptr();
+            let make = |offset: usize, opcode: i16, size: u16, arg: i32, argOffset4: bool| {
+                let instr = base.add(offset) as *mut EclVmInstruction;
+                (*instr).time = 0;
+                (*instr).opcode = opcode;
+                (*instr).size = size;
+                (*instr).operandFlags = 0;
+                (*instr).difficultyMask = 0xff;
+                let word = ecl_operand_base(instr) as *mut i32;
+                *word = arg;
+                if argOffset4 {
+                    *word.add(1) = arg;
+                }
+            };
+            make(0, ECL_VM_PUSH_INT, 8, 7, false);
+            make(8, ECL_VM_PUSH_INT, 8, 5, false);
+            make(16, ECL_VM_ADD_INT, 4, 0, false);
+            make(20, ECL_VM_TERMINATE, 4, 0, false);
+
+            let mut context: EclVmContext = core::mem::zeroed();
+            context.instruction = base as *mut EclVmInstruction;
+            context.currentTime = 0.0;
+            context.difficultyMask = 0xff;
+            // RUN: executes until TERMINATE returns -1.
+            assert_eq!(context.Run(0.0), -1);
+
+            // The sum 12 remains on the stack as an 'i' value.
+            assert_eq!(context.stack.stackTop, 8);
+            assert_eq!(context.stack.data[4..8], 12i32.to_le_bytes());
+            // ADD_INT popped two values and pushed one, so one tag survives.
+            assert_eq!(context.stack.data[0], b'i');
+        }
+    }
+
+    #[test]
+    fn run_jump_if_false_and_compare() {
+        unsafe {
+            // PUSH_INT 3; PUSH_INT 4; LESS_INT; JUMP_IF_FALSE +16; PUSH_INT 1; TERMINATE
+            //                                                        ^ jump target at offset 36
+            let mut code = [0u8; 0x80];
+            let base = code.as_mut_ptr();
+            let make = |offset: usize, opcode: i16, size: u16, arg: i32| {
+                let instr = base.add(offset) as *mut EclVmInstruction;
+                (*instr).time = 0;
+                (*instr).opcode = opcode;
+                (*instr).size = size;
+                (*instr).operandFlags = 0;
+                (*instr).difficultyMask = 0xff;
+                *(ecl_operand_base(instr) as *mut i32) = arg;
+            };
+            make(0, ECL_VM_PUSH_INT, 8, 3);
+            make(8, ECL_VM_PUSH_INT, 8, 4);
+            make(16, ECL_VM_LESS_INT, 4, 0);
+            // JUMP_IF_FALSE at 20: operands are {instructionByteOffset, targetTime}.
+            let jump = base.add(20) as *mut EclVmInstruction;
+            (*jump).time = 0;
+            (*jump).opcode = ECL_VM_JUMP_IF_FALSE;
+            (*jump).size = 12;
+            (*jump).difficultyMask = 0xff;
+            let jumpOps = ecl_operand_base(jump) as *mut i32;
+            *jumpOps = 16; // skip the next PUSH_INT (8 bytes at 32? -> offset 32+8?)
+            *jumpOps.add(1) = 0;
+            make(32, ECL_VM_PUSH_INT, 8, 1);
+            make(40, ECL_VM_TERMINATE, 4, 0);
+
+            let mut context: EclVmContext = core::mem::zeroed();
+            context.instruction = base as *mut EclVmInstruction;
+            context.difficultyMask = 0xff;
+            assert_eq!(context.Run(0.0), -1);
+            // 3 < 4 is true, so the branch is NOT taken and PUSH_INT 1 ran.
+            assert_eq!(context.stack.stackTop, 8);
+            assert_eq!(context.stack.data[4..8], 1i32.to_le_bytes());
+        }
+    }
+}

@@ -402,6 +402,23 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
   `STOP` + velocity/scale growth, `CreateVmVariant0` на пуле менеджера.
 - Проверка: `python check_rust_online.py --test` → exit=0 (библиотека+тесты).
 
+### Готово (батч 8 — EclVm.cpp полностью)
+
+- `EclVm.rs`: стек VM (`EclVmStackView::Push/Pop/PopWord/PopInt/PopFloat/
+  EnterFrame/LeaveFrame`), чтение/разрешение операндов (`ReadIntValue/ReadInt/
+  ReadFloatValue/ReadFloat/ResolveInt/ResolveFloat`), `StartSubroutine`,
+  `EclVmContext::Run` (все опкоды 0x00-0x57, FORMAT-traces, extended dispatch),
+  `EclVmScriptDatabase::AddScriptData/FindSubroutine`, `EclVmHost::Run/
+  SpawnThread/FindThread/StopAllThreads`, `EnemyRunEcl`, все ECL_VM_*
+  константы, хелперы `ecl_operand_*`.
+- Виртуальные хуки (`LoadPackage`, `ReadEclInt`, `ResolveEclInt`,
+  `ReadEclFloat`, `ResolveEclFloat`, `DispatchEclInstruction`) — заглушки
+  `todo!()` до порта EnemyEclDispatcher/Enemy.
+- Тесты: стек Push/Pop с конверсией типов, Enter/LeaveFrame, AddScriptData+
+  FindSubroutine на синтетическом SCPT, `Run` с PUSH_INT/ADD_INT/TERMINATE и
+  JUMP_IF_FALSE/LESS_INT.
+- Из `SptTest.rs` удалена заглушка `EclVmHost::Run`.
+
 ### Следующие шаги
 
 1. Батч 8 (ANM): draw-путь (`DrawInner`/`Draw*`/`SetRenderStateForVm*`/
@@ -479,7 +496,7 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
       EnemyMotion, EnemyPrimaryResources, ItemResources
 - [x] BulletTransform, BulletManager (`.hpp`+тела `.cpp`), BulletPoolCreation,
       BulletRuntime, BulletDraw, BulletLifecycle, BulletCancelArea
-- [~] EclVm (типы/enum/структуры из `EclVm.hpp`; `EclVm.cpp` ещё нет)
+- [~] EclVm (`.hpp` + `.cpp` полностью; виртуальные хуки хоста ждут Enemy.cpp)
 - [~] Enemy (все типы/enum/inline из `Enemy.hpp`; `Enemy.cpp`/`EnemyEclDispatcher.cpp` позже)
 - [~] EnemyGameState, EnemyCancel, ItemPowerDisplay (типы/заглушки; `.cpp` позже)
 - [~] ReplayManager (типы `.hpp`; `.cpp` позже)
