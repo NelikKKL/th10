@@ -2505,10 +2505,1253 @@ impl AnmRenderManagerView {
         }
     }
 
-    // AnmManager.cpp: AnmRenderManagerView::ExecuteScript (interpreter not ported yet).
+    // AnmManager.cpp: AnmRenderManagerView::ExecuteScript (target 0x0043EE30).
+    // TH10's complete variable-length ANM instruction interpreter.
     pub fn ExecuteScript(vm: *mut AnmVmView) -> i32 {
-        let _ = vm;
-        todo!("AnmManager.cpp: AnmRenderManagerView::ExecuteScript not ported yet")
+        if vm.is_null() {
+            return 1;
+        }
+        unsafe {
+            if (*vm).currentInstruction.is_null() {
+                return 1;
+            }
+            if (*vm).scriptDisabled() != 0 {
+                return 0;
+            }
+
+            let savedGameSpeed = g_AnmGameSpeed;
+            if (*vm).useUnitSpeed() != 0 {
+                g_AnmGameSpeed = 1.0f32;
+            }
+
+            'outer: loop {
+                if (*vm).pendingInterrupt != 0 {
+                    if !anm_handle_interrupt(vm) {
+                        break 'outer;
+                    }
+                    continue 'outer;
+                }
+
+                let ci = (*vm).currentInstruction;
+                if ci.is_null() {
+                    break 'outer;
+                }
+                if ((*ci).time as i32) > (*vm).scriptTimer.current {
+                    break 'outer;
+                }
+
+                let opcode = (*ci).opcode;
+                match opcode {
+                    ANM_OP_END | ANM_OP_DELETE | ANM_OP_STATIC => {
+                        if opcode == ANM_OP_END || opcode == ANM_OP_DELETE {
+                            (*vm).set_visible(0);
+                        }
+                        (*vm).currentInstruction = null_mut();
+                        g_AnmGameSpeed = savedGameSpeed;
+                        return 1;
+                    }
+                    ANM_OP_UNIT_SPEED => {
+                        let value = anm_get_int_var(vm, ci, 0);
+                        (*vm).set_useUnitSpeed(value as u32);
+                    }
+                    ANM_OP_CREATE_CHILD_88 => {
+                        let scriptIndex = anm_get_int_var(vm, ci, 0);
+                        let layer = (*vm).renderLayer;
+                        let anm = (*vm).anmFile;
+                        if !anm.is_null() {
+                            let mut childId = (*anm).CreateVmVariant0(scriptIndex, layer);
+                            anm_attach_script_child(vm, &mut childId);
+                        }
+                    }
+                    ANM_OP_CREATE_CHILD_91 => {
+                        let scriptIndex = anm_get_int_var(vm, ci, 0);
+                        let layer = (*vm).renderLayer;
+                        let anm = (*vm).anmFile;
+                        if !anm.is_null() {
+                            let mut childId = (*anm).CreateVmVariant2(scriptIndex, layer);
+                            anm_attach_script_child(vm, &mut childId);
+                        }
+                    }
+                    ANM_OP_CREATE_CHILD_90 => {
+                        let scriptIndex = anm_get_int_var(vm, ci, 0);
+                        let layer = (*vm).renderLayer;
+                        let anm = (*vm).anmFile;
+                        if !anm.is_null() {
+                            let mut childId = (*anm).CreateVmVariant1(scriptIndex, layer);
+                            anm_attach_script_child(vm, &mut childId);
+                        }
+                    }
+                    ANM_OP_CREATE_CHILD_92 => {
+                        let scriptIndex = anm_get_int_var(vm, ci, 0);
+                        let layer = (*vm).renderLayer;
+                        let anm = (*vm).anmFile;
+                        if !anm.is_null() {
+                            let mut childId = (*anm).CreateVmVariant3(scriptIndex, layer);
+                            anm_attach_script_child(vm, &mut childId);
+                        }
+                    }
+                    ANM_OP_SPRITE => {
+                        (*vm).set_visible(1);
+                        let anm = (*vm).anmFile;
+                        if !anm.is_null() {
+                            let spriteIndex = anm_get_int_var(vm, ci, 0);
+                            (*anm).SetSprite(vm, spriteIndex);
+                        }
+                        (*vm).timeOfLastSpriteSet = (*vm).scriptTimer.current;
+                    }
+                    ANM_OP_SCALE => {
+                        let x = anm_get_float_var(vm, ci, 0);
+                        let y = anm_get_float_var(vm, ci, 1);
+                        (*vm).scaleX = x;
+                        (*vm).scaleY = y;
+                        (*vm).set_updateScale(1);
+                    }
+                    ANM_OP_ALPHA1 => {
+                        let value = anm_get_int_var(vm, ci, 0) as u8;
+                        (*vm).primaryColor.set_alpha(value);
+                    }
+                    ANM_OP_COLOR1 => {
+                        let red = anm_get_int_var(vm, ci, 0) as u8;
+                        let green = anm_get_int_var(vm, ci, 1) as u8;
+                        let blue = anm_get_int_var(vm, ci, 2) as u8;
+                        (*vm).primaryColor.set_red(red);
+                        (*vm).primaryColor.set_green(green);
+                        (*vm).primaryColor.set_blue(blue);
+                    }
+                    ANM_OP_ALPHA2 => {
+                        let value = anm_get_int_var(vm, ci, 0) as u8;
+                        (*vm).secondaryColor.set_alpha(value);
+                    }
+                    ANM_OP_COLOR2 => {
+                        let red = anm_get_int_var(vm, ci, 0) as u8;
+                        let green = anm_get_int_var(vm, ci, 1) as u8;
+                        let blue = anm_get_int_var(vm, ci, 2) as u8;
+                        (*vm).secondaryColor.set_red(red);
+                        (*vm).secondaryColor.set_green(green);
+                        (*vm).secondaryColor.set_blue(blue);
+                    }
+                    ANM_OP_JUMP => {
+                        let targetTime = (*ci).args.jump.targetTime;
+                        let offset = (*ci).args.jump.scriptByteOffset;
+                        (*vm).scriptTimer.SetCurrent(targetTime);
+                        (*vm).currentInstruction = (*(*vm).beginningOfScript).AtByteOffset(offset);
+                        continue 'outer;
+                    }
+                    ANM_OP_JUMP_DEC => {
+                        let targetWord = anm_get_int_var_ptr(vm, ci, 0);
+                        *targetWord = (*targetWord as u32).wrapping_sub(1) as i32;
+                        if anm_get_int_var(vm, ci, 0) > 0 {
+                            let targetTime = (*ci).args.decrementJump.targetTime;
+                            let offset = (*ci).args.decrementJump.scriptByteOffset;
+                            (*vm).scriptTimer.SetCurrent(targetTime);
+                            (*vm).currentInstruction =
+                                (*(*vm).beginningOfScript).AtByteOffset(offset);
+                            continue 'outer;
+                        }
+                    }
+                    ANM_OP_FLIP_X => {
+                        let raw = (*vm).flags35C ^ (1u32 << 9);
+                        (*vm).flags35C = raw | 8u32;
+                        (*vm).scaleX *= -1.0f32;
+                    }
+                    ANM_OP_FLIP_Y => {
+                        let raw = (*vm).flags35C ^ (1u32 << 10);
+                        (*vm).flags35C = raw | 8u32;
+                        (*vm).scaleY *= -1.0f32;
+                    }
+                    ANM_OP_ROTATION => {
+                        let x = anm_get_float_var(vm, ci, 0);
+                        let y = anm_get_float_var(vm, ci, 1);
+                        let z = anm_get_float_var(vm, ci, 2);
+                        (*vm).rotation.x = x;
+                        (*vm).rotation.y = y;
+                        (*vm).rotation.z = z;
+                        (*vm).set_updateRotation(1);
+                    }
+                    ANM_OP_ANGULAR_VELOCITY => {
+                        let x = anm_get_float_var(vm, ci, 0);
+                        let y = anm_get_float_var(vm, ci, 1);
+                        let z = anm_get_float_var(vm, ci, 2);
+                        (*vm).angularVelocity.x = x;
+                        (*vm).angularVelocity.y = y;
+                        (*vm).angularVelocity.z = z;
+                        (*vm).set_updateRotation(1);
+                    }
+                    ANM_OP_SCALE_GROWTH => {
+                        let x = anm_get_float_var(vm, ci, 0);
+                        let y = anm_get_float_var(vm, ci, 1);
+                        (*vm).scaleGrowth.x = x;
+                        (*vm).scaleGrowth.y = y;
+                    }
+                    ANM_OP_ALPHA1_TIME_LINEAR => {
+                        let duration = anm_get_int_var(vm, ci, 1);
+                        let finalAlpha = (*ci).args.dwordState.value as u8;
+                        let initialAlpha = (*vm).primaryColor.alpha();
+                        (*vm).StartPrimaryAlphaInterpolation(
+                            duration,
+                            ANM_INTERPOLATION_LINEAR as u8,
+                            initialAlpha,
+                            finalAlpha,
+                        );
+                    }
+                    ANM_OP_BLEND_MODE => {
+                        let value = (*ci).args.dwordState.value as u32;
+                        (*vm).set_blendMode(value);
+                    }
+                    ANM_OP_POSITION => {
+                        let x = anm_get_float_var(vm, ci, 0);
+                        let y = anm_get_float_var(vm, ci, 1);
+                        let z = anm_get_float_var(vm, ci, 2);
+                        if (*vm).useAlternatePosition() == 0 {
+                            (*vm).position = AnmFloat3View::from_xyz(x, y, z);
+                        } else {
+                            (*vm).alternatePosition = AnmFloat3View::from_xyz(x, y, z);
+                        }
+                    }
+                    ANM_OP_NOP | ANM_OP_INTERRUPT_LABEL => {}
+                    ANM_OP_WAIT => {
+                        let value = anm_get_int_var(vm, ci, 0);
+                        (*vm).scriptTimer.Decrement(value);
+                    }
+                    ANM_OP_STOP_HIDE | ANM_OP_STOP => {
+                        if opcode == ANM_OP_STOP_HIDE {
+                            (*vm).set_visible(0);
+                        }
+                        if (*vm).pendingInterrupt == 0 {
+                            (*vm).set_stopped(1);
+                            (*vm).scriptTimer.Add(-1.0f32);
+                            break 'outer;
+                        }
+                        // Fall through to the interrupt handler at the loop top.
+                        continue 'outer;
+                    }
+                    ANM_OP_RETURN => {
+                        (*vm).scriptTimer = (*vm).interruptReturnTimer;
+                        (*vm).currentInstruction = (*vm).interruptReturnInstruction;
+                        continue 'outer;
+                    }
+                    ANM_OP_VISIBLE => {
+                        let value = (*ci).args.dwordState.value as u32;
+                        (*vm).set_visible(value);
+                    }
+                    ANM_OP_RENDER_STATE => {
+                        let a = (*ci).args.renderStateWords.stateA as u32;
+                        let b = (*ci).args.renderStateWords.stateB as u32;
+                        (*vm).set_renderStateA(a);
+                        (*vm).set_renderStateB(b);
+                    }
+                    ANM_OP_U_SCROLL => {
+                        let value = anm_get_float_var(vm, ci, 0);
+                        (*vm).uvScrollVelocityX = value;
+                    }
+                    ANM_OP_V_SCROLL => {
+                        let value = anm_get_float_var(vm, ci, 0);
+                        (*vm).uvScrollVelocityY = value;
+                    }
+                    ANM_OP_Z_WRITE_DISABLE => {
+                        let value = (*ci).args.dwordState.value as u32;
+                        (*vm).set_zWriteDisabled(value);
+                    }
+                    ANM_OP_FLAG13 => {
+                        let value = (*ci).args.dwordState.value as u32;
+                        (*vm).set_flag13(value);
+                    }
+                    ANM_OP_POINT_TEXTURE_FILTER => {
+                        let value = (*ci).args.dwordState.value as u32;
+                        (*vm).set_usePointTextureFilter(value);
+                    }
+                    ANM_OP_POSITION_TIME => {
+                        let duration = anm_get_int_var(vm, ci, 0);
+                        (*vm).positionInterpolation.duration = duration;
+                        (*vm).positionInterpolation.initialTangent = g_AnmZeroVector491C14;
+                        (*vm).positionInterpolation.finalTangent = g_AnmZeroVector491C14;
+                        (*vm).positionInterpolation.mode =
+                            (*ci).args.timedVectorMode.interpolationMode;
+                        if (*vm).useAlternatePosition() == 0 {
+                            (*vm).positionInterpolation.initial = (*vm).position;
+                        } else {
+                            (*vm).positionInterpolation.initial = (*vm).alternatePosition;
+                        }
+                        let fx = anm_get_timed_vector_float_var(vm, ci, 2);
+                        let fy = anm_get_timed_vector_float_var(vm, ci, 3);
+                        let fz = anm_get_timed_vector_float_var(vm, ci, 4);
+                        (*vm).positionInterpolation.r#final = AnmFloat3View::from_xyz(fx, fy, fz);
+                        (*vm).positionInterpolation.ResetTimer();
+                    }
+                    ANM_OP_COLOR1_TIME => {
+                        let initialColor = AnmColorView::from_channels(
+                            (*vm).primaryColor.blue(),
+                            (*vm).primaryColor.green(),
+                            (*vm).primaryColor.red(),
+                            0,
+                        );
+                        let finalBlue = anm_get_int_var(vm, ci, 4) as u8;
+                        let finalGreen = anm_get_int_var(vm, ci, 3) as u8;
+                        let finalRed = anm_get_int_var(vm, ci, 2) as u8;
+                        let finalColor =
+                            AnmColorView::from_channels(finalBlue, finalGreen, finalRed, 0);
+                        let duration = anm_get_int_var(vm, ci, 0);
+                        let mode = (*ci).args.timedInterpolation.interpolationMode;
+                        (*vm).StartPrimaryColorInterpolation(
+                            &initialColor,
+                            &finalColor,
+                            duration,
+                            mode,
+                        );
+                    }
+                    ANM_OP_ALPHA1_TIME => {
+                        let duration = anm_get_int_var(vm, ci, 0);
+                        let mode = (*ci).args.timedInterpolation.interpolationMode;
+                        let initialAlpha = (*vm).primaryColor.alpha();
+                        let finalAlpha = anm_get_int_var(vm, ci, 2) as u8;
+                        (*vm).StartPrimaryAlphaInterpolation(
+                            duration,
+                            mode,
+                            initialAlpha,
+                            finalAlpha,
+                        );
+                    }
+                    ANM_OP_COLOR2_TIME => {
+                        let initialColor = AnmColorView::from_channels(
+                            (*vm).secondaryColor.blue(),
+                            (*vm).secondaryColor.green(),
+                            (*vm).secondaryColor.red(),
+                            0,
+                        );
+                        let finalBlue = anm_get_int_var(vm, ci, 4) as u8;
+                        let finalGreen = anm_get_int_var(vm, ci, 3) as u8;
+                        let finalRed = anm_get_int_var(vm, ci, 2) as u8;
+                        let finalColor =
+                            AnmColorView::from_channels(finalBlue, finalGreen, finalRed, 0);
+                        let duration = anm_get_int_var(vm, ci, 0);
+                        let mode = (*ci).args.timedInterpolation.interpolationMode;
+                        (*vm).StartSecondaryColorInterpolation(
+                            &initialColor,
+                            &finalColor,
+                            duration,
+                            mode,
+                        );
+                    }
+                    ANM_OP_ALPHA2_TIME => {
+                        let duration = anm_get_int_var(vm, ci, 0);
+                        let mode = (*ci).args.timedInterpolation.interpolationMode;
+                        let initialAlpha = (*vm).secondaryColor.alpha();
+                        let finalAlpha = anm_get_int_var(vm, ci, 2) as u8;
+                        (*vm).StartSecondaryAlphaInterpolation(
+                            duration,
+                            mode,
+                            initialAlpha,
+                            finalAlpha,
+                        );
+                    }
+                    ANM_OP_ROTATION_TIME => {
+                        let fx = anm_get_timed_vector_float_var(vm, ci, 2);
+                        let fy = anm_get_timed_vector_float_var(vm, ci, 3);
+                        let fz = anm_get_timed_vector_float_var(vm, ci, 4);
+                        let finalRotation = AnmFloat3View::from_xyz(fx, fy, fz);
+                        let duration = anm_get_int_var(vm, ci, 0);
+                        (*vm).rotationInterpolation.duration = duration;
+                        (*vm).rotationInterpolation.initialTangent = g_AnmZeroVector491C14;
+                        (*vm).rotationInterpolation.finalTangent = g_AnmZeroVector491C14;
+                        (*vm).rotationInterpolation.mode =
+                            (*ci).args.timedVectorMode.interpolationMode;
+                        (*vm).rotationInterpolation.initial = (*vm).rotation;
+                        (*vm).rotationInterpolation.r#final = finalRotation;
+                        (*vm).rotationInterpolation.ResetTimer();
+                        (*vm).set_updateRotation(1);
+                    }
+                    ANM_OP_SCALE_TIME => {
+                        let fx = anm_get_float_var(vm, ci, 2);
+                        let fy = anm_get_float_var(vm, ci, 3);
+                        let finalScale = AnmFloat2View::from_xy(fx, fy);
+                        let initialScale = AnmFloat2View::from_xy((*vm).scaleX, (*vm).scaleY);
+                        let duration = anm_get_int_var(vm, ci, 0);
+                        let mode = (*ci).args.timedInterpolation.interpolationMode;
+                        (*vm).StartScaleInterpolation(duration, mode, &initialScale, &finalScale);
+                        (*vm).set_updateScale(1);
+                    }
+                    ANM_OP_RENDER_MODE => {
+                        let value = (*ci).args.dwordState.value as u32;
+                        (*vm).set_renderMode(value);
+                        if (*vm).renderMode() == 10 {
+                            (*vm).InitializePulsingRadialTrail();
+                        }
+                    }
+                    ANM_OP_COMMIT_POSITION => {
+                        (*vm).position = (*vm).positionOffset;
+                        (*vm).positionOffset.x = 0.0f32;
+                        (*vm).positionOffset.y = 0.0f32;
+                        (*vm).positionOffset.z = 0.0f32;
+                    }
+                    ANM_OP_ALLOC_VERTICES => {
+                        (*vm).set_renderMode(9);
+                        let count = anm_get_int_var(vm, ci, 0);
+                        let size = (count as u32 as usize)
+                            .wrapping_mul(core::mem::size_of::<AnmGeneratedVertexPairView>());
+                        let ptr = if size == 0 {
+                            null_mut()
+                        } else {
+                            let layout =
+                                std::alloc::Layout::from_size_align(size, 8).unwrap();
+                            std::alloc::alloc(layout) as *mut c_void
+                        };
+                        (*vm).generatedVertices = ptr;
+                    }
+                    ANM_OP_I_SET => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let value = anm_get_int_var(vm, ci, 1);
+                        *p = value;
+                    }
+                    ANM_OP_F_SET => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        let value = anm_get_float_var(vm, ci, 1);
+                        *p = value;
+                    }
+                    ANM_OP_I_SET_ADD => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let a = anm_get_int_var(vm, ci, 1);
+                        let b = anm_get_int_var(vm, ci, 2);
+                        *p = (a as u32).wrapping_add(b as u32) as i32;
+                    }
+                    ANM_OP_F_SET_ADD => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        let a = anm_get_float_var(vm, ci, 1);
+                        let b = anm_get_float_var(vm, ci, 2);
+                        *p = a + b;
+                    }
+                    ANM_OP_I_SET_SUB => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let a = anm_get_int_var(vm, ci, 1);
+                        let b = anm_get_int_var(vm, ci, 2);
+                        *p = (a as u32).wrapping_sub(b as u32) as i32;
+                    }
+                    ANM_OP_F_SET_SUB => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        let a = anm_get_float_var(vm, ci, 1);
+                        let b = anm_get_float_var(vm, ci, 2);
+                        *p = a - b;
+                    }
+                    ANM_OP_I_SET_MUL => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let a = anm_get_int_var(vm, ci, 1);
+                        let b = anm_get_int_var(vm, ci, 2);
+                        *p = (a as u32).wrapping_mul(b as u32) as i32;
+                    }
+                    ANM_OP_F_SET_MUL => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        let a = anm_get_float_var(vm, ci, 1);
+                        let b = anm_get_float_var(vm, ci, 2);
+                        *p = a * b;
+                    }
+                    ANM_OP_I_SET_DIV => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let a = anm_get_int_var(vm, ci, 1);
+                        let b = anm_get_int_var(vm, ci, 2);
+                        *p = a / b;
+                    }
+                    ANM_OP_F_SET_DIV => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        let a = anm_get_float_var(vm, ci, 1);
+                        let b = anm_get_float_var(vm, ci, 2);
+                        *p = a / b;
+                    }
+                    ANM_OP_I_SET_MOD => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let a = anm_get_int_var(vm, ci, 1);
+                        let b = anm_get_int_var(vm, ci, 2);
+                        *p = a % b;
+                    }
+                    ANM_OP_F_SET_MOD => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        let a = anm_get_float_var(vm, ci, 1);
+                        let b = anm_get_float_var(vm, ci, 2);
+                        *p = a % b;
+                    }
+                    ANM_OP_I_ADD => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let rhs = anm_get_int_var(vm, ci, 1);
+                        *p = (*p as u32).wrapping_add(rhs as u32) as i32;
+                    }
+                    ANM_OP_F_ADD => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p += anm_get_float_var(vm, ci, 1);
+                    }
+                    ANM_OP_I_SUB => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let rhs = anm_get_int_var(vm, ci, 1);
+                        *p = (*p as u32).wrapping_sub(rhs as u32) as i32;
+                    }
+                    ANM_OP_F_SUB => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p -= anm_get_float_var(vm, ci, 1);
+                    }
+                    ANM_OP_I_MUL => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let rhs = anm_get_int_var(vm, ci, 1);
+                        *p = (*p as u32).wrapping_mul(rhs as u32) as i32;
+                    }
+                    ANM_OP_F_MUL => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p *= anm_get_float_var(vm, ci, 1);
+                    }
+                    ANM_OP_I_DIV => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        *p /= anm_get_int_var(vm, ci, 1);
+                    }
+                    ANM_OP_F_DIV => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p /= anm_get_float_var(vm, ci, 1);
+                    }
+                    ANM_OP_I_MOD => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        *p %= anm_get_int_var(vm, ci, 1);
+                    }
+                    ANM_OP_F_MOD => {
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        let a = anm_get_float_var(vm, ci, 0);
+                        let b = anm_get_float_var(vm, ci, 1);
+                        *p = a % b;
+                    }
+                    ANM_OP_I_SET_RANDOM => {
+                        let p = anm_get_int_var_ptr(vm, ci, 0);
+                        let range = anm_get_int_var(vm, ci, 1) as u32;
+                        let value = if (*vm).useAlternateRng() != 0 {
+                            AnmRandomU32InRange(&mut crate::Rng::g_AlternateRngView, range)
+                        } else {
+                            AnmRandomU32InRange(&mut crate::Rng::g_RngView, range)
+                        };
+                        *p = value as i32;
+                    }
+                    ANM_OP_F_SET_RANDOM => {
+                        let base = anm_get_float_var(vm, ci, 1);
+                        let randomValue = if (*vm).useAlternateRng() != 0 {
+                            base * crate::Rng::g_AlternateRngView.GetRandomF32()
+                        } else {
+                            base * crate::Rng::g_RngView.GetRandomF32()
+                        };
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p = randomValue;
+                    }
+                    ANM_OP_F_SIN => {
+                        let value = anm_get_float_var(vm, ci, 1);
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p = value.sin();
+                    }
+                    ANM_OP_F_COS => {
+                        let value = anm_get_float_var(vm, ci, 1);
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p = value.cos();
+                    }
+                    ANM_OP_F_TAN => {
+                        let value = anm_get_float_var(vm, ci, 1);
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p = value.tan();
+                    }
+                    ANM_OP_F_ACOS => {
+                        let value = anm_get_float_var(vm, ci, 1);
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p = value.acos();
+                    }
+                    ANM_OP_F_ATAN => {
+                        let value = anm_get_float_var(vm, ci, 1);
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p = value.atan();
+                    }
+                    ANM_OP_NORMALIZE_ANGLE => {
+                        let value = anm_get_float_var(vm, ci, 0);
+                        let p = anm_get_float_var_ptr(vm, ci, 0);
+                        *p = AddNormalizeAngle(value, 0.0f32);
+                    }
+                    ANM_OP_FLAG28 => {
+                        let value = (*ci).args.byteState.value as u32;
+                        (*vm).set_flag28(value);
+                    }
+                    ANM_OP_RENDER_LAYER => {
+                        (*vm).renderLayer = (*ci).args.byteState.value as u32;
+                    }
+                    ANM_OP_USE_SECONDARY_COLOR => {
+                        let value = (*ci).args.byteState.value as u32;
+                        (*vm).set_useSecondaryColor(value);
+                    }
+                    ANM_OP_FLAG27 => {
+                        let value = (*ci).args.byteState.value as u32;
+                        (*vm).set_flag27(value);
+                    }
+                    ANM_OP_ALTERNATE_RNG => {
+                        let value = (*ci).args.byteState.value as u32;
+                        (*vm).set_useAlternateRng(value);
+                    }
+                    ANM_OP_I_JUMP_EQ | ANM_OP_F_JUMP_EQ | ANM_OP_I_JUMP_NE
+                    | ANM_OP_F_JUMP_NE | ANM_OP_I_JUMP_LT | ANM_OP_F_JUMP_LT
+                    | ANM_OP_I_JUMP_LE | ANM_OP_F_JUMP_LE | ANM_OP_I_JUMP_GT
+                    | ANM_OP_F_JUMP_GT | ANM_OP_I_JUMP_GE | ANM_OP_F_JUMP_GE => {
+                        let take = match opcode {
+                            ANM_OP_I_JUMP_EQ => {
+                                anm_get_int_var(vm, ci, 0) == anm_get_int_var(vm, ci, 1)
+                            }
+                            ANM_OP_F_JUMP_EQ => {
+                                anm_get_float_var(vm, ci, 0) == anm_get_float_var(vm, ci, 1)
+                            }
+                            ANM_OP_I_JUMP_NE => {
+                                anm_get_int_var(vm, ci, 0) != anm_get_int_var(vm, ci, 1)
+                            }
+                            ANM_OP_F_JUMP_NE => {
+                                anm_get_float_var(vm, ci, 0) != anm_get_float_var(vm, ci, 1)
+                            }
+                            ANM_OP_I_JUMP_LT => {
+                                anm_get_int_var(vm, ci, 0) < anm_get_int_var(vm, ci, 1)
+                            }
+                            ANM_OP_F_JUMP_LT => {
+                                anm_get_float_var(vm, ci, 0) < anm_get_float_var(vm, ci, 1)
+                            }
+                            ANM_OP_I_JUMP_LE => {
+                                anm_get_int_var(vm, ci, 0) <= anm_get_int_var(vm, ci, 1)
+                            }
+                            ANM_OP_F_JUMP_LE => {
+                                anm_get_float_var(vm, ci, 0) <= anm_get_float_var(vm, ci, 1)
+                            }
+                            ANM_OP_I_JUMP_GT => {
+                                anm_get_int_var(vm, ci, 0) > anm_get_int_var(vm, ci, 1)
+                            }
+                            ANM_OP_F_JUMP_GT => {
+                                anm_get_float_var(vm, ci, 0) > anm_get_float_var(vm, ci, 1)
+                            }
+                            ANM_OP_I_JUMP_GE => {
+                                anm_get_int_var(vm, ci, 0) >= anm_get_int_var(vm, ci, 1)
+                            }
+                            ANM_OP_F_JUMP_GE => {
+                                anm_get_float_var(vm, ci, 0) >= anm_get_float_var(vm, ci, 1)
+                            }
+                            _ => false,
+                        };
+                        if take {
+                            let targetTime = (*ci).args.conditionalJump.targetTime;
+                            let offset = (*ci).args.conditionalJump.scriptByteOffset;
+                            (*vm).scriptTimer.SetCurrent(targetTime);
+                            (*vm).currentInstruction =
+                                (*(*vm).beginningOfScript).AtByteOffset(offset);
+                            continue 'outer;
+                        }
+                    }
+                    _ => {}
+                }
+
+                (*vm).currentInstruction = (*ci).Next();
+            }
+
+            // stop: frame-end updates (angular velocity, scale growth, UV scroll,
+            // flag13 offset, interpolations, generated radial vertices).
+            if (*vm).angularVelocity.x != 0.0f32 {
+                (*vm).rotation.x = AddNormalizeAngle(
+                    (*vm).rotation.x,
+                    g_AnmGameSpeed * (*vm).angularVelocity.x,
+                );
+                (*vm).set_updateRotation(1);
+            }
+            if (*vm).angularVelocity.y != 0.0f32 {
+                (*vm).rotation.y = AddNormalizeAngle(
+                    (*vm).rotation.y,
+                    g_AnmGameSpeed * (*vm).angularVelocity.y,
+                );
+                (*vm).set_updateRotation(1);
+            }
+            if (*vm).angularVelocity.z != 0.0f32 {
+                (*vm).rotation.z = AddNormalizeAngle(
+                    (*vm).rotation.z,
+                    g_AnmGameSpeed * (*vm).angularVelocity.z,
+                );
+                (*vm).set_updateRotation(1);
+            }
+
+            if (*vm).scaleGrowth.y != 0.0f32 {
+                (*vm).scaleY += g_AnmGameSpeed * (*vm).scaleGrowth.y;
+                (*vm).set_updateScale(1);
+            }
+            if (*vm).scaleGrowth.x != 0.0f32 {
+                (*vm).scaleX += g_AnmGameSpeed * (*vm).scaleGrowth.x;
+                (*vm).set_updateScale(1);
+                (*vm).set_updateRotation(1);
+            }
+
+            (*vm).uvScrollX += g_AnmGameSpeed * (*vm).uvScrollVelocityX;
+            if (*vm).uvScrollX >= 1.0f32 {
+                (*vm).uvScrollX -= 1.0f32;
+            } else if (*vm).uvScrollX < 0.0f32 {
+                (*vm).uvScrollX += 1.0f32;
+            }
+            (*vm).uvScrollY += g_AnmGameSpeed * (*vm).uvScrollVelocityY;
+            if (*vm).uvScrollY >= 1.0f32 {
+                (*vm).uvScrollY -= 1.0f32;
+            } else if (*vm).uvScrollY < 0.0f32 {
+                (*vm).uvScrollY += 1.0f32;
+            }
+
+            if (*vm).flag13() != 0 {
+                (*vm).positionOffset += g_AnmPositionOffsetDelta;
+            }
+
+            if (*vm).positionInterpolation.duration != 0 {
+                let mut value = AnmFloat3View::new();
+                let evaluated = (*vm).positionInterpolation.Evaluate(&mut value);
+                if (*vm).useAlternatePosition() == 0 {
+                    (*vm).position = *evaluated;
+                } else {
+                    (*vm).alternatePosition = *evaluated;
+                }
+            }
+            if (*vm).primaryColorInterpolation.duration != 0 {
+                let value = (*vm).primaryColorInterpolation.Evaluate();
+                (*vm).primaryColor.set_red(value.z as u8);
+                (*vm).primaryColor.set_green(value.y as u8);
+                (*vm).primaryColor.set_blue(value.x as u8);
+            }
+            if (*vm).primaryAlphaInterpolation.duration != 0 {
+                let value = (*vm).primaryAlphaInterpolation.Evaluate() as u8;
+                (*vm).primaryColor.set_alpha(value);
+            }
+            if (*vm).scaleInterpolation.duration != 0 {
+                let mut value = AnmFloat2View::new();
+                let evaluated = (*vm).scaleInterpolation.Evaluate(&mut value);
+                (*vm).scaleX = (*evaluated).x;
+                (*vm).scaleY = (*evaluated).y;
+                (*vm).set_updateScale(1);
+            }
+            if (*vm).rotationInterpolation.duration != 0 {
+                let mut value = AnmFloat3View::new();
+                let evaluated = (*vm).rotationInterpolation.Evaluate(&mut value);
+                (*vm).rotation = *evaluated;
+                (*vm).set_updateRotation(1);
+            }
+            if (*vm).secondaryColorInterpolation.duration != 0 {
+                let value = (*vm).secondaryColorInterpolation.Evaluate();
+                (*vm).secondaryColor.set_red(value.z as u8);
+                (*vm).secondaryColor.set_green(value.y as u8);
+                (*vm).secondaryColor.set_blue(value.x as u8);
+            }
+            if (*vm).secondaryAlphaInterpolation.duration != 0 {
+                let value = (*vm).secondaryAlphaInterpolation.Evaluate() as u8;
+                (*vm).secondaryColor.set_alpha(value);
+            }
+
+            if (*vm).renderMode() == 9
+                && !(*vm).generatedVertices.is_null()
+                && !(*vm).loadedSprite.is_null()
+            {
+                let vertexCount = (*vm).intVar0;
+                let mut angleValue = (*vm).rotation.z;
+                let countMinusOne = anm_signed_count_minus_one(vertexCount);
+                let angle = 6.2831855f32 / countMinusOne as f32;
+                let verticesBase = (*vm).generatedVertices as *mut AnmRenderVertexView;
+                let mut vertex = verticesBase;
+                let mut textureV = 0.0f32;
+                let textureStep = (*vm).intVar1 as f32 / countMinusOne as f32;
+
+                let mut vertexIndex: i32 = 0;
+                while vertexIndex < countMinusOne {
+                    (*vertex).rhw = 1.0f32;
+                    (*vertex).set_color((*vm).primaryColor.raw());
+                    (*vertex).set_u((*(*vm).loadedSprite).uStart + (*vm).uvScrollX);
+                    (*vertex).set_v(textureV + (*vm).uvScrollY);
+                    anm_script_vector_from_angle_magnitude(
+                        vertex,
+                        angleValue,
+                        (*vm).scaleX * 0.5f32 + (*vm).scaleY,
+                    );
+                    (*vertex).z = 0.0f32;
+                    (*vertex).x += (*vm).position.x + (*vm).positionOffset.x;
+                    (*vertex).y += (*vm).position.y + (*vm).positionOffset.y;
+                    (*vertex).z += (*vm).position.z + (*vm).positionOffset.z;
+                    vertex = vertex.add(1);
+
+                    (*vertex).rhw = 1.0f32;
+                    (*vertex).set_color((*vm).primaryColor.raw());
+                    (*vertex).set_u((*(*vm).loadedSprite).uEnd + (*vm).uvScrollX);
+                    (*vertex).set_v(textureV + (*vm).uvScrollY);
+                    anm_script_vector_from_angle_magnitude(
+                        vertex,
+                        angleValue,
+                        (*vm).scaleY - (*vm).scaleX * 0.5f32,
+                    );
+                    (*vertex).z = 0.0f32;
+                    let translation = AnmFloat3View::from_xyz(
+                        (*vm).position.x + (*vm).positionOffset.x,
+                        (*vm).position.y + (*vm).positionOffset.y,
+                        (*vm).position.z + (*vm).positionOffset.z,
+                    );
+                    (*vertex).x += translation.x;
+                    (*vertex).y += translation.y;
+                    (*vertex).z += translation.z;
+                    vertex = vertex.add(1);
+
+                    textureV += textureStep;
+                    angleValue = AddNormalizeAngle(angleValue, angle);
+                    vertexIndex = (vertexIndex as u32).wrapping_add(1) as i32;
+                }
+
+                *vertex = *verticesBase;
+                (*vertex).set_v(textureV + (*vm).uvScrollY);
+                let secondDestination = anm_vertex_at_word(vertex, 1u32);
+                let secondSource = anm_vertex_at_word(verticesBase, 1u32);
+                *secondDestination = *secondSource;
+                (*secondDestination).set_v(textureV + (*vm).uvScrollY);
+            }
+
+            (*vm).scriptTimer.Tick();
+            g_AnmGameSpeed = savedGameSpeed;
+            0
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AnmManager.cpp: ExecuteScript helpers (target 0x0043EE30)
+// ---------------------------------------------------------------------------
+
+#[inline]
+fn anm_signed_count_minus_one(count: i32) -> i32 {
+    (count as u32).wrapping_sub(1) as i32
+}
+
+#[inline]
+fn anm_vertex_at_word(base: *mut AnmRenderVertexView, index: u32) -> *mut AnmRenderVertexView {
+    let stride = core::mem::size_of::<AnmRenderVertexView>() as u32;
+    (base as *mut u8).wrapping_add(index.wrapping_mul(stride) as usize)
+        as *mut AnmRenderVertexView
+}
+
+#[inline]
+unsafe fn anm_script_vector_from_angle_magnitude(
+    vertex: *mut AnmRenderVertexView,
+    angle: f32,
+    magnitude: f32,
+) {
+    (*vertex).x = angle.cos() * magnitude;
+    (*vertex).y = angle.sin() * magnitude;
+}
+
+#[inline]
+unsafe fn anm_get_int_var(
+    vm: *mut AnmVmView,
+    ci: *mut AnmRawInstructionView,
+    arg: usize,
+) -> i32 {
+    let raw = (*ci).args.scalarArgs[arg].integer;
+    if ((*ci).variableMask as u32 & (1u32 << arg)) != 0 {
+        (*vm).GetIntVar(raw)
+    } else {
+        raw
+    }
+}
+
+#[inline]
+unsafe fn anm_get_float_var(
+    vm: *mut AnmVmView,
+    ci: *mut AnmRawInstructionView,
+    arg: usize,
+) -> f32 {
+    let raw = (*ci).args.scalarArgs[arg].real;
+    if ((*ci).variableMask as u32 & (1u32 << arg)) != 0 {
+        (*vm).GetFloatVar(raw)
+    } else {
+        raw
+    }
+}
+
+#[inline]
+unsafe fn anm_get_timed_vector_float_var(
+    vm: *mut AnmVmView,
+    ci: *mut AnmRawInstructionView,
+    arg: usize,
+) -> f32 {
+    let raw = (*ci).args.timedVectorTarget.target[arg - 2].real;
+    if ((*ci).variableMask as u32 & (1u32 << arg)) != 0 {
+        (*vm).GetFloatVar(raw)
+    } else {
+        raw
+    }
+}
+
+#[inline]
+unsafe fn anm_get_int_var_ptr(
+    vm: *mut AnmVmView,
+    ci: *mut AnmRawInstructionView,
+    arg: usize,
+) -> *mut i32 {
+    let base = core::ptr::addr_of_mut!((*ci).args) as *mut u8;
+    let word = base.add(arg * 4) as *mut i32;
+    (*vm).GetIntVarPtr(word, (*ci).variableMask, arg as u32)
+}
+
+#[inline]
+unsafe fn anm_get_float_var_ptr(
+    vm: *mut AnmVmView,
+    ci: *mut AnmRawInstructionView,
+    arg: usize,
+) -> *mut f32 {
+    let base = core::ptr::addr_of_mut!((*ci).args) as *mut u8;
+    let word = base.add(arg * 4) as *mut f32;
+    (*vm).GetFloatVarPtr(word, (*ci).variableMask, arg as u32)
+}
+
+unsafe fn anm_handle_interrupt(vm: *mut AnmVmView) -> bool {
+    let mut cursor = (*vm).beginningOfScript;
+    let mut fallback: *mut AnmRawInstructionView = null_mut();
+    loop {
+        if (*cursor).opcode == ANM_OP_INTERRUPT_LABEL
+            && (*vm).pendingInterrupt as i32 == (*cursor).args.interruptLabel.labelId
+        {
+            break;
+        }
+        if (*cursor).opcode == ANM_OP_END {
+            break;
+        }
+        if (*cursor).opcode == ANM_OP_INTERRUPT_LABEL
+            && (*cursor).args.interruptLabel.labelId == -1
+        {
+            fallback = cursor;
+        }
+        cursor = (*cursor).Next();
+    }
+    (*vm).pendingInterrupt = 0;
+    (*vm).set_stopped(0);
+    if (*cursor).opcode != ANM_OP_INTERRUPT_LABEL {
+        if fallback.is_null() {
+            (*vm).scriptTimer.Add(-1.0f32);
+            return false;
+        }
+        cursor = fallback;
+    }
+    (*vm).interruptReturnTimer = (*vm).scriptTimer;
+    (*vm).interruptReturnInstruction = (*vm).currentInstruction;
+    (*vm).scriptTimer.SetCurrent((*cursor).time as i32);
+    (*vm).currentInstruction = (*cursor).Next();
+    (*vm).set_visible(1);
+    true
+}
+
+unsafe fn anm_attach_script_child(vm: *mut AnmVmView, child_id: &mut AnmVmIdView) {
+    let child = child_id.GetVm();
+    if child.is_null() {
+        return;
+    }
+    let child_node = core::ptr::addr_of_mut!((*child).layerNode);
+    (*vm).layerNode.InsertAfter(child_node);
+    (*child).alternatePosition = (*vm).position;
+    (*child).positionOffset = (*vm).positionOffset;
+}
+
+// ---------------------------------------------------------------------------
+// AnmManager.cpp: AnmLoadedView::CreateVm* factories and pulsing radial stub
+// ---------------------------------------------------------------------------
+
+unsafe fn anm_load_primary_back_vm(
+    resource: *mut AnmLoadedView,
+    scriptIndex: i32,
+    renderLayer: u32,
+) -> *mut AnmVmView {
+    let manager = g_AnmRenderManagerView;
+    if manager.is_null() {
+        return null_mut();
+    }
+    let vm = (*manager).AllocateVm();
+    if vm.is_null() {
+        return null_mut();
+    }
+    (*vm).renderLayer = renderLayer;
+    (*vm).flags35C |= 0x4000_0000u32;
+    (*resource).InitializeVm(vm, scriptIndex);
+    vm
+}
+
+impl AnmLoadedView {
+    pub fn CreateVmVariant0(&mut self, scriptIndex: i32, renderLayer: u32) -> AnmVmIdView {
+        unsafe {
+            let vm = anm_load_primary_back_vm(core::ptr::from_mut(self), scriptIndex, renderLayer);
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() || vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            (*manager).AddVmVariant0(vm)
+        }
+    }
+
+    pub fn CreateVmVariant1(&mut self, scriptIndex: i32, renderLayer: u32) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            (*vm).renderLayer = renderLayer;
+            (*vm).flags35C |= 0x4000_0000u32;
+            self.InitializeVm(vm, scriptIndex);
+            (*manager).AddVmVariant1(vm)
+        }
+    }
+
+    pub fn CreateVmVariant2(&mut self, scriptIndex: i32, renderLayer: u32) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            (*vm).renderLayer = renderLayer;
+            (*vm).flags35C |= 0x4000_0000u32;
+            self.InitializeVm(vm, scriptIndex);
+            (*manager).AddVmVariant2(vm)
+        }
+    }
+
+    pub fn CreateVmVariant3(&mut self, scriptIndex: i32, renderLayer: u32) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            (*vm).renderLayer = renderLayer;
+            (*vm).flags35C |= 0x4000_0000u32;
+            self.InitializeVm(vm, scriptIndex);
+            (*manager).AddVmVariant3(vm)
+        }
+    }
+
+    pub fn CreateVmAtScreenVariant0(
+        &mut self,
+        scriptIndex: i32,
+        position: *const AnmFloat3View,
+    ) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            (*vm).flags35C |= 0x4000_0000u32;
+            (*vm).renderLayer = 0;
+            (*vm).positionOffset = *position;
+            crate::AnmLoadedStartScript::StartAnmLoadedScript(
+                core::ptr::from_mut(self),
+                vm,
+                scriptIndex,
+            );
+            (*manager).AddVmVariant0(vm)
+        }
+    }
+
+    pub fn CreateVmAtWorldVariant0(
+        &mut self,
+        scriptIndex: i32,
+        position: *const AnmFloat3View,
+    ) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            let flags = (*vm).flags35C;
+            (*vm).renderLayer = 0;
+            (*vm).flags35C = flags | 0x4000_0000u32;
+            (*vm).positionOffset.x = (*position).x + 224.0f32;
+            (*vm).positionOffset.y = (*position).y + 16.0f32;
+            (*vm).positionOffset.z = (*position).z;
+            crate::AnmLoadedStartScript::StartAnmLoadedScript(
+                core::ptr::from_mut(self),
+                vm,
+                scriptIndex,
+            );
+            (*manager).AddVmVariant0(vm)
+        }
+    }
+
+    pub fn CreateVmAtScreenVariant1(
+        &mut self,
+        scriptIndex: i32,
+        position: *const AnmFloat3View,
+    ) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            (*vm).flags35C |= 0x4000_0000u32;
+            (*vm).renderLayer = 0;
+            (*vm).positionOffset = *position;
+            crate::AnmLoadedStartScript::StartAnmLoadedScript(
+                core::ptr::from_mut(self),
+                vm,
+                scriptIndex,
+            );
+            (*manager).AddVmVariant1(vm)
+        }
+    }
+
+    pub fn CreateVmAtWorldVariant1(
+        &mut self,
+        scriptIndex: i32,
+        position: *const AnmFloat3View,
+    ) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            let flags = (*vm).flags35C;
+            (*vm).renderLayer = 0;
+            (*vm).flags35C = flags | 0x4000_0000u32;
+            (*vm).positionOffset.x = (*position).x + 224.0f32;
+            (*vm).positionOffset.y = (*position).y + 16.0f32;
+            (*vm).positionOffset.z = (*position).z;
+            crate::AnmLoadedStartScript::StartAnmLoadedScript(
+                core::ptr::from_mut(self),
+                vm,
+                scriptIndex,
+            );
+            (*manager).AddVmVariant1(vm)
+        }
+    }
+
+    pub fn CreateVmAtScreenVariant2(
+        &mut self,
+        scriptIndex: i32,
+        position: *const AnmFloat3View,
+    ) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            (*vm).flags35C |= 0x4000_0000u32;
+            (*vm).renderLayer = 0;
+            (*vm).positionOffset = *position;
+            crate::AnmLoadedStartScript::StartAnmLoadedScript(
+                core::ptr::from_mut(self),
+                vm,
+                scriptIndex,
+            );
+            (*manager).AddVmVariant2(vm)
+        }
+    }
+
+    pub fn CreateVmAtWorldVariant2(
+        &mut self,
+        scriptIndex: i32,
+        position: *const AnmFloat3View,
+    ) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            let flags = (*vm).flags35C;
+            (*vm).renderLayer = 0;
+            (*vm).flags35C = flags | 0x4000_0000u32;
+            (*vm).positionOffset.x = (*position).x + 224.0f32;
+            (*vm).positionOffset.y = (*position).y + 16.0f32;
+            (*vm).positionOffset.z = (*position).z;
+            crate::AnmLoadedStartScript::StartAnmLoadedScript(
+                core::ptr::from_mut(self),
+                vm,
+                scriptIndex,
+            );
+            (*manager).AddVmVariant2(vm)
+        }
+    }
+
+    pub fn CreateVmAtScreenVariant3(
+        &mut self,
+        scriptIndex: i32,
+        position: *const AnmFloat3View,
+    ) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            (*vm).flags35C |= 0x4000_0000u32;
+            (*vm).renderLayer = 0;
+            (*vm).positionOffset = *position;
+            crate::AnmLoadedStartScript::StartAnmLoadedScript(
+                core::ptr::from_mut(self),
+                vm,
+                scriptIndex,
+            );
+            (*manager).AddVmVariant3(vm)
+        }
+    }
+
+    pub fn CreateVmAtWorldVariant3(
+        &mut self,
+        scriptIndex: i32,
+        position: *const AnmFloat3View,
+    ) -> AnmVmIdView {
+        unsafe {
+            let manager = g_AnmRenderManagerView;
+            if manager.is_null() {
+                return AnmVmIdView::new();
+            }
+            let vm = (*manager).AllocateVm();
+            if vm.is_null() {
+                return AnmVmIdView::new();
+            }
+            let flags = (*vm).flags35C;
+            (*vm).renderLayer = 0;
+            (*vm).flags35C = flags | 0x4000_0000u32;
+            (*vm).positionOffset.x = (*position).x + 224.0f32;
+            (*vm).positionOffset.y = (*position).y + 16.0f32;
+            (*vm).positionOffset.z = (*position).z;
+            crate::AnmLoadedStartScript::StartAnmLoadedScript(
+                core::ptr::from_mut(self),
+                vm,
+                scriptIndex,
+            );
+            (*manager).AddVmVariant3(vm)
+        }
+    }
+}
+
+impl AnmVmView {
+    // AnmManager.cpp: AnmVmView::InitializePulsingRadialTrail (not ported yet;
+    // called only by ANM_OP_RENDER_MODE == 10).
+    pub fn InitializePulsingRadialTrail(&mut self) -> i32 {
+        todo!("AnmManager.cpp: AnmVmView::InitializePulsingRadialTrail not ported yet")
     }
 }
 
@@ -4644,6 +5887,187 @@ mod tests {
 
             g_AnmRenderManagerView = saved;
             assert_eq!((*m).RemoveVm(vm), 0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod executescript_tests {
+    use super::*;
+    use crate::Platform::g_PlatformTestLock;
+
+    fn make_instr(
+        opcode: i16,
+        size: u16,
+        time: i16,
+        variableMask: u16,
+        words: [i32; 10],
+    ) -> AnmRawInstructionView {
+        AnmRawInstructionView {
+            opcode,
+            size,
+            time,
+            variableMask,
+            args: AnmRawInstructionArgsView { intArgs: words },
+        }
+    }
+
+    fn zeroed_vm() -> AnmVmView {
+        unsafe { core::mem::zeroed() }
+    }
+
+    fn setup_vm(vm: &mut AnmVmView, script: *mut AnmRawInstructionView) {
+        vm.beginningOfScript = script;
+        vm.currentInstruction = script;
+        vm.scriptTimer.current = 0;
+        vm.scriptTimer.previous = 0;
+        vm.scriptTimer.subframe = 0.0;
+        vm.scriptTimer.scale = unsafe { core::ptr::addr_of_mut!(g_AnmGameSpeed) };
+        vm.scriptTimer.flags = 1;
+    }
+
+    #[test]
+    fn i_set_variable_then_end() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut instrs = [
+            make_instr(
+                ANM_OP_I_SET,
+                12,
+                0,
+                0b0001,
+                [ANM_VAR_I0, 7, 0, 0, 0, 0, 0, 0, 0, 0],
+            ),
+            make_instr(ANM_OP_END, 4, 1, 0, [0; 10]),
+        ];
+        let mut vm = zeroed_vm();
+        setup_vm(&mut vm, instrs.as_mut_ptr());
+        let script = instrs.as_mut_ptr();
+
+        // First call executes I_SET, stops before END (time 1 > current 0),
+        // then ticks the script timer to current=1.
+        assert_eq!(AnmRenderManagerView::ExecuteScript(&mut vm), 0);
+        assert_eq!(vm.intVar0, 7);
+        assert_eq!(vm.scriptTimer.current, 1);
+        assert_eq!(vm.currentInstruction, unsafe { script.add(1) });
+
+        // Second call executes END: visible cleared, instruction pointer nulled.
+        assert_eq!(AnmRenderManagerView::ExecuteScript(&mut vm), 1);
+        assert_eq!(vm.visible(), 0);
+        assert!(vm.currentInstruction.is_null());
+    }
+
+    #[test]
+    fn position_scale_and_wait_ops() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut instrs = [
+            // ANM_OP_POSITION: x=10.0, y=20.0, z=30.0 (literal floats).
+            make_instr(
+                ANM_OP_POSITION,
+                16,
+                0,
+                0,
+                [
+                    10.0f32.to_bits() as i32,
+                    20.0f32.to_bits() as i32,
+                    30.0f32.to_bits() as i32,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                ],
+            ),
+            make_instr(
+                ANM_OP_SCALE,
+                12,
+                0,
+                0,
+                [2.0f32.to_bits() as i32, 4.0f32.to_bits() as i32, 0, 0, 0, 0, 0, 0, 0, 0],
+            ),
+            make_instr(ANM_OP_WAIT, 8, 0, 0, [2, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            make_instr(ANM_OP_END, 4, 0, 0, [0; 10]),
+        ];
+        let mut vm = zeroed_vm();
+        setup_vm(&mut vm, instrs.as_mut_ptr());
+        let script = instrs.as_mut_ptr();
+
+        // POSITION, SCALE run at time 0, WAIT decrements the timer by 2 and
+        // loops until the timer reaches the following instructions' time 0.
+        assert_eq!(AnmRenderManagerView::ExecuteScript(&mut vm), 0);
+        assert_eq!(vm.position.x, 10.0);
+        assert_eq!(vm.position.y, 20.0);
+        assert_eq!(vm.position.z, 30.0);
+        assert_eq!(vm.scaleX, 2.0);
+        assert_eq!(vm.scaleY, 4.0);
+        assert_eq!(vm.updateScale(), 1);
+        assert_eq!(vm.currentInstruction, unsafe { script.add(3) });
+
+        // WAIT moved the timer to -2; the end-of-frame Tick advances it by one.
+        // A second call only ticks to 0 and still does not execute END (0 > -1).
+        assert_eq!(AnmRenderManagerView::ExecuteScript(&mut vm), 0);
+        assert_eq!(vm.currentInstruction, unsafe { script.add(3) });
+
+        // Third call: timer is 0, END executes.
+        assert_eq!(AnmRenderManagerView::ExecuteScript(&mut vm), 1);
+        assert!(vm.currentInstruction.is_null());
+    }
+
+    #[test]
+    fn stop_sets_stopped_and_ticks_velocity() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut instrs = [
+            make_instr(ANM_OP_STOP, 4, 0, 0, [0; 10]),
+        ];
+        let mut vm = zeroed_vm();
+        setup_vm(&mut vm, instrs.as_mut_ptr());
+        vm.angularVelocity.x = 0.5;
+        vm.scaleGrowth.y = 2.0;
+        vm.scaleY = 1.0;
+
+        assert_eq!(AnmRenderManagerView::ExecuteScript(&mut vm), 0);
+        assert_eq!(vm.stopped(), 1);
+        assert_eq!(vm.updateRotation(), 1);
+        assert_eq!(vm.rotation.x, 0.5); // AddNormalizeAngle(0, 1.0 * 0.5)
+        assert_eq!(vm.updateScale(), 1);
+        assert_eq!(vm.scaleY, 3.0);
+    }
+
+    #[test]
+    fn create_vm_variant0_uses_pool_and_primary_list() {
+        let _guard = g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        unsafe {
+            let previous_manager = g_AnmRenderManagerView;
+            // Allocate the 7.3 MB manager on the heap without a stack temporary.
+            let layout = std::alloc::Layout::new::<AnmRenderManagerView>();
+            let manager_ptr =
+                std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
+            assert!(!manager_ptr.is_null());
+            g_AnmRenderManagerView = manager_ptr;
+
+            let mut scripts = [core::ptr::null_mut::<AnmRawInstructionView>(); 4];
+            let mut resource: AnmLoadedView = core::mem::zeroed();
+            resource.scripts = scripts.as_mut_ptr();
+            resource.pendingLoadCount = 0;
+
+            let id = resource.CreateVmVariant0(0, 3);
+            assert_ne!(id.value, 0);
+            assert!(!(*manager_ptr).primaryVmListHead.is_null());
+            assert_eq!((*manager_ptr).vmPoolUsed[0], 1);
+            assert_eq!((*manager_ptr).nextVmPoolIndex, 1);
+
+            g_AnmRenderManagerView = previous_manager;
+            // Release the heap block directly (zeroed storage has no owned data).
+            std::alloc::dealloc(manager_ptr as *mut u8, layout);
         }
     }
 }

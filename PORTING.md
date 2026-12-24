@@ -359,43 +359,69 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
   `GuiScoreDisplay.rs`, `GuiSpellNotice.rs`; `Hint.rs` (`.hpp`+часть `.cpp`),
   `HintLoad.rs` (полностью); `SptTest.rs` (`.hpp`+`.cpp`).
 
-### Точки консолидации после батча 6 (важно для рантайма)
+### Консолидация после батча 6 (выполнена, checkpoint 0bac3e9)
 
-- Дубли статических глобалов: `g_EnemyBulletManager` (`Gui.rs` и
-  `BulletManager.rs`), `g_Player` (`Gui.rs` и `BulletManager.rs`),
-  `g_ReplayManager` (`MainLifecycle.rs` и `ReplayManager.rs`),
-  `g_StartupWorker` (`MainLifecycle.rs` и `Startup.rs`),
-  `StartupWorkerView` (`Main.rs` пустая заглушка vs `StartupWorkerViewFull`),
-  `g_GameStartupMode` (только `ReplayHeaderStamp.rs` — владелец позже).
-- Дубли типов: `Player`/`PlayerFloat3`/`BulletManagerView`/`BulletRuntimeView`/
-  `ReplayManager` (локальные копии в `Gui.rs`, `Enemy.rs`, `BulletManager.rs`,
-  `MainLifecycle.rs`).
-- Заглушки-трейты `FlushVertexBuffer`/`SetupVertexBuffer`/`PreloadAnm`/
-  `ReleaseAnm`/`CreateVmAtScreenVariant0` (в `Main.rs`, `MainViewport.rs`,
-  `SupervisorModes.rs`, `Startup.rs`, `GameStartupRuntime.rs`) — заменить
-  настоящими методами при порте загрузчика/рендера ANM.
+Дубли статических глобалов и типов сведены к единым владельцам (повторный
+скан подтверждает отсутствие дублей):
+- `g_EnemyBulletManager`, `BulletManagerView`, `BulletRuntimeView`,
+  `Player`, `PlayerFloat3`, `g_Player` → владелец `BulletManager.rs`
+  (`Gui.rs`/`Enemy.rs` реэкспортируют).
+- `g_ReplayManager`, `ReplayManager`, `ReplayManagerMode`,
+  `REPLAY_MANAGER_*` → `ReplayManager.rs` (`Gui.rs`, `MainLifecycle.rs`
+  реэкспортируют).
+- `StartupWorkerView` (переименован из `StartupWorkerViewFull`), `g_StartupWorker`,
+  `CreateStartupWorker` → `Startup.rs` (`Main.rs`/`MainLifecycle.rs`/
+  `SupervisorModes.rs` используют единый тип/глобал).
+- `GameStatisticsOwner`, `g_GameStatisticsRows` → `Gui.rs` (реэкспорт из `Startup.rs`).
+- `g_GameStartupMode` → `ReplayHeaderStamp.rs` (реэкспорт из `Gui.rs`).
+- `EnemyMotionView`/`EnemyRuntimeView`/`EnemyFullObjectView`/`EnemyListNodeView`/
+  `EnemyManagerView` → `Enemy.rs` (реэкспорт из `Gui.rs`; `GuiMessage.rs`
+  использует реальное поле `effectResources`).
+- `EnemyEclHostBaseView` → `Enemy.rs` (реэкспорт из `SptTest.rs`).
+
+Остаются заглушки-трейты `FlushVertexBuffer`/`SetupVertexBuffer`/`PreloadAnm`/
+`ReleaseAnm`/`CreateVmAtScreenVariant0` (в `Main.rs`, `MainViewport.rs`,
+`SupervisorModes.rs`, `Startup.rs`, `GameStartupRuntime.rs`) — заменить
+настоящими методами при порте загрузчика/рендера ANM.
+
+### Готово (батч 7 — AnmManager.cpp: ExecuteScript и CreateVm*)
+
+- `AnmManager.rs`: полный порт `AnmRenderManagerView::ExecuteScript`
+  (target 0x0043EE30, ~750 строк C++): все ANM-опкоды, `GET_INT_VAR`/
+  `GET_FLOAT_VAR`/`GET_TIMED_VECTOR_FLOAT_VAR`/`*_VAR_PTR` через хелперы
+  `anm_get_*`, interrupt-обработчик `anm_handle_interrupt`, `AttachScriptChild`,
+  `anm_vertex_at_word`, `anm_script_vector_from_angle_magnitude`,
+  `anm_signed_count_minus_one`, frame-end обновления (angular velocity, scale
+  growth, UV scroll, flag13 offset, все интерполяции, generated radial
+  vertices при renderMode==9), `TickScriptTimerScale` → `scriptTimer.Tick()`.
+- `AnmLoadedView::CreateVmVariant0-3`, `CreateVmAtScreenVariant0-3`,
+  `CreateVmAtWorldVariant0-3` (реальные тела; заглушки из `Gui.rs` удалены).
+- Заглушка `AnmVmView::InitializePulsingRadialTrail` (`todo!()`; вызывается
+  только при `ANM_OP_RENDER_MODE == 10`).
+- Тесты `executescript_tests`: `I_SET`+`END`, `POSITION`/`SCALE`/`WAIT`+`END`,
+  `STOP` + velocity/scale growth, `CreateVmVariant0` на пуле менеджера.
+- Проверка: `python check_rust_online.py --test` → exit=0 (библиотека+тесты).
 
 ### Следующие шаги
 
-1. Консолидация дублей глобалов/типов из батча 6 (см. список выше) — до
-   запуска игрового цикла.
-2. Батч 7 (ANM): `AnmManager.cpp` — `ExecuteScript` (интерпретатор ANM ~750
-   строк), draw-путь (`DrawInner`/`Draw*`/`SetRenderStateForVm*`/
-   `FlushVertexBuffer`/`SetRenderStateForVm3D`), загрузка ANM
-   (`ReadAnmEntries`/`LoadAnm`/`ServicePreloadedAnms`/`ReleaseAnm`/`LoadSurface`),
-   `SetupVertexBuffer`, `AsciiManagerView` (`Initialize`/`OnUpdate`/`OnDraw*`/
-   `DrawStrings`), `AnmDrawCallbacks`, `AnmRectangle`, `AnmSpecialVmCreate`,
-   `AnmVmVertexBuffer`, `StageDraw`/`StageScript`/`StageLifecycle`/`StageCameraDefaults`,
+1. Батч 8 (ANM): draw-путь (`DrawInner`/`Draw*`/`SetRenderStateForVm*`/
+   `FlushVertexBuffer`/`SetRenderStateForVm3D`/`SetupVertexBuffer`), загрузка
+   ANM (`ReadAnmEntries`/`LoadAnm`/`ServicePreloadedAnms`/`ReleaseAnm`/
+   `LoadSurface`/`PreloadSurface`/`ReleaseSurface`), конструктор
+   `AnmRenderManagerView`, `InitializePulsingRadialTrail`, `AsciiManagerView`
+   (`Initialize`/`OnUpdate`/`OnDraw*`/`DrawStrings`), `AnmDrawCallbacks`,
+   `AnmRectangle`, `AnmSpecialVmCreate`, `AnmVmVertexBuffer`,
+   `StageDraw`/`StageScript`/`StageLifecycle`/`StageCameraDefaults`,
    `TextRenderer`/`TextBufferInvertAlpha`/`TextFontRelease`/`TextSurfaceComposite`,
    `TransitionEffect`, `DecomphelpLeafTypes`.
-3. Батч 8 (gameplay): `Enemy.cpp` + `EnemyEclDispatcher.cpp` (по частям),
-   `EclVm.cpp` (интерпретатор), `Player*`, `ItemManager*`, `EnemyLaser*`,
-   `Laser*`, `SpellPanel*`, `GameStatistics*`, `GameUiVmInterrupts`,
-   `ReplayManager.cpp`/`ReplayStage*`.
-4. Батч 9 (ui): `FrontEnd.hpp`/`FrontEnd.cpp`, `ScriptViewer*`, `ResultMenu*`,
+2. Батч 9 (gameplay): `EclVm.cpp` (интерпретатор), `Enemy.cpp` +
+   `EnemyEclDispatcher.cpp`, `Player*`, `ItemManager*`, `EnemyLaser*`, `Laser*`,
+   `SpellPanel*`, `GameStatistics*`, `GameUiVmInterrupts`, `ReplayManager.cpp`/
+   `ReplayStage*`, `GameManager.cpp`, `Main.cpp`.
+3. Батч 10 (ui): `FrontEnd.hpp`/`FrontEnd.cpp`, `ScriptViewer*`, `ResultMenu*`,
    `Ending`, `Gui.cpp` (остальное), `Hint.cpp` (остальное).
-5. Звук: `Sound.hpp`/`Sound.cpp`/`Midi.hpp`/`Midi.cpp`/`ZWave` → WebAudio.
-6. Позже: `Renderer.rs` (WebGL2 вместо D3D9), `web_tick`-цикл, загрузка
+4. Звук: `Sound.hpp`/`Sound.cpp`/`Midi.hpp`/`Midi.cpp`/`ZWave` → WebAudio.
+5. Позже: `Renderer.rs` (WebGL2 вместо D3D9), `web_tick`-цикл, загрузка
    `th10.dat` + ресурсы, шрифты/спрайты, проверка на реальных данных.
 
 ## Карта исходных файлов (147 базовых имён)
@@ -434,8 +460,9 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
 
 - [~] AnmManager (типы/inline + `.cpp`: таймеры/матрица/списки/FindVm/MarkVmForDeletion/
       интерполяции/Get*Var/AllocateVm/AddVmVariant/Update*Vms/RemoveVm/SetSprite/
-      SetAndExecuteScriptIndex/Idx; остались `ExecuteScript`, draw-путь, загрузка ANM,
-      `SetupVertexBuffer`, `AsciiManagerView`)
+      SetAndExecuteScriptIndex/Idx/ExecuteScript/CreateVm*; остались draw-путь,
+      загрузка ANM, `SetupVertexBuffer`, `AsciiManagerView`,
+      `InitializePulsingRadialTrail`)
 - [x] AnmVmId (`.hpp` + `.cpp` полностью)
 - [x] AnmInt3Scale (`Mul<f32>` для `AnmInt3View`)
 - [~] AnmLoadedStartScript, AnmVmCreate, AnmVmStartScript (частично: зависят от

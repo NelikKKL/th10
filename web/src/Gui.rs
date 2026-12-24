@@ -465,24 +465,6 @@ impl AnmRenderManagerView {
     }
 }
 
-impl AnmLoadedView {
-    // AnmManager.cpp: AnmLoadedView::CreateVmVariant0
-    pub fn CreateVmVariant0(&mut self, scriptIndex: i32, renderLayer: u32) -> AnmVmIdView {
-        let _ = (scriptIndex, renderLayer);
-        todo!("AnmManager.cpp: AnmLoadedView::CreateVmVariant0 not ported yet")
-    }
-
-    // AnmManager.cpp: AnmLoadedView::CreateVmAtWorldVariant0
-    pub fn CreateVmAtWorldVariant0(
-        &mut self,
-        scriptIndex: i32,
-        position: *const AnmFloat3View,
-    ) -> AnmVmIdView {
-        let _ = (scriptIndex, position);
-        todo!("AnmManager.cpp: AnmLoadedView::CreateVmAtWorldVariant0 not ported yet")
-    }
-}
-
 impl EnemySoundQueueView {
     // EnemySoundQueue.cpp: QueueSoundSample (not ported yet).
     pub fn QueueSoundSample(&mut self, soundId: i32, sample: i32) {
