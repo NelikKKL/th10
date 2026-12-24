@@ -51,27 +51,9 @@ pub use crate::AnmManager::g_AnmGameSpeed;
 // the inline methods used by the header are reproduced here.
 // ---------------------------------------------------------------------------
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PlayerFloat3 {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
-
-impl PlayerFloat3 {
-    pub const fn new() -> Self {
-        Self {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        }
-    }
-
-    pub const fn from_xyz(x: f32, y: f32, z: f32) -> Self {
-        Self { x, y, z }
-    }
-}
+// Canonical PlayerFloat3 (same 12-byte layout and helpers) lives in
+// BulletManager.rs; re-exported so both modules share one type.
+pub use crate::BulletManager::PlayerFloat3;
 
 // Player.hpp: PlayerTimerView. Layout is identical to AnmVmTimerView.
 #[repr(C)]

@@ -17,12 +17,10 @@ use crate::ScriptViewerWorker::ScriptViewerWorkerView;
 // Placeholders until Startup.rs / ReplayManager.rs / ProductData owners land.
 // ---------------------------------------------------------------------------
 
-// ReplayManager.hpp is not ported yet.
-pub struct ReplayManager;
-pub static mut g_ReplayManager: *mut ReplayManager = null_mut();
-
-// Startup.hpp owns `StartupWorkerView *g_StartupWorker` (real owner Startup.cpp).
-pub static mut g_StartupWorker: *mut StartupWorkerView = null_mut();
+// Canonical owners live in ReplayManager.rs / Startup.rs; re-exported so
+// existing `crate::MainLifecycle::g_*` references resolve to one static.
+pub use crate::ReplayManager::{g_ReplayManager, ReplayManager};
+pub use crate::Startup::g_StartupWorker;
 
 // ProductData.asm: ScriptViewerWorkerView g_MainScanWorker.
 pub static mut g_MainScanWorker: ScriptViewerWorkerView = ScriptViewerWorkerView::new();

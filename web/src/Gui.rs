@@ -306,7 +306,8 @@ pub static mut g_ScriptViewerStageRoute: *mut c_void = null_mut();
 pub static mut g_GameFrameRestorePending: i32 = 0;
 pub static mut g_GameFrameCounter0: i32 = 0;
 pub static mut g_GameFrameCounter1: i32 = 0;
-pub static mut g_GameStartupMode: i32 = 0;
+// Canonical owner is ReplayHeaderStamp.rs (re-exported for GUI code).
+pub use crate::ReplayHeaderStamp::g_GameStartupMode;
 pub static mut g_GameStartupValue474C90: i32 = 0;
 pub static mut g_GameStartingStage: i32 = 0;
 pub static mut g_GameNewSession: i32 = 0;
@@ -320,133 +321,21 @@ pub static mut g_PlayerLivesDisplayCount: i32 = 0;
 // GameStatistics.rs when those modules are ported).
 // ---------------------------------------------------------------------------
 
-// Partial Player view (Player.hpp). Only `resource` is consumed by the ported
-// GUI message constructor; the remaining layout is not modeled yet.
-#[repr(C)]
-pub struct Player {
-    pub unknown000: [u8; 0x08],
-    pub updateCallbackNode: *mut c_void,
-    pub drawCallbackNode: *mut c_void,
-    pub resource: *mut c_void,
-}
+// Canonical Player / PlayerFloat3 / g_Player live in BulletManager.rs
+// (Player.hpp itself is still unported). Re-exported for GUI modules.
+pub use crate::BulletManager::{g_Player, Player, PlayerFloat3};
 
-pub static mut g_Player: *mut Player = null_mut();
-
-// PlayerFloat3 (Player.hpp) shared by EnemyMotionView.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PlayerFloat3 {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
-
-// Partial EnemyMotionView (Enemy.hpp, 0x2C bytes).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EnemyMotionView {
-    pub position: PlayerFloat3,
-    pub velocity: PlayerFloat3,
-    pub value18: f32,
-    pub value1C: f32,
-    pub value20: f32,
-    pub value24: f32,
-    pub flags: u32,
-}
-
-// Partial EnemyRuntimeView (Enemy.hpp, 0x14DC bytes). Only the fields read
-// by GuiDraw/GuiMessage/GuiScoreDisplay are named; the rest is padding at the
-// target offsets.
-#[repr(C)]
-pub struct EnemyRuntimeView {
-    pub previousMotion: EnemyMotionView,
-    pub worldMotion: EnemyMotionView,
-    pub offsetMotion: EnemyMotionView,
-    pub baseMotion: EnemyMotionView,
-    pub unknown0B0: [u8; 0x13c0 - 0x0b0],
-    pub life: i32,
-    pub lifeGaugeReference: i32,
-    pub lifeToNextCallback: i32,
-    pub unknown13CC: [u8; 0x140c - 0x13cc],
-    pub deathEffectScript: i32,
-    pub deathEffectResourceIndex: i32,
-    pub unknown1414: [u8; 0x1444 - 0x1414],
-    pub flags: u32,
-    pub unknown1448: [u8; 0x14dc - 0x1448],
-}
-
-// Partial EnemyFullObjectView (Enemy.hpp): runtime begins at +0x103C.
-#[repr(C)]
-pub struct EnemyFullObjectView {
-    pub unknown000: [u8; 0x103c],
-    pub runtime: EnemyRuntimeView,
-}
-
-#[repr(C)]
-pub struct EnemyListNodeView {
-    pub enemy: *mut EnemyFullObjectView,
-    pub next: *mut EnemyListNodeView,
-    pub previous: *mut EnemyListNodeView,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EnemyTypedEffectResourcesView {
-    pub unknownResource0: *mut c_void,
-    pub unknownResource1: *mut c_void,
-    pub stageAnimationAnm: *mut AnmLoadedView,
-    pub unknownResource3: *mut c_void,
-}
-
-// C++ anonymous union of effectResources[4] / loadedAnmResources[4] /
-// typedEffectResources.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub union EnemyEffectResourcesView {
-    pub effectResources: [*mut c_void; 4],
-    pub loadedAnmResources: [*mut AnmLoadedView; 4],
-    pub typedEffectResources: EnemyTypedEffectResourcesView,
-}
-
-// Partial EnemyManagerView (Enemy.hpp, 0x68 bytes on the 32-bit target).
-#[repr(C)]
-pub struct EnemyManagerView {
-    pub flags: u32,
-    pub unknown004: [u8; 0x04],
-    pub updateCallbackNode: *mut c_void,
-    pub drawCallbackNode: *mut c_void,
-    pub specialEnemySlots: [*mut EnemyFullObjectView; 8],
-    pub resources: EnemyEffectResourcesView,
-    pub timer: AnmVmTimerView,
-    pub scriptDatabase: *mut c_void,
-    pub enemyListHead: *mut EnemyListNodeView,
-    pub enemyListTail: *mut EnemyListNodeView,
-    pub activeEnemyCount: i32,
-    pub spawnCounter: i32,
-}
+// Canonical enemy views live in Enemy.rs (consolidated); re-exported under the
+// same names for the GUI modules.
+pub use crate::Enemy::{
+    EnemyFullObjectView, EnemyListNodeView, EnemyManagerView, EnemyMotionView, EnemyRuntimeView,
+};
 
 pub static mut g_EnemyManager: *mut EnemyManagerView = null_mut();
-pub static mut g_EnemyBulletManager: *mut c_void = null_mut();
 pub static mut g_EnemyLaserManager: *mut c_void = null_mut();
 
-// Partial BulletRuntimeView (BulletManager.hpp, 0x7F0 bytes). Only `state`
-// is read by GuiMessage.cpp; the rest is retained as padding so the 2000-step
-// bullet walk uses the native stride.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct BulletRuntimeView {
-    pub unknown000: [u8; 0x446],
-    pub state: u16,
-    pub unknown448: [u8; 0x7f0 - 0x448],
-}
-
-// Partial BulletManagerView (BulletManager.hpp): bullets begin at +0x60.
-#[repr(C)]
-pub struct BulletManagerView {
-    pub unknown000: [u8; 0x60],
-    pub bullets: [BulletRuntimeView; 2001],
-    pub bulletAnm: *mut AnmLoadedView,
-}
+// Canonical bullet manager globals/types live in BulletManager.rs.
+pub use crate::BulletManager::{g_EnemyBulletManager, BulletManagerView, BulletRuntimeView};
 
 // Partial EnemyEffectWaitNode / EnemyEffectWaitManager (EnemyLaser.hpp).
 #[repr(C)]
@@ -473,28 +362,11 @@ pub struct EnemyEffectWaitManager {
     pub head: *mut EnemyEffectWaitNode,
 }
 
-// Partial ReplayManager (ReplayManager.hpp): mode lives at +0x10.
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReplayManagerMode {
-    REPLAY_MANAGER_RECORD = 0,
-    REPLAY_MANAGER_PLAYBACK = 1,
-    REPLAY_MANAGER_LOAD_ONLY = 2,
-}
-
-pub const REPLAY_MANAGER_RECORD: i32 = 0;
-pub const REPLAY_MANAGER_PLAYBACK: i32 = 1;
-pub const REPLAY_MANAGER_LOAD_ONLY: i32 = 2;
-
-#[repr(C)]
-pub struct ReplayManager {
-    pub unknown000: [u8; 0x08],
-    pub updateChain: *mut c_void,
-    pub drawChain: *mut c_void,
-    pub mode: i32,
-}
-
-pub static mut g_ReplayManager: *mut ReplayManager = null_mut();
+// Canonical ReplayManager types/constants/global live in ReplayManager.rs.
+pub use crate::ReplayManager::{
+    g_ReplayManager, ReplayManager, ReplayManagerMode, REPLAY_MANAGER_LOAD_ONLY,
+    REPLAY_MANAGER_PLAYBACK, REPLAY_MANAGER_RECORD,
+};
 
 // Partial GameStatistics views (GameStatistics.hpp). The spell-history
 // records are read by EnemyEndSpell.

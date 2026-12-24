@@ -58,9 +58,9 @@ pub unsafe fn EndingDelete(_ending: *mut c_void) {
     todo!("Ending.cpp: EndingDelete not ported yet")
 }
 
-// Startup.hpp: CreateStartupWorker (Startup.cpp not ported yet).
+// Startup.hpp: CreateStartupWorker (real body lives in Startup.rs).
 pub unsafe fn CreateStartupWorker() -> *mut StartupWorkerView {
-    todo!("Startup.cpp: CreateStartupWorker not ported yet")
+    crate::Startup::CreateStartupWorker()
 }
 
 // Sound.hpp: SoundPlayerView::ServiceBgmFades is called in C++ through

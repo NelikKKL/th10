@@ -157,8 +157,8 @@ pub fn FindClose(_handle: HANDLE) -> BOOL {
 // Local opaque external type + stubs for not-yet-ported modules
 // ---------------------------------------------------------------------------
 
-// SptTest.hpp forward declaration; EclVmHost/EnemyEclHostBaseView not ported.
-pub struct EnemyEclHostBaseView;
+// SptTest.hpp forward declaration; canonical definition lives in Enemy.rs.
+pub use crate::Enemy::EnemyEclHostBaseView;
 
 impl FrontEndInputView {
     // FrontEnd.cpp: FrontEndInputView::IsRepeated. Kept here until FrontEnd.rs

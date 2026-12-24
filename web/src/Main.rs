@@ -20,10 +20,9 @@ use crate::ScriptViewerWorker::ScriptViewerWorkerView;
 // D3d9ClearRectView is shared with D3d9View.hpp's port.
 pub use crate::D3d9View::D3d9ClearRectView;
 
-// Forward declarations from Main.hpp. Full definitions live in Startup.hpp
-// and Midi.hpp (not ported yet); kept opaque here so MainSupervisorView can be
-// compiled now. Consolidate with Startup.rs / Midi.rs when those are ported.
-pub struct StartupWorkerView;
+// StartupWorkerView is defined in Startup.rs (consolidated re-export).
+// MidiTimerView still only exists as an opaque placeholder until Midi.rs lands.
+pub use crate::Startup::StartupWorkerView;
 pub struct MidiTimerView;
 
 #[repr(i32)]

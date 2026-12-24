@@ -30,9 +30,8 @@ pub unsafe fn EnemyKillAll(manager: *mut EnemyManagerView) {
             {
                 if (*enemy).runtime.deathEffectScript >= 0 {
                     let index = (*enemy).runtime.deathEffectResourceIndex as usize;
-                    let resource = (*g_EnemyManager)
-                        .resources
-                        .effectResources[index] as *mut AnmLoadedView;
+                    let resource =
+                        (*g_EnemyManager).effectResources[index] as *mut AnmLoadedView;
                     let position = &(*enemy).runtime.worldMotion.position
                         as *const crate::Gui::PlayerFloat3
                         as *const AnmFloat3View;

@@ -3,7 +3,7 @@
 // Naming/consolidation note: Main.rs currently declares an opaque placeholder
 // `pub struct StartupWorkerView;` because Startup.hpp was not ported when Main
 // landed. The full 0x3f0-byte header layout is implemented here under the name
-// `StartupWorkerViewFull` to avoid duplicating that placeholder. Once the
+// `StartupWorkerView` to avoid duplicating that placeholder. Once the
 // parent consolidates Main.rs (removes its placeholder and imports/aliases this
 // type as StartupWorkerView), this type can be renamed to `StartupWorkerView`.
 //
@@ -37,18 +37,16 @@ pub static g_StartupBulletError: &str =
 // Startup.hpp extern StartupWorkerView *g_StartupWorker.
 // NOTE: MainLifecycle.rs also declares an opaque placeholder global with the
 // same name (typed *mut Main::StartupWorkerView); consolidate when Main.rs's
-// placeholder is replaced by StartupWorkerViewFull.
-pub static mut g_StartupWorker: *mut StartupWorkerViewFull = null_mut();
+// placeholder is replaced by StartupWorkerView.
+pub static mut g_StartupWorker: *mut StartupWorkerView = null_mut();
 
 // Startup.cpp extern AnmLoadedView *g_FrontEndMusicCommentAnm (original
 // storage 0x491FEC, owned by FrontEnd.cpp/ProductData.asm in the target).
 pub static mut g_FrontEndMusicCommentAnm: *mut AnmLoadedView = null_mut();
 
-// Opaque placeholder for GameStatistics.hpp's GameStatisticsOwner, which is
-// not ported yet. Consolidate with GameStatistics.rs when it lands.
-pub struct GameStatisticsOwner;
-
-pub static mut g_GameStatisticsRows: *mut GameStatisticsOwner = null_mut();
+// Canonical GameStatisticsOwner / g_GameStatisticsRows live in Gui.rs
+// (the fuller view used by GuiSpellNotice); re-exported for Startup users.
+pub use crate::Gui::{g_GameStatisticsRows, GameStatisticsOwner};
 
 // GameStatisticsLoad.cpp / GameStatistics.cpp stubs (not ported yet).
 pub fn CreateStatistics42AF20() -> *mut GameStatisticsOwner {
@@ -69,7 +67,7 @@ pub fn AsciiManagerCreate() -> *mut AsciiManagerView {
 // ---------------------------------------------------------------------------
 
 #[repr(C)]
-pub struct StartupWorkerViewFull {
+pub struct StartupWorkerView {
     pub flags: u32,
     pub unknown004: u32,
     pub calcElement: *mut ChainElem,
@@ -84,7 +82,7 @@ pub struct StartupWorkerViewFull {
     pub frames: i32,
 }
 
-impl StartupWorkerViewFull {
+impl StartupWorkerView {
     // Rust-friendly placeholder constructor. The original constructor also
     // publishes `g_StartupWorker = this`; because a by-value Self does not have
     // its final address yet, use construct_at / CreateStartupWorker for the
@@ -97,7 +95,7 @@ impl StartupWorkerViewFull {
 
     // Target41F850..41F8CF: memset(this, 0, sizeof(*this)); flags |= 2;
     // g_StartupWorker = this.
-    pub unsafe fn construct_at(this: *mut StartupWorkerViewFull) {
+    pub unsafe fn construct_at(this: *mut StartupWorkerView) {
         core::ptr::write_bytes(this, 0, 1);
         (*this).flags |= 2;
         g_StartupWorker = this;
@@ -105,7 +103,7 @@ impl StartupWorkerViewFull {
 
     // Target41F990..41FABA (static thread entry). Web port: reachable as a
     // plain function, not launched from RegisterTasks.
-    pub unsafe extern "C" fn StartupThread(owner: *mut StartupWorkerViewFull) -> i32 {
+    pub unsafe extern "C" fn StartupThread(owner: *mut StartupWorkerView) -> i32 {
         let worker = g_StartupWorker;
         if worker.is_null() {
             return 0;
@@ -116,7 +114,7 @@ impl StartupWorkerViewFull {
         }
         (*worker).signatureAnm = (*manager).PreloadAnm(1, "sig.anm");
         if (*worker).signatureAnm.is_null() {
-            return StartupWorkerViewFull::StartupFail();
+            return StartupWorkerView::StartupFail();
         }
         if !(*worker).drawElement.is_null() {
             (*(*worker).drawElement).flags |= 2;
@@ -124,12 +122,12 @@ impl StartupWorkerViewFull {
         (*worker).signatureReady = 1;
         if AsciiManagerCreate().is_null() {
             (*core::ptr::addr_of_mut!(g_GameErrorContext)).Log(g_StartupTextError);
-            return StartupWorkerViewFull::StartupFail();
+            return StartupWorkerView::StartupFail();
         }
         (*worker).textReady = 1;
         g_FrontEndMusicCommentAnm = (*manager).PreloadAnm(0, "text.anm");
         if g_FrontEndMusicCommentAnm.is_null() {
-            return StartupWorkerViewFull::StartupFail();
+            return StartupWorkerView::StartupFail();
         }
         // Sound.cpp: SoundPlayerView is not ported yet. The original block
         // opens "../../bgm/thbgm.fmt" into bgmFormats, logs g_StartupBgmError
@@ -179,16 +177,16 @@ impl StartupWorkerViewFull {
     // thread is created.
     pub fn RegisterTasks(&mut self) -> i32 {
         unsafe {
-            let owner = self as *mut StartupWorkerViewFull as *mut c_void;
+            let owner = self as *mut StartupWorkerView as *mut c_void;
             let calcChain = Chain::g_Chain;
             if !calcChain.is_null() {
-                let element = Chain::Chain::AllocElem(Some(StartupWorkerViewFull::OnUpdate));
+                let element = Chain::Chain::AllocElem(Some(StartupWorkerView::OnUpdate));
                 (*element).flags &= !2u32;
                 (*element).arg = owner;
                 (*calcChain).AddToCalcChain(element, 3);
                 self.calcElement = element;
 
-                let element = Chain::Chain::AllocElem(Some(StartupWorkerViewFull::OnDraw));
+                let element = Chain::Chain::AllocElem(Some(StartupWorkerView::OnDraw));
                 (*element).flags &= !2u32;
                 (*element).arg = owner;
                 (*calcChain).AddToDrawChain(element, 2);
@@ -198,8 +196,8 @@ impl StartupWorkerViewFull {
             // TODO(ScriptViewerWorker.cpp): threadWorker.Stop() is not ported
             // yet and is skipped, as in GameManagerLifecycle::StartModeThread.
             let threadWorker = &mut self.worker;
-            let entry: unsafe extern "C" fn(*mut StartupWorkerViewFull) -> i32 =
-                StartupWorkerViewFull::StartupThread;
+            let entry: unsafe extern "C" fn(*mut StartupWorkerView) -> i32 =
+                StartupWorkerView::StartupThread;
             threadWorker.entry018 = entry as usize as *mut c_void;
             threadWorker.running = 1;
             threadWorker.stopRequested = 0;
@@ -211,7 +209,7 @@ impl StartupWorkerViewFull {
 
     // Target41FEB0: Chain calc callback (owner passed as void*).
     pub unsafe extern "C" fn OnUpdate(owner: *mut c_void) -> i32 {
-        let owner = owner as *mut StartupWorkerViewFull;
+        let owner = owner as *mut StartupWorkerView;
         if owner.is_null() {
             return 1;
         }
@@ -240,7 +238,7 @@ impl StartupWorkerViewFull {
 
     // Target41FEF0: Chain draw callback.
     pub unsafe extern "C" fn OnDraw(owner: *mut c_void) -> i32 {
-        let owner = owner as *mut StartupWorkerViewFull;
+        let owner = owner as *mut StartupWorkerView;
         if owner.is_null() {
             return 0;
         }
@@ -288,7 +286,7 @@ fn StartupConfigureSound() {
     todo!("Sound.cpp: SoundPlayerView startup configuration not ported yet")
 }
 
-impl Drop for StartupWorkerViewFull {
+impl Drop for StartupWorkerView {
     // Target41FB50..41FCF0, including the automatic VM/worker member cleanup.
     fn drop(&mut self) {
         unsafe {
@@ -314,10 +312,10 @@ impl Drop for StartupWorkerViewFull {
 }
 
 // Target41FD00..41FD44. RegisterTasks is still called after a null allocation.
-pub fn CreateStartupWorker() -> *mut StartupWorkerViewFull {
+pub fn CreateStartupWorker() -> *mut StartupWorkerView {
     unsafe {
-        let owner = Box::into_raw(Box::new(core::mem::zeroed::<StartupWorkerViewFull>()));
-        StartupWorkerViewFull::construct_at(owner);
+        let owner = Box::into_raw(Box::new(core::mem::zeroed::<StartupWorkerView>()));
+        StartupWorkerView::construct_at(owner);
         if (*owner).RegisterTasks() != 0 {
             drop(Box::from_raw(owner));
             return null_mut();
@@ -442,10 +440,10 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         unsafe {
             let previous = g_StartupWorker;
-            let mut storage = core::mem::MaybeUninit::<StartupWorkerViewFull>::zeroed();
+            let mut storage = core::mem::MaybeUninit::<StartupWorkerView>::zeroed();
             let ptr = storage.as_mut_ptr();
             (*ptr).flags = 0xffff_ffff;
-            StartupWorkerViewFull::construct_at(ptr);
+            StartupWorkerView::construct_at(ptr);
             assert_eq!(g_StartupWorker, ptr);
             assert_eq!((*ptr).flags, 2);
             assert_eq!((*ptr).unknown004, 0);
@@ -465,7 +463,7 @@ mod tests {
 
     #[test]
     fn new_constructor_zeroes_with_flag() {
-        let value = StartupWorkerViewFull::new();
+        let value = StartupWorkerView::new();
         assert_eq!(value.flags, 2);
         assert_eq!(value.frames, 0);
         assert!(value.calcElement.is_null());
@@ -477,22 +475,22 @@ mod tests {
     #[cfg(target_pointer_width = "32")]
     #[test]
     fn startup_worker_layout_matches_native_32bit() {
-        assert_eq!(core::mem::size_of::<StartupWorkerViewFull>(), 0x3f0);
+        assert_eq!(core::mem::size_of::<StartupWorkerView>(), 0x3f0);
         assert_eq!(
-            core::mem::offset_of!(StartupWorkerViewFull, worker),
+            core::mem::offset_of!(StartupWorkerView, worker),
             0x10
         );
-        assert_eq!(core::mem::offset_of!(StartupWorkerViewFull, vm), 0x30);
+        assert_eq!(core::mem::offset_of!(StartupWorkerView, vm), 0x30);
         assert_eq!(
-            core::mem::offset_of!(StartupWorkerViewFull, signatureVmId),
+            core::mem::offset_of!(StartupWorkerView, signatureVmId),
             0x3dc
         );
         assert_eq!(
-            core::mem::offset_of!(StartupWorkerViewFull, signatureAnm),
+            core::mem::offset_of!(StartupWorkerView, signatureAnm),
             0x3e0
         );
         assert_eq!(
-            core::mem::offset_of!(StartupWorkerViewFull, frames),
+            core::mem::offset_of!(StartupWorkerView, frames),
             0x3ec
         );
     }

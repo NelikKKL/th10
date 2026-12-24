@@ -191,6 +191,10 @@ pub enum ReplayManagerMode {
     REPLAY_MANAGER_LOAD_ONLY = 2,
 }
 
+pub const REPLAY_MANAGER_RECORD: i32 = ReplayManagerMode::REPLAY_MANAGER_RECORD as i32;
+pub const REPLAY_MANAGER_PLAYBACK: i32 = ReplayManagerMode::REPLAY_MANAGER_PLAYBACK as i32;
+pub const REPLAY_MANAGER_LOAD_ONLY: i32 = ReplayManagerMode::REPLAY_MANAGER_LOAD_ONLY as i32;
+
 #[repr(C)]
 pub struct ReplayManager {
     pub unknown000: [u8; 0x08],
@@ -220,10 +224,8 @@ impl ReplayManager {
     }
 }
 
-// Original global pointer, 0x... (ReplayManager.hpp extern).
-// NOTE: MainLifecycle.rs currently declares an opaque placeholder
-// `g_ReplayManager` too; consolidate when MainLifecycle's placeholder is
-// replaced with this type.
+// Original global pointer (ReplayManager.hpp extern; canonical owner).
+// MainLifecycle.rs and Gui.rs re-export this static.
 pub static mut g_ReplayManager: *mut ReplayManager = null_mut();
 
 #[cfg(test)]
