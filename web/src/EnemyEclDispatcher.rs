@@ -255,7 +255,7 @@ impl EnemyDropVectorView {
 // Stubs for unported modules
 // ===========================================================================
 
-// TODO(EnemyCancel.cpp): EnemySpawnCancelEffect not ported yet.
+// ProductBridge.cpp: cancel-effect helpers (ported in ProductBridge.rs).
 unsafe fn EnemySpawnCancelEffect(
     position: *mut f32,
     kind: i32,
@@ -263,20 +263,17 @@ unsafe fn EnemySpawnCancelEffect(
     angle: f32,
     scale: f32,
 ) {
-    let _ = (position, kind, color, angle, scale);
-    todo!("EnemyCancel.cpp: EnemySpawnCancelEffect not ported yet")
+    crate::ProductBridge::EnemySpawnCancelEffect(position, kind, color, angle, scale)
 }
 
-// TODO(EnemyCancel.cpp): EnemyCreateCancelVm not ported yet.
+// ProductBridge.cpp: EnemyCreateCancelVm.
 unsafe fn EnemyCreateCancelVm(resource: *mut c_void) -> *mut i32 {
-    let _ = resource;
-    todo!("EnemyCancel.cpp: EnemyCreateCancelVm not ported yet")
+    crate::ProductBridge::EnemyCreateCancelVm(resource)
 }
 
-// TODO(EnemyCancel.cpp): EnemyResolveCancelVm not ported yet.
+// ProductBridge.cpp: EnemyResolveCancelVm.
 unsafe fn EnemyResolveCancelVm(id: i32) -> i32 {
-    let _ = id;
-    todo!("EnemyCancel.cpp: EnemyResolveCancelVm not ported yet")
+    crate::ProductBridge::EnemyResolveCancelVm(id)
 }
 
 // EnemyInitializeLaserConfig / EnemyLaserManagerStorageView::Spawn are

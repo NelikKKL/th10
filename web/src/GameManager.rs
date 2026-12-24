@@ -165,126 +165,47 @@ pub struct GameOwner40AF90View {
 }
 
 // ---------------------------------------------------------------------------
-// Temporary views / stubs for unported modules
+// Consolidated re-exports / forwarders (owners in their own modules)
 // ---------------------------------------------------------------------------
 
-// Sound.hpp: SoundPlayerView is not ported yet (Sound.cpp/Audio.rs later).
-// Minimal view over g_MainSoundOwner's storage for QueueCommand.
-#[repr(C)]
-pub struct SoundPlayerView {
-    pub unknown000: [u8; 0x52d0],
-}
-
-impl SoundPlayerView {
-    pub unsafe fn QueueCommand(&mut self, _path: &str, _opcode: i32, _argument: i32) {
-        todo!("Sound.cpp: SoundPlayerView::QueueCommand not ported yet")
-    }
-}
+// Sound.hpp: SoundPlayerView (owner: Sound.rs).
+pub use crate::Sound::SoundPlayerView;
 
 // FrontEnd.cpp: FrontEndPlayMusic / FrontEndLoadMusic / FrontEndQueueSoundCommand.
-pub unsafe fn FrontEndPlayMusic(_channel: i32, _musicIndex: i32) -> i32 {
-    todo!("FrontEnd.cpp: FrontEndPlayMusic not ported yet")
+pub unsafe fn FrontEndPlayMusic(channel: i32, musicIndex: i32) -> i32 {
+    crate::FrontEnd::FrontEndPlayMusic(channel, musicIndex)
 }
 
-pub unsafe fn FrontEndLoadMusic(_slot: i32, _path: &str) -> i32 {
-    todo!("FrontEnd.cpp: FrontEndLoadMusic not ported yet")
+pub unsafe fn FrontEndLoadMusic(slot: i32, path: &str) -> i32 {
+    crate::FrontEnd::FrontEndLoadMusic(slot, path)
 }
 
-pub unsafe fn FrontEndQueueSoundCommand(_path: &str, _opcode: i32, _argument: i32) {
-    todo!("Sound.cpp: FrontEndQueueSoundCommand not ported yet")
+pub unsafe fn FrontEndQueueSoundCommand(path: &str, opcode: i32, argument: i32) {
+    crate::FrontEnd::FrontEndQueueSoundCommand(path, opcode, argument)
 }
 
-// ProductBridge.cpp: GameStartSoundState / GameStopSoundState forward to
-// GameUiVmInterrupts.cpp (GameUiSendVmInterrupt1/2, not ported yet).
-pub unsafe fn GameStartSoundState(_sound: *mut u8) {
-    todo!("ProductBridge.cpp: GameStartSoundState not ported yet")
+// ProductBridge.cpp / Gui.cpp / ResultMenu* owners.
+pub use crate::ProductBridge::{
+    GameCreateLoaderOwner, GameCreateOwner408C90, GameCreateProjectilePool,
+    GameCleanupLoader405620, GameCleanupOwner42B570, GameStartSoundState, GameStopSoundState,
+};
+pub use crate::Gui::{GamePrepareGuiReuse414570, ScriptViewerCreateGui};
+pub use crate::ResultMenuLifecycle::GameCreateController;
+
+// ResultMenuCleanup.cpp (Gui::GameChainOwnerView is the opaque owner alias there).
+pub unsafe fn GameCleanupController422220(owner: *mut GameChainOwnerView) {
+    crate::ResultMenuCleanup::GameCleanupController422220(
+        owner as *mut crate::Gui::GameChainOwnerView,
+    );
 }
 
-pub unsafe fn GameStopSoundState(_sound: *mut u8) {
-    todo!("ProductBridge.cpp: GameStopSoundState not ported yet")
-}
-
-// Gui.cpp: ScriptViewerCreateGui (not ported yet).
-pub unsafe fn ScriptViewerCreateGui() -> *mut c_void {
-    todo!("Gui.cpp: ScriptViewerCreateGui not ported yet")
-}
-
-// ProductBridge.cpp: GameCreateProjectilePool forwards to CreateBulletManager.
-pub unsafe fn GameCreateProjectilePool() -> *mut c_void {
-    crate::BulletPoolCreation::CreateBulletManager() as *mut c_void
-}
-
-// ProductBridge.cpp: GameCreateOwner408C90 forwards to CreateEnemyGameState.
-pub unsafe fn GameCreateOwner408C90() -> *mut c_void {
-    crate::EnemyGameStateLifecycle::CreateEnemyGameState() as *mut c_void
-}
-
-// ResultMenuLifecycle.cpp / ScriptViewerPopupCreate.cpp / ScriptViewerBombCreate.cpp
-// (unported modules).
-pub unsafe fn GameCreateController() -> *mut c_void {
-    todo!("ResultMenuLifecycle.cpp: GameCreateController not ported yet")
-}
-
+// ScriptViewerPopupCreate.cpp (returns the typed owner pointer in C++).
 pub unsafe fn GameCreateOwner42B660() -> *mut c_void {
-    todo!("ScriptViewerPopupCreate.cpp: GameCreateOwner42B660 not ported yet")
+    crate::ScriptViewerPopupCreate::GameCreateOwner42B660() as *mut c_void
 }
 
-pub unsafe fn GameCreateLoaderOwner() -> *mut c_void {
-    todo!("ScriptViewerBombCreate.cpp: GameCreateLoaderOwner not ported yet")
-}
-
-// ResultMenuCleanup.cpp / ScriptViewerPopupCleanup / ScriptViewerBombCleanup
-// (unported modules).
-pub unsafe fn GameCleanupController422220(_owner: *mut GameChainOwnerView) {
-    todo!("ResultMenuCleanup.cpp: GameCleanupController422220 not ported yet")
-}
-
-pub unsafe fn GameCleanupOwner42B570(_owner: *mut GameChainOwnerView) {
-    todo!("ScriptViewerPopupCleanup.cpp: GameCleanupOwner42B570 not ported yet")
-}
-
-pub unsafe fn GameCleanupLoader405620(_owner: *mut GameChainOwnerView) {
-    todo!("ScriptViewerBombCleanup.cpp: GameCleanupLoader405620 not ported yet")
-}
-
-// Gui.cpp: GamePrepareGuiReuse414570 (not ported yet).
-pub unsafe fn GamePrepareGuiReuse414570(_gui: *mut GuiView) {
-    todo!("Gui.cpp: GamePrepareGuiReuse414570 not ported yet")
-}
-
-// ---------------------------------------------------------------------------
-// Extension stubs for methods owned by unported files
-// ---------------------------------------------------------------------------
-
-// FrontEnd.cpp: AsciiManagerView::EnsureSelectionVm (not ported yet).
-trait AsciiManagerEnsureSelectionVmStub {
-    fn EnsureSelectionVm(&mut self, x: f32, y: f32) -> i32;
-}
-
-impl AsciiManagerEnsureSelectionVmStub for AsciiManagerView {
-    fn EnsureSelectionVm(&mut self, _x: f32, _y: f32) -> i32 {
-        todo!("FrontEnd.cpp: AsciiManagerView::EnsureSelectionVm not ported yet")
-    }
-}
-
-// ScriptViewerWorker.cpp: ScriptViewerWorkerView::Stop. The original only
-// acts when `thread` is non-null; the single-threaded web port never creates
-// the thread, so Stop is a no-op there. (Kept as an extension trait so a
-// future inherent Stop in ScriptViewerWorker.rs takes precedence.)
-trait ScriptViewerWorkerViewStopStub {
-    fn Stop(&mut self);
-}
-
-impl ScriptViewerWorkerViewStopStub for ScriptViewerWorkerView {
-    fn Stop(&mut self) {
-        if !self.thread.is_null() {
-            self.stopRequested = 1;
-            self.running = 0;
-            self.thread = null_mut();
-            self.entry018 = null_mut();
-        }
-    }
-}
+// FrontEnd.cpp: AsciiManagerView::EnsureSelectionVm is an inherent method in
+// FrontEnd.rs; ScriptViewerWorkerView::Stop is inherent in ScriptViewerWorker.rs.
 
 // ---------------------------------------------------------------------------
 // th10::leaf helpers defined in GameManager.cpp

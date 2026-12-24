@@ -20,16 +20,13 @@ use crate::Platform;
 // Unported owner placeholders
 // ---------------------------------------------------------------------------
 
-// FrontEnd.hpp defines FrontEndControllerView, which is not ported yet
-// (FrontEnd.rs belongs to the UI batch). Opaque placeholder plus its
-// ProductData global (0x4778C0 area) so the mode switch compiles; replace with
-// crate::FrontEnd::FrontEndControllerView once FrontEnd.rs lands.
-pub struct FrontEndControllerView;
-pub static mut g_FrontEndControllerView: *mut FrontEndControllerView = null_mut();
+// FrontEnd.rs now owns FrontEndControllerView, its ProductData global and
+// FrontEndCreate/FrontEndDelete; re-export them so existing callers
+// (MainLifecycle.rs, tests) keep referencing SupervisorModes.
+pub use crate::FrontEnd::{FrontEndControllerView, g_FrontEndControllerView};
 
-// Ending.hpp owns `EndingView *g_EndingView`; Ending.cpp is not ported yet.
-// Kept as an opaque pointer until Ending.rs lands.
-pub static mut g_EndingView: *mut c_void = null_mut();
+// Ending.hpp owns `EndingView *g_EndingView`; Ending.rs is the owner.
+pub use crate::Ending::g_EndingView;
 
 // ProductData.asm globals declared extern in SupervisorModes.cpp.
 // 0x491C00, original role unknown.
@@ -43,19 +40,16 @@ pub static mut g_ScriptViewerRouteDescriptor: [u8; 0x400] = [0; 0x400];
 // Stubs for unported owners
 // ---------------------------------------------------------------------------
 
-// FrontEnd.hpp: FrontEndCreate (FrontEnd.cpp not ported yet).
-pub unsafe fn FrontEndCreate() -> *mut FrontEndControllerView {
-    todo!("FrontEnd.cpp: FrontEndCreate not ported yet")
-}
+// FrontEndLifecycle.cpp: FrontEndCreate (real body lives in FrontEnd.rs).
+pub use crate::FrontEnd::FrontEndCreate;
 
-// Ending.hpp: EndingCreate (Ending.cpp not ported yet).
+// Ending.cpp: EndingCreate / EndingDelete (real bodies live in Ending.rs).
 pub unsafe fn EndingCreate() -> *mut c_void {
-    todo!("Ending.cpp: EndingCreate not ported yet")
+    crate::Ending::EndingCreate() as *mut c_void
 }
 
-// Ending.hpp: EndingDelete (Ending.cpp not ported yet).
-pub unsafe fn EndingDelete(_ending: *mut c_void) {
-    todo!("Ending.cpp: EndingDelete not ported yet")
+pub unsafe fn EndingDelete(ending: *mut c_void) {
+    crate::Ending::EndingDelete(ending as *mut crate::Ending::EndingView);
 }
 
 // Startup.hpp: CreateStartupWorker (real body lives in Startup.rs).
@@ -67,8 +61,7 @@ pub unsafe fn CreateStartupWorker() -> *mut StartupWorkerView {
 // reinterpret_cast<SoundPlayerView *>(g_MainSoundOwner). Sound.cpp/Audio.rs are
 // not ported yet; g_MainSoundOwner exists in Main.rs.
 pub unsafe fn SoundPlayerView_ServiceBgmFades() {
-    let _owner = core::ptr::addr_of_mut!(crate::Main::g_MainSoundOwner);
-    todo!("Sound.cpp: SoundPlayerView::ServiceBgmFades not ported yet")
+    crate::Sound::SoundPlayerView_ServiceBgmFades();
 }
 
 // ---------------------------------------------------------------------------
@@ -88,12 +81,12 @@ pub fn GameManagerDelete(manager: *mut GameManager) {
 }
 
 // void FrontEndDelete(FrontEndControllerView *controller)
-// `delete controller;` (null-safe like C++). The opaque placeholder has no
-// real layout yet; real freeing follows when FrontEnd.rs is ported.
+// `delete controller;` (null-safe like C++). Runs the real
+// FrontEndControllerView destructor in FrontEnd.rs.
 pub fn FrontEndDelete(controller: *mut FrontEndControllerView) {
     if !controller.is_null() {
         unsafe {
-            drop(Box::from_raw(controller));
+            crate::FrontEnd::FrontEndDelete(controller);
         }
     }
 }
@@ -149,7 +142,7 @@ impl MainSupervisorView {
                         FrontEndCreate();
                     },
                     14 => unsafe {
-                        EndingDelete(g_EndingView);
+                        EndingDelete(g_EndingView as *mut c_void);
                         FrontEndCreate();
                     },
                     _ => {}
@@ -157,7 +150,7 @@ impl MainSupervisorView {
                 15 => match previous {
                     2 => {}
                     14 => unsafe {
-                        EndingDelete(g_EndingView);
+                        EndingDelete(g_EndingView as *mut c_void);
                     },
                     7 => unsafe {
                         GameManagerDelete(crate::GameManager::g_GameManager);
@@ -286,23 +279,10 @@ impl MainSupervisorView {
 // Chain registration (target 420470..42053B)
 // ---------------------------------------------------------------------------
 
-// Unreconstructed callback addresses remain declarations in SupervisorModes.cpp;
-// their bodies live in ProductBridge.cpp (not ported yet).
-pub unsafe extern "C" fn MainAddedCallback(_supervisor: *mut c_void) -> i32 {
-    todo!("ProductBridge.cpp: MainAddedCallback not ported yet")
-}
-
-pub unsafe extern "C" fn MainDrawCallback(_supervisor: *mut c_void) -> i32 {
-    todo!("ProductBridge.cpp: MainDrawCallback not ported yet")
-}
-
-pub unsafe extern "C" fn MainDrawLateCallback(_arg: *mut c_void) -> i32 {
-    todo!("ProductBridge.cpp: MainDrawLateCallback not ported yet")
-}
-
-pub unsafe extern "C" fn MainDrawFinalCallback(_arg: *mut c_void) -> i32 {
-    todo!("ProductBridge.cpp: MainDrawFinalCallback not ported yet")
-}
+// Chain callbacks live in ProductBridge.cpp (owner: ProductBridge.rs).
+pub use crate::ProductBridge::{
+    MainAddedCallback, MainDrawCallback, MainDrawFinalCallback, MainDrawLateCallback,
+};
 
 // C++ takes the address of the member/static function
 // `reinterpret_cast<ChainCallback>(MainSupervisorView::OnUpdate)`; Rust needs

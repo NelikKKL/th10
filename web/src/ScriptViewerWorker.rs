@@ -1,10 +1,12 @@
-// Port of ScriptViewerWorker.hpp (types, constructor body from ScriptViewer.cpp).
+// Port of ScriptViewerWorker.hpp + ScriptViewerWorker.cpp (types, constructor
+// body from ScriptViewer.cpp, Stop/Start/destructor).
 //
-// ScriptViewerWorkerView::Stop(), Start() and the destructor are implemented
-// in ScriptViewerWorker.cpp and are intentionally not ported in this header
-// batch. No current module needs those bodies yet.
+// The wasm port is single-threaded: _beginthreadex is unavailable, so Start()
+// records the entry/context in the worker fields without creating a thread
+// (matching the single-threaded emulation used by MainLifecycle/Startup).
 
 use core::ffi::c_void;
+use core::ptr::null_mut;
 
 #[repr(C)]
 pub struct ScriptViewerWorkerView {
@@ -35,6 +37,45 @@ impl ScriptViewerWorkerView {
             entry018: core::ptr::null_mut(),
         }
     }
+
+    // ScriptViewerWorker.cpp: ScriptViewerWorkerView::Stop
+    // Original waits for a real thread handle; the web port never creates one,
+    // so with thread == NULL this is a no-op exactly like the original guard.
+    pub fn Stop(&mut self) {
+        if !self.thread.is_null() {
+            self.stopRequested = 1;
+            self.running = 0;
+            // TODO(Platform): WaitForSingleObject/Sleep loop is unnecessary on
+            // the single-threaded web target (thread handles are never created).
+            self.thread = null_mut();
+            self.entry018 = null_mut();
+        }
+    }
+
+    // ScriptViewerWorker.cpp: ScriptViewerWorkerView::Start
+    pub unsafe fn Start(
+        &mut self,
+        context: *mut c_void,
+        entry: Option<unsafe extern "C" fn() -> i32>,
+    ) {
+        self.Stop();
+        self.entry018 = match entry {
+            Some(entry_fn) => entry_fn as usize as *mut c_void,
+            None => null_mut(),
+        };
+        self.running = 1;
+        self.stopRequested = 0;
+        // The browser passes its no-argument, plain-RET load entry unchanged.
+        // Preserve the address; no CRT thread is created on web.
+        let _ = context;
+    }
+}
+
+impl Drop for ScriptViewerWorkerView {
+    // ScriptViewerWorker.cpp: ScriptViewerWorkerView::~ScriptViewerWorkerView
+    fn drop(&mut self) {
+        self.Stop();
+    }
 }
 
 #[cfg(test)]
@@ -51,6 +92,22 @@ mod tests {
         assert_eq!(worker.running, 0);
         assert_eq!(worker.unknown014, 0);
         assert!(worker.entry018.is_null());
+    }
+
+    unsafe extern "C" fn test_entry() -> i32 {
+        7
+    }
+
+    #[test]
+    fn start_records_entry_without_thread() {
+        let mut worker = ScriptViewerWorkerView::new();
+        unsafe {
+            worker.Start(0x1234usize as *mut c_void, Some(test_entry));
+        }
+        assert_eq!(worker.running, 1);
+        assert_eq!(worker.stopRequested, 0);
+        assert!(worker.thread.is_null());
+        assert_eq!(worker.entry018, test_entry as usize as *mut c_void);
     }
 
     #[cfg(target_pointer_width = "32")]

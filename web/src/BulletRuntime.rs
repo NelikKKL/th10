@@ -61,10 +61,13 @@ pub struct PlayerCollisionPositionView {
 }
 
 impl PlayerCollisionPositionView {
-    // PlayerCollision.cpp 0x004266B0 (not ported yet).
+    // Delegates to the real body in PlayerCollision.rs (0x004266B0).
     pub fn CheckPlayerCollision(&self, player: *mut c_void, collisionSize: *const f32) -> i32 {
-        let _ = (player, collisionSize);
-        todo!("PlayerCollision.cpp: PlayerCollisionPositionView::CheckPlayerCollision not ported yet")
+        unsafe {
+            let view = self as *const PlayerCollisionPositionView
+                as *const crate::PlayerCollision::PlayerCollisionPositionView;
+            (*view).CheckPlayerCollision(player as *mut crate::Player::Player, collisionSize)
+        }
     }
 }
 

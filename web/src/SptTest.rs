@@ -160,42 +160,16 @@ pub fn FindClose(_handle: HANDLE) -> BOOL {
 // SptTest.hpp forward declaration; canonical definition lives in Enemy.rs.
 pub use crate::Enemy::EnemyEclHostBaseView;
 
-impl FrontEndInputView {
-    // FrontEnd.cpp: FrontEndInputView::IsRepeated. Kept here until FrontEnd.rs
-    // is ported (consolidate then).
-    pub fn IsRepeated(&self, mask: u16) -> i32 {
-        if (self.pressed & mask) == 0 && (self.repeated & mask) == 0 {
-            return 0;
-        }
-        1
-    }
-}
+// FrontEndInputView::IsRepeated now lives in FrontEnd.rs (FrontEnd.cpp port).
 
-impl ScriptViewerWorkerView {
-    // ScriptViewerWorker.cpp: ScriptViewerWorkerView::Start (not ported yet).
-    pub fn Start(
-        &mut self,
-        context: *mut c_void,
-        entry: Option<unsafe extern "C" fn() -> i32>,
-    ) {
-        let _ = (context, entry);
-        todo!("ScriptViewerWorker.cpp: ScriptViewerWorkerView::Start not ported yet")
-    }
-}
+// ScriptViewerWorkerView::Start is implemented in ScriptViewerWorker.rs
+// (ScriptViewerWorker.cpp port); the former local todo!() stub was removed.
 
 // EclVmScriptDatabase::CreateHost is implemented in Enemy.rs (Enemy.cpp
 // target 0x00450500); the previous local todo!() stub was removed.
 
-// The real loader callback42BE10 ignores the context; declared dependency only.
-pub unsafe extern "C" fn SptTestLoadCallback() -> i32 {
-    todo!("SptTest loader callback 0x42BE10 not reconstructed")
-}
-
-// The complete cleanup owner at 0x0042BC30; natural definition not ported.
-pub unsafe extern "C" fn SptTestCleanupOwner42BC30(view: *mut SptTestView) {
-    let _ = view;
-    todo!("SptTest.cpp: SptTestCleanupOwner42BC30 not reconstructed")
-}
+// SptTest load/cleanup callbacks live in ProductBridge.rs (0x42BE10 / 0x42BC30).
+pub use crate::ProductBridge::{SptTestCleanupOwner42BC30, SptTestLoadCallback};
 
 // ---------------------------------------------------------------------------
 // SptTestView

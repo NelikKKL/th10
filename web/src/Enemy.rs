@@ -3432,50 +3432,32 @@ impl EclVmScriptDatabase {
 // EnemyEclDispatcher.rs); re-exported here for the existing caller above.
 pub use crate::EnemyEclDispatcher::EnemyDropItemCountsCore;
 
-// TODO(ProductBridge.cpp): EnemyLoadAnimationResource forwards to
-// AnmRenderManagerView::PreloadAnm in the real ProductBridge TU.
-pub unsafe fn EnemyLoadAnimationResource(
-    resourceIndex: i32,
-    owner: *mut EnemyAnimationOwnerView,
-    filename: *const u8,
-) -> *mut c_void {
-    let _ = (resourceIndex, owner, filename);
-    todo!("ProductBridge.cpp: EnemyLoadAnimationResource not ported yet")
-}
+// ProductBridge.cpp: EnemyLoadAnimationResource (owner: ProductBridge.rs).
+pub use crate::ProductBridge::EnemyLoadAnimationResource;
 
-// C++: Player::DamageTargetView (Player.cpp 0x00428630).
+// C++: Player::DamageTargetView (Player.cpp 0x00428630; real body in Player.rs).
 #[repr(C)]
 pub struct DamageTargetView {
     pub value: i32,
 }
 
 impl DamageTargetView {
-    // C++: Player::DamageTargetView::CalculateDamageToTarget
     pub unsafe fn CalculateDamageToTarget(
         this: *mut DamageTargetView,
         player: *mut Player,
         targetPosition: *const PlayerFloat3,
         targetSize: *const PlayerFloat3,
     ) -> i32 {
-        let _ = (this, player, targetPosition, targetSize);
-        todo!("Player.cpp: Player::DamageTargetView::CalculateDamageToTarget not ported yet")
+        crate::Player::DamageTargetView::CalculateDamageToTarget(
+            this as *mut crate::Player::DamageTargetView,
+            player as *mut crate::Player::Player,
+            targetPosition as *const crate::Player::PlayerFloat3,
+            targetSize as *const crate::Player::PlayerFloat3,
+        )
     }
 }
 
-// TODO(ItemManager.cpp): GameScoreStateView::ExtendFaithTimer is defined in
-// ItemManager.cpp (target 0x418930); local extension-trait stub until then.
-trait EnemyGameScoreStateExtendFaithTimerStub {
-    fn ExtendFaithTimer(&mut self, amount: i32);
-}
-
-impl EnemyGameScoreStateExtendFaithTimerStub
-    for crate::GameScoreState::GameScoreStateView
-{
-    fn ExtendFaithTimer(&mut self, amount: i32) {
-        let _ = amount;
-        todo!("ItemManager.cpp: GameScoreStateView::ExtendFaithTimer not ported yet")
-    }
-}
+// GameScoreStateView::ExtendFaithTimer is an inherent method in ItemManager.rs.
 
 #[cfg(test)]
 mod enemy_cpp_tests {

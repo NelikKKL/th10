@@ -581,6 +581,143 @@ pub fn clear_keyboard_state() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Win32 thread/event/timer/message shims used by Sound.cpp / Midi.cpp.
+// The web target is single-threaded: handles are fake ids, waits complete
+// immediately and timers are no-ops. TODO(WebAudio): drive BGM streaming and
+// MIDI timers from the WebAudio clock.
+// ---------------------------------------------------------------------------
+pub const WAIT_OBJECT_0: u32 = 0;
+pub const WAIT_TIMEOUT: u32 = 258;
+pub const INFINITE: u32 = 0xFFFF_FFFF;
+pub const QS_KEY: u32 = 0x0001;
+pub const QS_MOUSEMOVE: u32 = 0x0002;
+pub const QS_MOUSEBUTTON: u32 = 0x0004;
+pub const QS_POSTMESSAGE: u32 = 0x0008;
+pub const QS_TIMER: u32 = 0x0010;
+pub const QS_PAINT: u32 = 0x0020;
+pub const QS_HOTKEY: u32 = 0x0080;
+pub const WM_QUIT: u32 = 0x0012;
+pub const PM_REMOVE: u32 = 0x0001;
+
+static mut g_NextEventHandle: HANDLE = 0xF000_0000;
+
+pub fn CreateEventA(
+    _security_attributes: usize,
+    _manual_reset: BOOL,
+    _initial_state: BOOL,
+    _name: Option<&str>,
+) -> HANDLE {
+    unsafe {
+        let handle = g_NextEventHandle;
+        g_NextEventHandle = g_NextEventHandle.wrapping_add(1);
+        if g_NextEventHandle == 0 || g_NextEventHandle == INVALID_HANDLE_VALUE {
+            g_NextEventHandle = 0xF000_0000;
+        }
+        handle
+    }
+}
+
+pub fn WaitForSingleObject(_handle: HANDLE, _milliseconds: DWORD) -> DWORD {
+    WAIT_OBJECT_0
+}
+
+pub fn PostThreadMessageA(_thread_id: DWORD, _message: UINT, _wparam: WPARAM, _lparam: LPARAM) -> BOOL {
+    TRUE
+}
+
+pub fn MsgWaitForMultipleObjects(
+    _count: DWORD,
+    _handles: *const HANDLE,
+    _wait_all: BOOL,
+    _milliseconds: DWORD,
+    _wake_mask: DWORD,
+) -> DWORD {
+    WAIT_OBJECT_0
+}
+
+pub fn SetTimer(_window: HWND, _id: usize, _elapsed: UINT, _timer_proc: usize) -> usize {
+    1
+}
+
+pub fn KillTimer(_window: HWND, _id: usize) -> BOOL {
+    TRUE
+}
+
+pub fn Sleep(_milliseconds: DWORD) {
+    // Single-threaded web: no blocking sleep.
+}
+
+pub fn timeBeginPeriod(_period: UINT) -> UINT {
+    0
+}
+
+pub fn timeEndPeriod(_period: UINT) -> UINT {
+    0
+}
+
+pub fn timeKillEvent(_timer_id: UINT) -> UINT {
+    0
+}
+
+// ---------------------------------------------------------------------------
+// WinMM MIDI output shims. The reconstructed MidiOutputView parses and
+// schedules MIDI events; actual note synthesis is TODO(WebAudio/WebMIDI).
+// ---------------------------------------------------------------------------
+pub const MMSYSERR_NOERROR: u32 = 0;
+pub type HMIDIOUT = HANDLE;
+
+#[repr(C)]
+pub struct MIDIHDR {
+    pub lpData: *mut i8,
+    pub dwBufferLength: u32,
+    pub dwBytesRecorded: u32,
+    pub dwUser: usize,
+    pub dwFlags: u32,
+    pub dwLoops: u32,
+    pub lpNext: *mut MIDIHDR,
+    pub reserved: usize,
+}
+
+impl MIDIHDR {
+    pub const fn new() -> Self {
+        Self {
+            lpData: core::ptr::null_mut(),
+            dwBufferLength: 0,
+            dwBytesRecorded: 0,
+            dwUser: 0,
+            dwFlags: 0,
+            dwLoops: 0,
+            lpNext: core::ptr::null_mut(),
+            reserved: 0,
+        }
+    }
+}
+
+pub fn midiOutReset(_handle: HMIDIOUT) -> u32 {
+    MMSYSERR_NOERROR
+}
+
+pub fn midiOutClose(_handle: HMIDIOUT) -> u32 {
+    MMSYSERR_NOERROR
+}
+
+pub fn midiOutShortMsg(_handle: HMIDIOUT, _message: u32) -> u32 {
+    MMSYSERR_NOERROR
+}
+
+pub fn midiOutPrepareHeader(_handle: HMIDIOUT, _header: *mut MIDIHDR, _size: u32) -> u32 {
+    MMSYSERR_NOERROR
+}
+
+pub fn midiOutUnprepareHeader(_handle: HMIDIOUT, _header: *mut MIDIHDR, _size: u32) -> u32 {
+    MMSYSERR_NOERROR
+}
+
+pub fn midiOutLongMsg(_handle: HMIDIOUT, _header: *mut MIDIHDR, _size: u32) -> u32 {
+    MMSYSERR_NOERROR
+}
+
 // WinMM joystick shims. The browser has no WinMM joystick slots, so queries
 // report an unplugged device; keyboard input remains functional.
 pub const JOYERR_UNPLUGGED: u32 = 167;

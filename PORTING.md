@@ -523,38 +523,103 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
 - Проверка: `python check_rust_online.py --test` → exit=0 (библиотека+тесты,
   ~62k строк). `check_rust_online.py` теперь ретраит HTTP 429 от Godbolt.
 
-### Осталось консолидировать (после батча 10)
+### Готово (батч 11 — UI/FrontEnd/ScriptViewer/ResultMenu/Ending/Gui/Hint, Sound/Midi/ZWave, ProductBridge/DecomphelpLeafAccessors)
 
-- `Player.rs`: заглушки `CheckLaserContact` (удалена, реальная — trait
-  `PlayerLaserContact` в `LaserLine.rs`) и `PlayerEnemyEffectWaitApplyPatternCancel`
-  (делегирует в `EnemyEffectWaitManager::ApplyPatternCancel` из
-  `EnemyLaserPatternCancel.rs`) уже сведены; осталось свести `Player`/`PlayerFloat3`/
-  `g_Player` к `Player.rs` (убрать placeholder из `BulletManager.rs`/`Gui.rs`),
-  а также заглушки `ResultMenuPendingThree`/`ResultMenuOpenGameOver` в `Player.rs`
-  переключить на `ResultMenu.rs` после батча 11.
-- `EnemyEclDispatcher.rs`: 3 `todo!()` (`EnemySpawnCancelEffect`/
-  `EnemyCreateCancelVm`/`EnemyResolveCancelVm`) — их тела в `ProductBridge.cpp`
-  (порт в батче 12).
-- `Gui.rs`: `g_GameAnimationSlots` placeholder vs `GameManager.rs`/`StageLifecycle`
-  реальные владельцы; `EnemyEffectWaitManager` полный layout (с `cancelPosition`)
-  из `EnemyLaserPatternCancel.rs` vs частичный в `Gui.rs`.
-- `GameStartupRuntime.rs`/`StageLifecycle.rs`: trait-стабы `SetupVertexBuffer`/
-  `PreloadAnm` (затенены реальными/удалить).
-- `GameUiVmInterrupts`/`ItemManagerUpdate`: `ScriptViewerPopupOwnerView::EmitValuePopup`
-  — ждёт `ScriptViewer.cpp`.
+- `FrontEnd.rs` (~7.3k строк) — `FrontEnd.hpp` + `FrontEndLaunch.cpp` +
+  `FrontEndLifecycle.cpp` + `FrontEnd.cpp` полностью: все типы/курсоры/меню
+  (main/options/key config/difficulty/character/shot/stage/practice/replay/
+  score entry/replay save/music room), idle demo, update/draw, `FrontEndInsertScore`,
+  `RequestCaptureRectangle`, `FrontEndLoadMusic/PlayMusic`, парсер `musiccmt.txt`,
+  ResultMenu/pause-menu функции из `FrontEnd.cpp`, ProductData-строки.
+  `FrontEndQueueSoundCommand` делегирует в `Sound.rs`.
+- `ScriptViewer.rs`, `ScriptViewerOwners.rs`, `ScriptViewerBombCreate.rs`,
+  `ScriptViewerBombEmit.rs`, `ScriptViewerLifecycle.rs`,
+  `ScriptViewerNullableDelete.rs`, `ScriptViewerPopupCreate.rs` (+ `Start/Stop/Drop`
+  в `ScriptViewerWorker.rs`, `EmitValuePopup` подключён в `ItemManagerUpdate.rs`).
+- `ResultMenu.rs`, `ResultMenuLifecycle.rs`, `ResultMenuCleanup.rs`; `Ending.rs`
+  (`Ending.hpp`+`.cpp`: `EndingTextVmView::Run` со всеми опкодами,
+  `EndingView::LoadScript/Initialize/Update`, `EndingCreate/Delete`, коллбэки).
+  `ResultMenu.rs` реэкспортирует реализации из `FrontEnd.rs`
+  (`ResultMenuOpenGameOver`, `GameCompleteStageTransition`, `ResultMenuUpdate*`,
+  `ResultMenuDraw*`). `Player.rs` реэкспортирует `ResultMenuPendingThree`/
+  `ResultMenuOpenGameOver`/`ResultMenuView`.
+- `Gui.rs` (~2800 строк) — остаток `Gui.cpp`: полный 24-опкодный интерпретатор
+  `GuiMessageVmView::Run`, `GuiView::{Initialize,LoadData,UpdateStageElements,
+  destructor,construct_at}`, `GuiCleanupResources`, `GamePrepareGuiReuse414570`,
+  `GameResetGui`, `GuiUpdateCallback`, `ScriptViewerCreateGui`,
+  `GuiMessageVmView::destructor`; `g_GameAnimationSlots` сведён к
+  `StageLifecycle::g_StagePrimary`; `EnemyEffectWaitManager` дополнен полным
+  layout (`cancelPosition`); `ResultMenuFindScript`/`GameQueueScaledSoundCommand`/
+  `GameCompleteStageTransition` делегируют в `FrontEnd.rs`.
+- `Hint.rs` — остаток `Hint.cpp`: `ExportAutomaticHints`, `HintOwnerView::Initialize`,
+  `CleanupHintOwner`, `ConsumeEntries`, `Update`, `AddAutomaticEntry`, `AddCaution`,
+  байтовые draw-хелперы; все `todo!()` убраны.
+- `Sound.rs` — полный `Sound.hpp/cpp` (~2600 строк с тестами): `SoundPlayerView`
+  (layout 0x52d0), таблицы `g_SoundCueMetadata`/`g_SoundPlaybackMetadata`/
+  `g_SoundFileNames`, `LoadSoundSample` (RIFF/WAVE), `ProcessQueues`, `BgmPlayerThread`,
+  `ServiceBgmFades`, `QueueCommand`, `OpenDiskBgm`, `PreparePlayback`,
+  `FindWaveChunk`, `ParseBgmFormatTable`, `StartupConfigureSound`,
+  `Main*SoundThread`, `FrontEnd*` обёртки; DirectSound — за `AudioBackend` trait
+  (`StubAudioBackend`, `TODO(WebAudio)`). `ZWave.rs` — `CWaveFile`/`CSound`/
+  `CStreamingSound`/`CSoundManager` (32-битные id в реестрах). `Midi.rs` —
+  `MidiTrackView`/`MidiChannelView`/`MidiTimerView`/`MidiOutputView`, парсер и
+  планировщик событий; WinMM — no-op шимы в `Platform.rs` (`TODO(WebAudio/WebMIDI)`).
+- `ProductBridge.rs` — `ProductBridge.cpp` полностью (placeholder-forwarders,
+  `MainDrawCallback`/`MainDrawLateCallback`/`MainDrawFinalCallback`/`MainAddedCallback`,
+  `SptTest*` коллбэки, `EnemySpawnCancelEffect`/`EnemyCreateCancelVm`/
+  `EnemyResolveCancelVm` — заменены 3 `todo!()` в `EnemyEclDispatcher.rs`);
+  `DecomphelpLeafAccessors.rs` — 580 `Fn*`-аксессоров + typed/class-view хелперы;
+  `LEAF_GLOB` через shadow-буфер.
+- Консолидация: `Sound.rs` реэкспортирует `g_FrontEnd*` из `FrontEnd.rs` и
+  `FrontEndLoadMusic/PlayMusic`/`GameStart*SoundState`; `SupervisorModes.rs` —
+  `EndingCreate/Delete`, `SoundPlayerView_ServiceBgmFades`, `Main*Callback` из
+  реальных модулей, `g_EndingView` → `Ending.rs`; `MainLifecycle.rs` —
+  `ScriptViewerWorkerView::Stop`, `SoundPlayerView` (`soundDataLoadState`/
+  `QueueCommand`), `MainReleaseTextResources`, `MidiTimerView_StopTimer`/delete;
+  `Main.rs` — `MidiTimerView`/`MidiOutputView`, `Main*SoundThread`,
+  `ScriptViewerWorkerView_Stop`, `MidiOutputView_*`, удалены trait-стабы
+  `FlushVertexBuffer`/`CaptureToTexture/Surface`; `GameStartupRuntime.rs` —
+  `SetupVertexBuffer`, `SoundDataLoaderThread` (синхронный запуск из
+  `GameInitializeRuntimeSystems`); `Startup.rs` — `AsciiManagerCreate`,
+  `StartupConfigureSound`, `CreateStatistics42AF20`/`GameFinalizeStatistics42B1E0`,
+  удалены trait-стабы ANM; `GameManager.rs` — реэкспорты `Gui`/`ProductBridge`/
+  `ResultMenu*`/`Sound`, `GameCreateOwner42B660`; `Enemy.rs`/`SptTest.rs`/
+  `BulletRuntime.rs`/`Player.rs` — заглушки заменены делегированием;
+  `AnmPairOwnerDrawCallback` (AnmManager.cpp 0x409230) реализован в
+  `EnemyGameStateLifecycle.rs`; trait-стабы `FlushVertexBuffer`/`PreloadAnm`
+  удалены из `MainViewport.rs`/`TransitionEffect.rs`/`StageLifecycle.rs`.
+- Проверка: `python check_rust_online.py --test` → exit=0 (библиотека+тесты,
+  ~87.6k строк). В `web/src` осталось всего 2 `todo!()` (виртуальные
+  `EnemyEffectWaitNode::ApplyClear`/`ApplyPatternCancel` — конкретных наследников
+  нет в исходниках).
+
+### Осталось консолидировать (после батча 11)
+
+- `Player.rs`/`BulletManager.rs`/`Gui.rs`: свести `Player`/`PlayerFloat3`/`g_Player`
+  к `Player.rs` (убрать placeholder-типы из `BulletManager.rs`/`Gui.rs`; сейчас
+  есть тонкие касты в `Enemy.rs`/`BulletRuntime.rs`).
+- `FrontEnd.rs` vs `ResultMenu.rs`/`Ending.rs`/`Gui.rs`: несколько тонких
+  forward-обёрток и локальных копий (`EnsureSelectionVm`, `Ending`'s
+  `ending_worker_*`); почистить при желании.
+- `GameManager.rs`: `g_GameStageState` дублирует `GameScoreState::g_GameScoreState`;
+  при удалении GUI в `GameManagerCleanup` добавить вызов `GuiView::destructor`.
+- `EnemyEffectWaitNode::ApplyClear`/`ApplyPatternCancel` — 2 оставшихся `todo!()`
+  (виртуальные методы без конкретных наследников в исходниках).
+- `AudioBackend` (`Sound.rs`) заменить на WebAudio-реализацию (через `WebBridge`);
+  WinMM/DirectSound шимы в `Platform.rs` — no-op.
+- `D3DX`-текстуры/surface-вызовы в `AnmManager.rs` и D3D9-вызовы — `TODO(Renderer)`.
 
 ### Следующие шаги
 
-1. Батч 11 (ui): `FrontEnd.hpp` + `FrontEndLaunch.cpp` + `FrontEndLifecycle.cpp`
-   (и `FrontEnd.cpp` 211KB — крупными частями), `ScriptViewer*`
-   (`ScriptViewer.hpp/cpp`, `BombCreate/Emit`, `Lifecycle`, `NullableDelete`,
-   `Owners`, `PopupCreate`, `Worker`), `ResultMenuCleanup/Lifecycle`,
-   `Ending.hpp/cpp`, остаток `Gui.cpp` (110KB) и `Hint.cpp`.
-2. Батч 12 (core/audio): `ProductBridge.cpp`, `Sound.hpp/cpp`, `Midi.hpp/cpp`,
-   `ZWave.cpp` → WebAudio, `DecomphelpLeafAccessors.cpp` (сгенерированный).
-3. Затем: `Renderer.rs` (WebGL2 вместо D3D9-шимов), `web_tick`-цикл и
-   подключение `WinMain`, загрузка `th10.dat` + ресурсы, шрифты/спрайты,
-   проверка на реальных данных.
+1. Web-интеграция: `Renderer.rs` (WebGL2 вместо D3D9-шимов: текстуры, шейдеры,
+   vertex buffer, рендер-таргеты/surface, `FlushVertexBuffer`, D3DX-создание
+   текстур), `AudioBackend` → WebAudio (`Sound.rs`/`ZWave.rs`/`Midi.rs`),
+   `web_tick`-цикл (`Main.rs`/`SupervisorModes.rs`), `WinMain` → `#[wasm_bindgen]`
+   старт в `WebBridge.rs`/`lib.rs`, загрузка `th10.dat` + ресурсы (VFS из
+   `FileSystem`), шрифты/спрайты, ввод (клавиатура/геймпад через DOM).
+2. Сборка GitHub Actions (`cargo check/test`, wasm-pack/trunk) и проверка на
+   реальных данных.
+3. Консолидация `Player`/`g_Player` и мелких обёрток.
 
 ## Карта исходных файлов (147 базовых имён)
 
@@ -575,22 +640,22 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
 - [x] MainDebugRecords, GameEffectUpdate
 - [~] Main (`Main.hpp` + `Main.cpp`; Win32/D3D-заглушки, реальный рендер позже)
 - [x] MainConfiguration
-- [~] GameManager (`GameManager.hpp` + `GameManager.cpp`; FrontEnd/Sound-хуки —
-      заглушки)
+- [x] GameManager (`GameManager.hpp` + `GameManager.cpp`; хуки сведены с
+      FrontEnd/Gui/Sound/ProductBridge)
 - [x] GameObjectReset
-- [~] GameManagerLifecycle (конструктор/`StartModeThread`/`GameManagerCreate`;
+- [x] GameManagerLifecycle (конструктор/`StartModeThread`/`GameManagerCreate`;
       `GameManagerInitialize` → `GameManager.rs`)
 - [~] GameUlVmInterrupts (полностью; см. ниже)
-- [~] ScriptViewerWorker (заголовок/конструктор; `.cpp` позже)
-- [~] GameScoreState (типы/глобалы; методы поведения позже)
-- [~] EnemySoundQueue (структура; методы очереди позже)
+- [x] ScriptViewerWorker (`.hpp` + `.cpp`, single-threaded web)
+- [~] GameScoreState (типы/глобалы; методы поведения в ItemManager/GameScoreState)
+- [x] EnemySoundQueue (очередь Sound.rs/EnemyEclDispatcher.rs)
 - [x] SupervisorModes, MainViewport, MainLifecycle, StartupNullableDelete,
       InputDirectInputInit, ReplayChain, ReplayHeaderStamp
-- [~] Startup (типы + функции; часть звука/потоков — заглушки)
-- [~] GameStartupRuntime (часть зависимостей — заглушки)
+- [x] Startup (типы + функции; single-threaded web)
+- [x] GameStartupRuntime (синхронный звуковой загрузчик)
 - [x] ReplayManager (`.hpp`+`.cpp`+`ReplayStageHelpers`+`ReplayStageRestore`)
-- [ ] ProductBridge (включая `EnemySpawnCancelEffect`/`EnemyCreateCancelVm`/
-      `EnemyResolveCancelVm`)
+- [x] ProductBridge (включая `EnemySpawnCancelEffect`/`EnemyCreateCancelVm`/
+      `EnemyResolveCancelVm`; 32-битные касты/leaf-accessors)
 
 ### ANM, рендер, текст, аудио
 
@@ -604,9 +669,10 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
       DecomphelpLeafTypes, StageAnimationSlots, StageCameraDefaults, StageDraw,
       StageScript, TextBufferInvertAlpha, TextFontRelease, TextSurfaceComposite,
       TransitionEffect
-- [~] StageLifecycle (`PreloadAnm` — заглушка загрузчика ANM)
+- [x] StageLifecycle (загрузчик ANM подключён)
 - [~] TextRenderer (типы/логика буфера; GDI/D3D9 → заглушки до Renderer)
-- [ ] DecomphelpLeafAccessors (261KB сгенерированный файл), Sound, Midi, ZWave
+- [x] DecomphelpLeafAccessors (580 `Fn*` + typed/class-view), Sound (WebAudio за
+      `AudioBackend`-стабом), Midi (WinMM no-op шимы), ZWave
 
 ### ECL, геймплей, статистика, replay
 
@@ -615,15 +681,16 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
 - [x] BulletTransform, BulletManager (`.hpp`+тела `.cpp`), BulletPoolCreation,
       BulletRuntime, BulletDraw, BulletLifecycle, BulletCancelArea
 - [x] EclVm (`.hpp` + `.cpp`; хуки `ecl_host_*`/`ecl_load_package` связаны с Enemy)
-- [~] Enemy (`Enemy.hpp` + `Enemy.cpp`; `EnemyEclDispatcher.cpp` → портирован в
-      `EnemyEclDispatcher.rs`, 3 cancel-функции ждут ProductBridge)
-- [~] Player (`Player.hpp` + `Player.cpp`; `g_Player`/`PlayerFloat3` свести к Player.rs)
-- [~] EnemyGameState; [~] EnemyCancel (3 функции в ProductBridge); [x] ItemPowerDisplay
+- [x] Enemy (`Enemy.hpp` + `Enemy.cpp`; `EnemyEclDispatcher.cpp` → портирован,
+      3 cancel-функции подключены к ProductBridge)
+- [~] Player (`Player.hpp` + `Player.cpp`; осталось свести `g_Player`/`PlayerFloat3`
+      placeholder из BulletManager/Gui к Player.rs)
+- [x] EnemyGameState; [x] EnemyCancel (3 функции в ProductBridge); [x] ItemPowerDisplay
 - [x] EnemyPrimaryResources, ItemResources
 - [x] EnemyLaser, EnemyLaserLine, EnemyLaserManager, EnemyLaserPatternCancel,
       EnemyLaserType1, EnemyLaserUpdateList, LaserClear, LaserInitialize,
       LaserLine, LaserLinePoint, LaserScript, LaserType1, LaserType1Clear
-- [x] ItemManager, ItemManagerUpdate (кроме `EmitValuePopup`), SpellPanel,
+- [x] ItemManager, ItemManagerUpdate (`EmitValuePopup` подключён), SpellPanel,
       SpellPanelDraw, GameStatistics, GameStatisticsLoad, GameStatisticsRankCount,
       GameStatisticsRecordDefaults, GameUiVmInterrupts,
       ReplayStageHelpers, ReplayStageRestore
@@ -632,9 +699,9 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
 
 - [x] GuiDraw, GuiMessage, GuiMessageLeaves, GuiScoreDisplay, GuiSpellNotice,
       HintLoad, SptTest
-- [~] Gui (типы + часть `.cpp`: `Gui.cpp` остальное — позже)
-- [~] Hint (`.hpp` + часть `.cpp`: `Hint.cpp` остальное — позже)
-- [ ] FrontEnd, FrontEndLaunch, FrontEndLifecycle, ScriptViewer,
+- [x] Gui (типы + `.cpp` полностью)
+- [x] Hint (`.hpp` + `.cpp` полностью)
+- [x] FrontEnd, FrontEndLaunch, FrontEndLifecycle, ScriptViewer,
       ScriptViewerBombCreate, ScriptViewerBombEmit, ScriptViewerLifecycle,
       ScriptViewerNullableDelete, ScriptViewerOwners, ScriptViewerPopupCreate,
       ScriptViewerWorker.cpp, ResultMenu, ResultMenuCleanup,

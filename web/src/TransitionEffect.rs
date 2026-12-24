@@ -53,18 +53,7 @@ pub static mut g_TransitionViewport: AnmViewportView = AnmViewportView::new();
 pub static mut g_TransitionShakeX: f32 = 0.0;
 pub static mut g_TransitionShakeY: f32 = 0.0;
 
-// Temporary bridge for AnmRenderManagerView::FlushVertexBuffer, which is not
-// ported yet (same private extension-trait pattern as Main.rs/MainViewport.rs;
-// an inherent method added later takes precedence).
-trait AnmRenderManagerFlushVertexBufferStub {
-    fn FlushVertexBuffer(&mut self);
-}
-
-impl AnmRenderManagerFlushVertexBufferStub for AnmRenderManagerView {
-    fn FlushVertexBuffer(&mut self) {
-        todo!("AnmManager.cpp: AnmRenderManagerView::FlushVertexBuffer not ported yet")
-    }
-}
+// AnmRenderManagerView::FlushVertexBuffer is implemented in AnmManager.rs.
 
 // Target allocation is 0x44 bytes, zeroed as seventeen dwords.
 #[repr(C)]

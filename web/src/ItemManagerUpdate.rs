@@ -34,28 +34,10 @@ pub struct ItemAutoCollectGateView {
 
 pub static mut g_ItemAutoCollectGate: *mut ItemAutoCollectGateView = null_mut();
 
-// ScriptViewerOwners.hpp: ScriptViewerPopupOwnerView (0xB884 bytes target).
-// Only EmitValuePopup is used by this TU; the full owner lives in the future
-// ScriptViewer port.
-#[repr(C)]
-pub struct ScriptViewerPopupOwnerView {
-    pub _opaque: [u8; 0],
-}
-
-impl ScriptViewerPopupOwnerView {
-    // ScriptViewer.cpp: ScriptViewerPopupOwnerView::EmitValuePopup (not ported yet)
-    pub fn EmitValuePopup(
-        &mut self,
-        position: *const AnmFloat3View,
-        value: i32,
-        color: u32,
-    ) {
-        let _ = (position, value, color);
-        todo!("ScriptViewer.cpp: ScriptViewerPopupOwnerView::EmitValuePopup not ported yet")
-    }
-}
-
-pub static mut g_ScriptViewerPopups: *mut c_void = null_mut();
+// ScriptViewerOwners.hpp: ScriptViewerPopupOwnerView (0xB884 bytes target)
+// and the shared g_ScriptViewerPopups owner now live in the ScriptViewer port;
+// EmitValuePopup is implemented in ScriptViewerPopupCreate.rs.
+pub use crate::ScriptViewerOwners::{g_ScriptViewerPopups, ScriptViewerPopupOwnerView};
 
 // C++ extern int g_GameDifficulty alias (Enemy.cpp canonical global).
 use crate::Enemy::g_EnemyDifficulty;

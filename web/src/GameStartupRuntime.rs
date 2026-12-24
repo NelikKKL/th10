@@ -24,19 +24,7 @@ pub static mut g_GameStartupTextColor: u32 = 0;
 // ProductData.asm: HANDLE g_SoundDataLoadThreadHandle.
 pub static mut g_SoundDataLoadThreadHandle: HANDLE = 0;
 
-// AnmManager.cpp: AnmRenderManagerView::SetupVertexBuffer (not ported yet).
-// A private extension trait (same pattern as Main.rs FlushVertexBuffer) avoids
-// colliding with an inherent implementation that may be added by the ANM
-// agent; Rust method resolution prefers an inherent method if one exists.
-trait AnmRenderManagerSetupVertexBufferStub {
-    fn SetupVertexBuffer(&mut self);
-}
-
-impl AnmRenderManagerSetupVertexBufferStub for AnmRenderManagerView {
-    fn SetupVertexBuffer(&mut self) {
-        todo!("AnmManager.cpp: AnmRenderManagerView::SetupVertexBuffer not ported yet")
-    }
-}
+// AnmRenderManagerView::SetupVertexBuffer is an inherent method in AnmManager.rs.
 
 // StageCameraDefaults.cpp owns the real StageResetPublishedCameras; re-exported
 // so existing GameStartupRuntime callers keep the same module path.
@@ -46,11 +34,8 @@ pub use crate::StageCameraDefaults::StageResetPublishedCameras;
 // so existing GameStartupRuntime callers keep the same module path.
 pub use crate::Main::{CreateFpsCounter, FpsCounterView};
 
-// Sound.cpp: SoundDataLoaderThread (Sound/Audio not ported yet). Not launched
-// on the single-threaded web target.
-pub fn SoundDataLoaderThread() {
-    todo!("Sound.cpp: SoundDataLoaderThread not ported yet")
-}
+// Sound.cpp: SoundDataLoaderThread (owner: Sound.rs).
+pub use crate::Sound::SoundDataLoaderThread;
 
 // TextRenderer.hpp: namespace TextHelperView now lives in TextRenderer.rs.
 pub use crate::TextRenderer::TextHelperView;
@@ -76,10 +61,12 @@ pub fn GameInitializeRuntimeSystems() -> i32 {
 
     // Sound.cpp: CreateThread(NULL, 0, &SoundDataLoaderThread,
     //     g_MainSoundOwner, 0, &threadId)
-    // Single-threaded web port: no thread is created; keep the handle zero and
-    // do not invoke the stub.
+    // Single-threaded web port: no thread is created; run the loader
+    // synchronously. MainStartSoundThread has already published the setup
+    // handle, so the loader also drives SoundSetupThread after reading files.
     unsafe {
-        g_SoundDataLoadThreadHandle = 0;
+        g_SoundDataLoadThreadHandle = crate::Sound::StartSoundLoadThread();
+        crate::Sound::SoundDataLoaderThread();
     }
 
     CreateFpsCounter();

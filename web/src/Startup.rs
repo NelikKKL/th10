@@ -48,18 +48,23 @@ pub static mut g_FrontEndMusicCommentAnm: *mut AnmLoadedView = null_mut();
 // (the fuller view used by GuiSpellNotice); re-exported for Startup users.
 pub use crate::Gui::{g_GameStatisticsRows, GameStatisticsOwner};
 
-// GameStatisticsLoad.cpp / GameStatistics.cpp stubs (not ported yet).
-pub fn CreateStatistics42AF20() -> *mut GameStatisticsOwner {
-    todo!("GameStatisticsLoad.cpp: CreateStatistics42AF20 not ported yet")
-}
+// GameStatisticsLoad.cpp / GameStatistics.cpp (owners: GameStatistics*.rs).
+pub use crate::GameStatistics::GameFinalizeStatistics42B1E0;
+pub use crate::GameStatisticsLoad::CreateStatistics42AF20;
 
-pub fn GameFinalizeStatistics42B1E0(_statistics: *mut GameStatisticsOwner) -> i32 {
-    todo!("GameStatistics.cpp: GameFinalizeStatistics42B1E0 not ported yet")
-}
-
-// AnmManager.cpp: AsciiManagerCreate (not ported yet).
-pub fn AsciiManagerCreate() -> *mut AsciiManagerView {
-    todo!("AnmManager.cpp: AsciiManagerCreate not ported yet")
+// AnmManager.cpp: AsciiManagerCreate (target 0x00401440).
+pub unsafe fn AsciiManagerCreate() -> *mut AsciiManagerView {
+    let layout = core::alloc::Layout::new::<AsciiManagerView>();
+    let manager = std::alloc::alloc(layout) as *mut AsciiManagerView;
+    if manager.is_null() {
+        return null_mut();
+    }
+    AsciiManagerView::construct_at(manager);
+    if (*manager).Initialize() != 0 {
+        drop(Box::from_raw(manager));
+        return null_mut();
+    }
+    manager
 }
 
 // ---------------------------------------------------------------------------
@@ -281,9 +286,9 @@ impl StartupWorkerView {
     }
 }
 
-// Sound setup block from StartupThread (Sound.cpp/SoundPlayerView not ported).
-fn StartupConfigureSound() {
-    todo!("Sound.cpp: SoundPlayerView startup configuration not ported yet")
+// Sound setup block from StartupThread (owner: Sound.rs).
+unsafe fn StartupConfigureSound() {
+    crate::Sound::StartupConfigureSound();
 }
 
 impl Drop for StartupWorkerView {
@@ -365,54 +370,8 @@ unsafe fn ReleaseStartupBank(index: usize) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Stubs for AnmManager.cpp methods used by Startup.cpp but not yet ported in
-// AnmManager.rs (owned by the ANM/gameplay agents). Private extension traits are
-// used instead of inherent impl blocks so another module that already defines
-// (or later adds) the real inherent method does not collide; Rust method
-// resolution always prefers the inherent method when present.
-// ---------------------------------------------------------------------------
-
-trait AnmRenderManagerStartupStub {
-    fn PreloadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView;
-    fn ReleaseAnm(&mut self, index: i32);
-}
-
-impl AnmRenderManagerStartupStub for AnmRenderManagerView {
-    fn PreloadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView {
-        let _ = (index, path);
-        todo!("AnmManager.cpp: AnmRenderManagerView::PreloadAnm not ported yet")
-    }
-
-    fn ReleaseAnm(&mut self, index: i32) {
-        let _ = index;
-        todo!("AnmManager.cpp: AnmRenderManagerView::ReleaseAnm not ported yet")
-    }
-}
-
-trait AnmLoadedStartupStub {
-    fn CreateVmAtScreenVariant0(
-        &mut self,
-        scriptIndex: i32,
-        position: *const AnmFloat3View,
-    ) -> AnmVmIdView;
-    fn Release(&mut self);
-}
-
-impl AnmLoadedStartupStub for AnmLoadedView {
-    fn CreateVmAtScreenVariant0(
-        &mut self,
-        scriptIndex: i32,
-        position: *const AnmFloat3View,
-    ) -> AnmVmIdView {
-        let _ = (scriptIndex, position);
-        todo!("AnmManager.cpp: AnmLoadedView::CreateVmAtScreenVariant0 not ported yet")
-    }
-
-    fn Release(&mut self) {
-        todo!("AnmManager.cpp: AnmLoadedView::Release not ported yet")
-    }
-}
+// AnmRenderManagerView::{PreloadAnm,ReleaseAnm} and AnmLoadedView::{CreateVmAtScreenVariant0,
+// Release} are inherent methods in AnmManager.rs now.
 
 #[cfg(test)]
 mod tests {

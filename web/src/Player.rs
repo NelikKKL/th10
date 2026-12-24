@@ -870,7 +870,7 @@ pub struct ScriptViewerBombOwnerView {
 pub static mut g_ScriptViewerBomb: *mut c_void = null_mut();
 
 // ResultMenu.hpp declarations used by Player.cpp (unported module).
-pub struct ResultMenuView;
+pub use crate::ResultMenu::ResultMenuView;
 
 // ---------------------------------------------------------------------------
 // g_Player access (owned by BulletManager.rs until consolidation)
@@ -945,23 +945,17 @@ unsafe fn player_advance_enemy_motion(motion: *mut EnemyMotionView) {
     }
 }
 
-// TODO(AnmManager.cpp: AnmRenderManagerView::ReleaseAnm)
+// AnmManager.cpp: AnmRenderManagerView::ReleaseAnm (owner: AnmManager.rs).
 unsafe fn PlayerReleaseAnm(manager: *mut AnmRenderManagerView, index: i32) {
-    let _ = (manager, index);
-    todo!("AnmManager.cpp: AnmRenderManagerView::ReleaseAnm not ported yet")
+    if !manager.is_null() {
+        (*manager).ReleaseAnm(index);
+    }
 }
 
-// TODO(ResultMenu.cpp: ResultMenuPendingThree)
-pub unsafe fn ResultMenuPendingThree(id: *mut AnmVmIdView) {
-    let _ = id;
-    todo!("ResultMenu.cpp: ResultMenuPendingThree not ported yet")
-}
-
-// TODO(ResultMenu.cpp: ResultMenuOpenGameOver)
-pub unsafe fn ResultMenuOpenGameOver(menu: *mut ResultMenuView) {
-    let _ = menu;
-    todo!("ResultMenu.cpp: ResultMenuOpenGameOver not ported yet")
-}
+// ResultMenu.cpp functions used by Player.cpp (real bodies in ResultMenu.rs /
+// FrontEnd.rs).
+pub use crate::FrontEnd::ResultMenuOpenGameOver;
+pub use crate::ResultMenu::ResultMenuPendingThree;
 
 // EnemyLaser.cpp: EnemyEffectWaitManager::ApplyPatternCancel (real body in
 // EnemyLaserPatternCancel.rs).

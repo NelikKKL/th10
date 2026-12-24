@@ -34,9 +34,9 @@ use crate::ScriptViewerWorker::ScriptViewerWorkerView;
 pub use crate::D3d9View::D3d9ClearRectView;
 
 // StartupWorkerView is defined in Startup.rs (consolidated re-export).
-// MidiTimerView still only exists as an opaque placeholder until Midi.rs lands.
+// MidiTimerView / MidiOutputView are owned by Midi.rs.
+pub use crate::Midi::{MidiOutputView, MidiTimerView};
 pub use crate::Startup::StartupWorkerView;
-pub struct MidiTimerView;
 
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -393,20 +393,7 @@ impl MainCameraRecordView {
 // MainSupervisorView
 // ---------------------------------------------------------------------------
 
-// Temporary bridge for AnmManager.hpp's AnmRenderManagerView::FlushVertexBuffer,
-// which is implemented in AnmManager.cpp and not yet present in AnmManager.rs
-// (owned by the ANM agent). A trait method avoids adding a conflicting inherent
-// impl from Main.rs; if AnmManager.rs later gains the inherent method, Rust
-// method resolution prefers it and this stub can be removed.
-trait AnmRenderManagerFlushVertexBufferStub {
-    fn FlushVertexBuffer(&mut self);
-}
-
-impl AnmRenderManagerFlushVertexBufferStub for AnmRenderManagerView {
-    fn FlushVertexBuffer(&mut self) {
-        todo!("AnmManager.cpp: AnmRenderManagerView::FlushVertexBuffer not ported yet")
-    }
-}
+// AnmRenderManagerView::FlushVertexBuffer is implemented in AnmManager.rs.
 
 #[repr(C)]
 pub struct MainSupervisorView {
@@ -1357,38 +1344,29 @@ pub unsafe fn D3DXMatrixPerspectiveFovLH(
 }
 
 // ---------------------------------------------------------------------------
-// Sound / Midi / ScriptViewer platform stubs (owners not ported yet)
+// Sound / Midi / ScriptViewer seams (owners: Sound.rs / Midi.rs / ScriptViewerWorker.rs)
 // ---------------------------------------------------------------------------
 
-pub unsafe fn MainStartSoundThread(_sound_owner: *mut u8, _window: HWND) {
-    // TODO(Sound.cpp): sound thread owner not ported yet; single-threaded web.
+pub use crate::Sound::{
+    MainJoinSoundThread, MainReleaseSound, MainRequestSoundThreadStop, MainStartSoundThread,
+    SoundPlayerView_ProcessQueues,
+};
+
+unsafe fn MidiOutputView_UnprepareHeader(owner: *mut c_void, header: *mut c_void) {
+    crate::Midi::MidiOutputView_UnprepareHeader(
+        owner as *mut crate::Midi::MidiOutputView,
+        header as *mut crate::Platform::MIDIHDR,
+    );
 }
 
-pub unsafe fn MainRequestSoundThreadStop(_sound_owner: *mut u8) {}
-
-pub unsafe fn MainJoinSoundThread(_sound_owner: *mut u8) -> i32 {
-    0
+unsafe fn MidiOutputView_StopPlayback(owner: *mut c_void) {
+    crate::Midi::MidiOutputView_StopPlayback(owner as *mut crate::Midi::MidiOutputView);
 }
 
-pub unsafe fn MainReleaseSound(_sound_owner: *mut u8) -> i32 {
-    0
-}
-
-pub unsafe fn SoundPlayerView_ProcessQueues() -> i32 {
-    // TODO(Sound.cpp): SoundPlayerView::ProcessQueues not ported yet.
-    0
-}
-
-unsafe fn MidiOutputView_UnprepareHeader(_owner: *mut c_void, _header: *mut c_void) {
-    // TODO(Midi.cpp): MidiOutputView::UnprepareHeader not ported yet.
-}
-
-unsafe fn MidiOutputView_StopPlayback(_owner: *mut c_void) {
-    // TODO(Midi.cpp): MidiOutputView::StopPlayback not ported yet.
-}
-
-unsafe fn ScriptViewerWorkerView_Stop(_worker: *mut ScriptViewerWorkerView) {
-    todo!("ScriptViewerWorker.cpp: ScriptViewerWorkerView::Stop not ported yet")
+unsafe fn ScriptViewerWorkerView_Stop(worker: *mut ScriptViewerWorkerView) {
+    if !worker.is_null() {
+        (*worker).Stop();
+    }
 }
 
 // ProductBridge.cpp: MainInitializeControllerCaps / MainResetInput.
@@ -1769,69 +1747,8 @@ pub unsafe fn MainReleaseAnmSurfaces(manager: *mut AnmRenderManagerView) {
     }
 }
 
-// Temporary bridge for AnmRenderManagerView::CaptureToTexture/CaptureToSurface
-// (AnmManager.cpp bodies are not ported yet; owned by the ANM batch). A trait
-// avoids an inherent impl conflict if AnmManager.rs later gains the methods.
-trait AnmRenderManagerCaptureStub {
-    fn CaptureToTexture(
-        &mut self,
-        anmIndex: i32,
-        entryIndex: i32,
-        sourceX: i32,
-        sourceY: i32,
-        sourceWidth: i32,
-        sourceHeight: i32,
-        destinationX: i32,
-        destinationY: i32,
-        destinationWidth: i32,
-        destinationHeight: i32,
-    );
-    fn CaptureToSurface(
-        &mut self,
-        surfaceIndex: i32,
-        sourceX: i32,
-        sourceY: i32,
-        sourceWidth: i32,
-        sourceHeight: i32,
-        destinationX: i32,
-        destinationY: i32,
-        destinationWidth: i32,
-        destinationHeight: i32,
-    );
-}
-
-impl AnmRenderManagerCaptureStub for AnmRenderManagerView {
-    fn CaptureToTexture(
-        &mut self,
-        _anmIndex: i32,
-        _entryIndex: i32,
-        _sourceX: i32,
-        _sourceY: i32,
-        _sourceWidth: i32,
-        _sourceHeight: i32,
-        _destinationX: i32,
-        _destinationY: i32,
-        _destinationWidth: i32,
-        _destinationHeight: i32,
-    ) {
-        todo!("AnmManager.cpp: AnmRenderManagerView::CaptureToTexture not ported yet")
-    }
-
-    fn CaptureToSurface(
-        &mut self,
-        _surfaceIndex: i32,
-        _sourceX: i32,
-        _sourceY: i32,
-        _sourceWidth: i32,
-        _sourceHeight: i32,
-        _destinationX: i32,
-        _destinationY: i32,
-        _destinationWidth: i32,
-        _destinationHeight: i32,
-    ) {
-        todo!("AnmManager.cpp: AnmRenderManagerView::CaptureToSurface not ported yet")
-    }
-}
+// AnmRenderManagerView::CaptureToTexture/CaptureToSurface are implemented in
+// AnmManager.rs.
 
 // Target 0x00438A60.
 pub unsafe fn MainServiceAnmScreenshots(manager: *mut AnmRenderManagerView) {

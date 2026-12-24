@@ -16,7 +16,7 @@
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
-use crate::AnmManager::g_AnmRenderManagerView;
+use crate::AnmManager::{g_AnmRenderManagerView, AnmVmView};
 use crate::AnmVmId::AnmVmIdView;
 use crate::Chain::{g_Chain, Chain, ChainElem};
 use crate::EnemyGameState::{g_EnemyGameState, EnemyGameStateView};
@@ -26,20 +26,33 @@ use crate::Platform;
 // Unported callback stubs (TODO consolidate with their real owners)
 // ---------------------------------------------------------------------------
 
-// TODO(AnmManager.cpp): private receiver view, not ported yet.
+// AnmManager.cpp: AnmPairDrawOwnerView (0x00409230 region).
 #[repr(C)]
 pub struct AnmPairDrawOwnerView {
-    _opaque: [u8; 0],
+    pub unknown000: [u8; 0x10],
+    pub firstVm: AnmVmView,
+    pub secondVm: AnmVmView,
+    pub unknown768: [u8; 0x3024],
+    pub drawFlags: u32,
 }
 
 // Real callback owners now live in SpellPanel.rs / SpellPanelDraw.rs.
 pub use crate::SpellPanel::EnemySpellPanelUpdateCallback;
 pub use crate::SpellPanelDraw::EnemySpellPanelDrawCallback;
 
-// TODO(AnmManager.cpp): not ported yet.
+// AnmManager.cpp 0x00409230: draws both VMs when drawFlags bit 0 is set.
 pub unsafe extern "C" fn AnmPairOwnerDrawCallback(owner: *mut AnmPairDrawOwnerView) -> i32 {
-    let _ = owner;
-    todo!("AnmManager.cpp: AnmPairOwnerDrawCallback not ported yet")
+    if owner.is_null() {
+        return 1;
+    }
+    if ((*owner).drawFlags & 1) != 0 {
+        let manager = g_AnmRenderManagerView;
+        if !manager.is_null() {
+            (*manager).Draw(core::ptr::addr_of_mut!((*owner).firstVm));
+            (*manager).Draw(core::ptr::addr_of_mut!((*owner).secondVm));
+        }
+    }
+    1
 }
 
 unsafe extern "C" fn EnemySpellPanelUpdateTaskCallback(arg: *mut c_void) -> i32 {

@@ -32,38 +32,61 @@ pub static mut g_MainDummyBgmPath: [u8; 6] = *b"dummy\0";
 // Stubs for unported dependencies
 // ---------------------------------------------------------------------------
 
-// ScriptViewerWorker.cpp: ScriptViewerWorkerView::Stop not ported yet.
-unsafe fn ScriptViewerWorkerView_Stop(_worker: *mut ScriptViewerWorkerView) {
-    todo!("ScriptViewerWorker.cpp: ScriptViewerWorkerView::Stop not ported yet")
+// ScriptViewerWorker.cpp: ScriptViewerWorkerView::Stop.
+unsafe fn ScriptViewerWorkerView_Stop(worker: *mut ScriptViewerWorkerView) {
+    if !worker.is_null() {
+        (*worker).Stop();
+    }
+}
+
+unsafe fn sound_owner_ptr() -> *mut crate::Sound::SoundPlayerView {
+    core::ptr::addr_of_mut!(crate::Main::g_MainSoundOwner)
+        as *mut crate::Sound::SoundPlayerView
 }
 
 // Sound.cpp: SoundPlayerView::soundDataLoadState field write.
-unsafe fn SoundPlayerView_SetSoundDataLoadState(_value: i32) {
-    todo!("Sound.cpp: SoundPlayerView::soundDataLoadState not ported yet")
+unsafe fn SoundPlayerView_SetSoundDataLoadState(value: i32) {
+    (*sound_owner_ptr()).soundDataLoadState = value;
 }
 
 // Sound.cpp: SoundPlayerView::QueueCommand.
-unsafe fn SoundPlayerView_QueueCommand(_path: *const u8, _opcode: i32, _argument: i32) {
-    todo!("Sound.cpp: SoundPlayerView::QueueCommand not ported yet")
+unsafe fn SoundPlayerView_QueueCommand(path: *const u8, opcode: i32, argument: i32) {
+    let mut len = 0usize;
+    if !path.is_null() {
+        while *path.add(len) != 0 {
+            len += 1;
+        }
+    }
+    let text = if path.is_null() {
+        String::new()
+    } else {
+        String::from_utf8_lossy(core::slice::from_raw_parts(path, len)).into_owned()
+    };
+    (*sound_owner_ptr()).QueueCommand(&text, opcode, argument);
 }
 
-// ProductBridge.cpp: MainReleaseTextResources (TextRenderer not ported yet).
+// ProductBridge.cpp: MainReleaseTextResources.
 unsafe fn MainReleaseTextResources() {
-    todo!("ProductBridge.cpp: MainReleaseTextResources not ported yet")
+    crate::ProductBridge::MainReleaseTextResources();
 }
 
-// Midi.cpp: MidiTimerView methods (MidiTimerView not ported yet).
-unsafe fn MidiTimerView_StopTimer(_timer: *mut MidiTimerView) {
-    todo!("Midi.cpp: MidiTimerView::StopTimer not ported yet")
+// Midi.cpp: MidiTimerView methods.
+unsafe fn MidiTimerView_StopTimer(timer: *mut MidiTimerView) {
+    crate::Midi::MidiTimerView_StopTimer(timer);
 }
 
-unsafe fn MidiTimerView_Delete(_timer: *mut MidiTimerView) {
-    todo!("Midi.cpp: MidiTimerView destructor not ported yet")
+unsafe fn MidiTimerView_Delete(timer: *mut MidiTimerView) {
+    if !timer.is_null() {
+        drop(Box::from_raw(timer));
+    }
 }
 
-// MainLifecycle.cpp calls free(buffer764); Platform.rs has no malloc/free shim.
-unsafe fn MainFreeBuffer(_buffer: *mut c_void) {
-    todo!("Platform.rs: malloc/free shim not ported yet")
+// MainLifecycle.cpp calls free(buffer764). No producer allocates buffer764 on
+// the web path yet; release with the global allocator if one appears.
+unsafe fn MainFreeBuffer(buffer: *mut c_void) {
+    if !buffer.is_null() {
+        drop(Box::from_raw(buffer as *mut u8));
+    }
 }
 
 unsafe fn input_vtable_call020(object: *mut MainInputObjectView) {
@@ -117,7 +140,7 @@ pub fn ReleaseModeOwners() {
         }
         let ending = crate::SupervisorModes::g_EndingView;
         if !ending.is_null() {
-            crate::SupervisorModes::EndingDelete(ending);
+            crate::SupervisorModes::EndingDelete(ending as *mut c_void);
         }
         let replay = g_ReplayManager;
         if !replay.is_null() {

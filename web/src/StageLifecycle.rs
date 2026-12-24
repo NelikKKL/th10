@@ -32,23 +32,7 @@ const STAGE_TEXT_LOAD_LOG: &[u8] =
 const STAGE_TEXT_LOAD_FATAL: &[u8] =
     b"\x83\x58\x83\x65\x81\x5b\x83\x57\x83\x66\x81\x5b\x83\x5e\x82\xaa\x93\xc7\x82\xdd\x8d\x9e\x82\xdf\x82\xdc\x82\xb9\x82\xf1\x81\x42\x83\x66\x81\x5b\x83\x5e\x82\xaa\x89\xf3\x82\xea\x82\xc4\x82\xa2\x82\xdc\x82\xb7\r\n";
 
-// ---------------------------------------------------------------------------
-// Temporary bridge for AnmManager.cpp's PreloadAnm, which is not ported into
-// AnmManager.rs yet (ReleaseAnm/FlushVertexBuffer/DrawLayer are present there).
-// An inherent stub in BulletManager.rs currently takes precedence; this trait
-// is the fallback if that stub is consolidated away first.
-// ---------------------------------------------------------------------------
-
-trait AnmRenderManagerStageLifecycleStub {
-    fn PreloadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView;
-}
-
-impl AnmRenderManagerStageLifecycleStub for AnmRenderManagerView {
-    fn PreloadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView {
-        let _ = (index, path);
-        todo!("AnmManager.cpp: AnmRenderManagerView::PreloadAnm not ported yet")
-    }
-}
+// AnmRenderManagerView::PreloadAnm is an inherent method in AnmManager.rs.
 
 // th10::g_GameErrorContext.Log/Fatal with raw Shift-JIS bytes (the ported
 // GameErrorContext::Log takes &str, so the bytes are appended directly to the

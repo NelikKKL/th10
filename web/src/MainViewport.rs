@@ -11,20 +11,7 @@ use crate::AnmManager::{
 };
 use crate::Main::{MainCameraRecordView, MainSupervisorView};
 
-// Temporary bridge for AnmRenderManagerView::FlushVertexBuffer, which is
-// implemented in AnmManager.cpp and not yet present in AnmManager.rs (owned by
-// the ANM agent). Mirrors the private stub in Main.rs; if AnmManager.rs later
-// gains the inherent method, Rust method resolution prefers it and this stub
-// can be removed.
-trait AnmRenderManagerFlushVertexBufferStub {
-    fn FlushVertexBuffer(&mut self);
-}
-
-impl AnmRenderManagerFlushVertexBufferStub for AnmRenderManagerView {
-    fn FlushVertexBuffer(&mut self) {
-        todo!("AnmManager.cpp: AnmRenderManagerView::FlushVertexBuffer not ported yet")
-    }
-}
+// AnmRenderManagerView::FlushVertexBuffer is implemented in AnmManager.rs.
 
 // Standard D3DXMatrixLookAtLH (row-major memory order, 16 floats).
 fn d3dx_matrix_look_at_lh(
