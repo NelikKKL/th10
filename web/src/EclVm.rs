@@ -679,30 +679,58 @@ pub const ECL_VM_LENGTH_SQUARED: i16 = 0x56;
 pub const ECL_VM_POINT_ANGLE: i16 = 0x57;
 
 // Virtual host hooks. The original EclVmScriptDatabase/EclVmHost are abstract
-// C++ classes; the EnemyEclHost override lives in Enemy.cpp/EnemyEclDispatcher
-// (not ported yet). These stubs keep the interpreter linkable until then.
-pub unsafe fn ecl_load_package(_database: *mut EclVmScriptDatabase, _data: *mut u8) {
-    todo!("EclVmScriptDatabase::LoadPackage (virtual) not ported yet")
+// C++ classes; the EnemyEclHost/EnemyFullObject overrides live in Enemy.cpp
+// and EnemyEclDispatcher.cpp. The EclVmHost prefix shares the target-proven
+// layout with EnemyEclHostBaseView / EnemyFullObjectView, so the hooks cast
+// the host pointer back to the concrete Enemy views.
+pub unsafe fn ecl_load_package(database: *mut EclVmScriptDatabase, data: *mut u8) {
+    if database.is_null() {
+        return;
+    }
+    // EnemyEclResourceView derives from EnemyEclResourceBaseView (database is
+    // its leading field); the virtual override is EnemyEclResourceView::LoadPackage.
+    let resource = database as *mut crate::Enemy::EnemyEclResourceView;
+    let _ = (*resource).LoadPackage(data as *const u8);
 }
 
-pub unsafe fn ecl_host_read_int(_host: *mut EclVmHost, _value: i32) -> i32 {
-    todo!("EclVmHost::ReadEclInt (virtual) not ported yet")
+pub unsafe fn ecl_host_read_int(host: *mut EclVmHost, value: i32) -> i32 {
+    if host.is_null() {
+        return 0;
+    }
+    let enemy = host as *mut crate::Enemy::EnemyFullObjectView;
+    (*enemy).ReadIntOperand(value)
 }
 
-pub unsafe fn ecl_host_resolve_int(_host: *mut EclVmHost, _value: i32) -> *mut i32 {
-    todo!("EclVmHost::ResolveEclInt (virtual) not ported yet")
+pub unsafe fn ecl_host_resolve_int(host: *mut EclVmHost, value: i32) -> *mut i32 {
+    if host.is_null() {
+        return null_mut();
+    }
+    let enemy = host as *mut crate::Enemy::EnemyFullObjectView;
+    (*enemy).ResolveIntOperand(value)
 }
 
-pub unsafe fn ecl_host_read_float(_host: *mut EclVmHost, _value: i32) -> f32 {
-    todo!("EclVmHost::ReadEclFloat (virtual) not ported yet")
+pub unsafe fn ecl_host_read_float(host: *mut EclVmHost, value: i32) -> f32 {
+    if host.is_null() {
+        return 0.0f32;
+    }
+    let enemy = host as *mut crate::Enemy::EnemyFullObjectView;
+    (*enemy).ReadFloatOperand(value)
 }
 
-pub unsafe fn ecl_host_resolve_float(_host: *mut EclVmHost, _value: i32) -> *mut f32 {
-    todo!("EclVmHost::ResolveEclFloat (virtual) not ported yet")
+pub unsafe fn ecl_host_resolve_float(host: *mut EclVmHost, value: i32) -> *mut f32 {
+    if host.is_null() {
+        return null_mut();
+    }
+    let enemy = host as *mut crate::Enemy::EnemyFullObjectView;
+    (*enemy).ResolveFloatOperand(value)
 }
 
-pub unsafe fn ecl_host_dispatch_instruction(_host: *mut EclVmHost) -> i32 {
-    todo!("EclVmHost::DispatchEclInstruction (virtual) not ported yet")
+pub unsafe fn ecl_host_dispatch_instruction(host: *mut EclVmHost) -> i32 {
+    if host.is_null() {
+        return 0;
+    }
+    let enemy = host as *mut crate::Enemy::EnemyFullObjectView;
+    (*enemy).DispatchEclInstruction()
 }
 
 // ---------------------------------------------------------------------------

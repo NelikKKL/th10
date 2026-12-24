@@ -1,18 +1,18 @@
 // Port of EnemyCancel.hpp (types and declarations).
 //
-// The bodies of EnemyCancelManagerView::CancelAllBullets /
-// CancelBulletPattern and of EnemyCancelBulletRecord / EnemyApplyBulletClear
-// are implemented in EnemyCancel.cpp / EnemyEclDispatcher.cpp; they are
-// placeholder todo!() stubs in this batch so callers can type-check.
+// EnemyCancelManagerView::CancelAllBullets / CancelBulletPattern and the
+// EnemyCancelBulletRecord / EnemyApplyBulletClear helpers are defined in
+// EnemyEclDispatcher.cpp; their real bodies live in EnemyEclDispatcher.rs.
+// They are re-exported here so existing `crate::EnemyCancel::*` imports work.
 //
-// Forward-declared types not ported yet:
-//   - PlayerFloat3  -> `*const core::ffi::c_void` in CancelBulletPattern
-//   - EnemyEffectWaitManager -> `*mut core::ffi::c_void` in
-//     EnemyApplyBulletClear (real definition lives in EnemyLaser.hpp)
+// EnemyEffectWaitManager is still the partial view from Gui.rs in the
+// CancelBulletPattern parameter comment.
 
 use core::ffi::c_void;
 
 use crate::AnmManager::AnmFloat3View;
+
+pub use crate::EnemyEclDispatcher::{EnemyApplyBulletClear, EnemyCancelBulletRecord};
 
 #[repr(C)]
 pub struct EnemyCancelManagerView {
@@ -24,40 +24,8 @@ pub struct EnemyCancelManagerView {
     pub primaryEnemyResource: *mut c_void,
 }
 
-impl EnemyCancelManagerView {
-    // Implemented in EnemyCancel.cpp (not ported yet).
-    pub fn CancelAllBullets(&mut self, mode: i32) -> u32 {
-        let _ = mode;
-        todo!("EnemyCancel.cpp: EnemyCancelManagerView::CancelAllBullets not ported yet")
-    }
-
-    // Implemented in EnemyCancel.cpp (not ported yet).
-    // C++ parameter: const PlayerFloat3 *position (PlayerFloat3 not ported yet).
-    pub fn CancelBulletPattern(
-        &mut self,
-        position: *const c_void,
-        radius: f32,
-        mode: i32,
-        flags: i32,
-    ) -> u32 {
-        let _ = (position, radius, mode, flags);
-        todo!("EnemyCancel.cpp: EnemyCancelManagerView::CancelBulletPattern not ported yet")
-    }
-}
-
-// Implemented in EnemyEclDispatcher.cpp (not ported yet).
-pub fn EnemyCancelBulletRecord(bullet: *mut u8) -> u32 {
-    let _ = bullet;
-    todo!("EnemyEclDispatcher.cpp: EnemyCancelBulletRecord not ported yet")
-}
-
-// Implemented in EnemyEclDispatcher.cpp (not ported yet).
-// C++ parameter: EnemyEffectWaitManager *manager (forward-declared in the
-// header, real definition lives in EnemyLaser.hpp).
-pub fn EnemyApplyBulletClear(manager: *mut c_void, mode: i32) -> u32 {
-    let _ = (manager, mode);
-    todo!("EnemyEclDispatcher.cpp: EnemyApplyBulletClear not ported yet")
-}
+// EnemyCancelManagerView::CancelAllBullets / CancelBulletPattern are
+// implemented in EnemyEclDispatcher.rs (impl block on the type).
 
 #[cfg(test)]
 mod tests {

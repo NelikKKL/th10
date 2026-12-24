@@ -134,25 +134,10 @@ impl Player {
 
 pub static mut g_Player: *mut Player = null_mut();
 
-// TODO(ItemManager.hpp): ItemManagerView is ported in a later gameplay batch.
-// Opaque placeholder exposing the Spawn signature used by BulletCancelArea.cpp.
-pub struct ItemManagerView;
-
-impl ItemManagerView {
-    pub fn Spawn(
-        &mut self,
-        position: *const AnmFloat3View,
-        kind: i32,
-        color: u32,
-        angle: f32,
-        magnitude: f32,
-    ) -> i32 {
-        let _ = (position, kind, color, angle, magnitude);
-        todo!("ItemManager.cpp: ItemManagerView::Spawn not ported yet")
-    }
-}
-
-pub static mut g_ItemManager: *mut ItemManagerView = null_mut();
+// Canonical ItemManagerView / g_ItemManager now live in ItemManager.rs.
+// Re-exported under the original module path so existing bullet code keeps
+// resolving `crate::BulletManager::{ItemManagerView, g_ItemManager}`.
+pub use crate::ItemManager::{g_ItemManager, ItemManagerView};
 
 // ---------------------------------------------------------------------------
 // ProductData / extern globals used by the bullet code
@@ -409,25 +394,8 @@ impl Drop for BulletManagerView {
 // New impl blocks on types owned by other batches (see report for the list)
 // ---------------------------------------------------------------------------
 
-impl AnmRenderManagerView {
-    // AnmManager.cpp: AnmRenderManagerView::PreloadAnm (not ported yet).
-    // Startup.rs defines the same name through a local trait; this inherent
-    // stub keeps `g_AnmRenderManagerView->PreloadAnm(...)` calls in the bullet
-    // modules resolvable without importing that trait.
-    pub fn PreloadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView {
-        let _ = (index, path);
-        todo!("AnmManager.cpp: AnmRenderManagerView::PreloadAnm not ported yet")
-    }
-}
-
-impl EnemySoundQueueView {
-    // EnemyEclDispatcher.cpp: EnemySoundQueueView::QueueSoundCue (not ported).
-    // QueueSoundSample is provided by Gui.rs's shared placeholder impl.
-    pub fn QueueSoundCue(&mut self, soundId: i32, positionX: f32) {
-        let _ = (soundId, positionX);
-        todo!("EnemyEclDispatcher.cpp: EnemySoundQueueView::QueueSoundCue not ported yet")
-    }
-}
+// EnemySoundQueueView::QueueSoundCue / QueueSoundSample are implemented in
+// EnemyEclDispatcher.rs (EnemyEclDispatcher.cpp port).
 
 // ---------------------------------------------------------------------------
 // Math helpers (AnmManager.cpp: AddNormalizeAngle / BulletManager.cpp)

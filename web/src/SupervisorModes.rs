@@ -268,7 +268,7 @@ impl MainSupervisorView {
         SoundPlayerView_ServiceBgmFades();
         let _ = crate::InputPolling::PollInputFrame(0);
         let manager = crate::AnmManager::g_AnmRenderManagerView;
-        if !manager.is_null() && (*manager).ServicePreloadedAnms() != 0 {
+        if !manager.is_null() && crate::AnmManager::ServicePreloadedAnms(&mut *manager) != 0 {
             return 4;
         }
         if (*supervisor).updateGate != 0 {
@@ -352,16 +352,6 @@ impl GameScoreStateView {
             crate::GameStageDescriptor::g_GameStageUpdate =
                 base.wrapping_offset(self.nextStage as isize);
         }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// AnmManager stub (owner: ANM batch; AnmManager.cpp not ported yet)
-// ---------------------------------------------------------------------------
-
-impl AnmRenderManagerView {
-    pub fn ServicePreloadedAnms(&mut self) -> i32 {
-        todo!("AnmManager.cpp: AnmRenderManagerView::ServicePreloadedAnms not ported yet")
     }
 }
 

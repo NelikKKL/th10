@@ -9,9 +9,12 @@
 // Add, AnmMatrixView::SetIdentity, AnmVmLayerNodeView::InsertAfter,
 // AnmRenderManagerView::FindVm/MarkVmForDeletion, the complete ANM interpreter
 // (ExecuteScript), draw path (Draw/DrawInner/Draw2D/Draw3D/DrawMode6/7/...,
-// FlushVertexBuffer/SetupVertexBuffer, D3DX math), PulsingRadialTrail callbacks
-// and AsciiManagerView (initialize/queues/string draw). Only
-// AnmRenderManagerView::ReleaseAnm (ANM resource loading) remains a todo!().
+// FlushVertexBuffer/SetupVertexBuffer, D3DX math), PulsingRadialTrail callbacks,
+// AsciiManagerView (initialize/queues/string draw) and the ANM loader
+// (constructors/destructor, ReadAnmEntries/LoadAnm/PreloadAnm/PostloadAnmEntry/
+// LoadTextureData/LoadExternalTextureData/ServicePreloadedAnms/ReleaseAnm,
+// AnmLoadedView::Release/LoadSprite, texture helpers with Renderer stubs,
+// surface staging/capture helpers, DrawText*).
 
 use core::ffi::c_void;
 use core::ops::{Add, AddAssign, Mul, Sub};
@@ -20,16 +23,19 @@ use core::ptr::{self, null_mut};
 use crate::AnmVmId::AnmVmIdView;
 use crate::Rng::{g_AlternateRngView, g_RngView, RngView};
 use crate::D3d9View::{
-    D3d9DeviceView, D3d9ImageInfoView, D3d9SurfaceView, D3d9TextureView, D3d9VertexBufferView,
-    D3D9_VIEW_BLEND_INVSRCALPHA, D3D9_VIEW_BLEND_ONE, D3D9_VIEW_FVF_DIFFUSE, D3D9_VIEW_FVF_TEX1,
-    D3D9_VIEW_FVF_XYZ, D3D9_VIEW_FVF_XYZRHW, D3D9_VIEW_POOL_MANAGED, D3D9_VIEW_PT_TRIANGLEFAN,
-    D3D9_VIEW_PT_TRIANGLELIST, D3D9_VIEW_PT_TRIANGLESTRIP, D3D9_VIEW_RS_DESTBLEND,
-    D3D9_VIEW_RS_TEXTUREFACTOR, D3D9_VIEW_RS_ZWRITEENABLE, D3D9_VIEW_SAMP_MAGFILTER,
-    D3D9_VIEW_SAMP_MINFILTER, D3D9_VIEW_TEXF_LINEAR, D3D9_VIEW_TEXF_POINT,
-    D3D9_VIEW_TOP_MODULATE, D3D9_VIEW_TOP_SELECTARG1, D3D9_VIEW_TA_DIFFUSE,
-    D3D9_VIEW_TA_TEXTURE, D3D9_VIEW_TA_TFACTOR, D3D9_VIEW_TS_TEXTURE0, D3D9_VIEW_TS_WORLD,
-    D3D9_VIEW_TSS_ALPHAARG1, D3D9_VIEW_TSS_ALPHAARG2, D3D9_VIEW_TSS_ALPHAOP,
-    D3D9_VIEW_TSS_COLORARG1, D3D9_VIEW_TSS_COLORARG2, D3D9_VIEW_TSS_COLOROP,
+    D3d9DeviceView, D3d9ImageInfoView, D3d9LockedRectView, D3d9PointView, D3d9RectView,
+    D3d9SurfaceDescriptionView, D3d9SurfaceView, D3d9TextureView, D3d9VertexBufferView,
+    D3D9_VIEW_BLEND_INVSRCALPHA, D3D9_VIEW_BLEND_ONE, D3D9_VIEW_FMT_A1R5G5B5,
+    D3D9_VIEW_FMT_A4R4G4B4, D3D9_VIEW_FMT_A8R8G8B8, D3D9_VIEW_FMT_UNKNOWN, D3D9_VIEW_FVF_DIFFUSE,
+    D3D9_VIEW_FVF_TEX1, D3D9_VIEW_FVF_XYZ, D3D9_VIEW_FVF_XYZRHW, D3D9_VIEW_POOL_MANAGED,
+    D3D9_VIEW_PT_TRIANGLEFAN, D3D9_VIEW_PT_TRIANGLELIST, D3D9_VIEW_PT_TRIANGLESTRIP,
+    D3D9_VIEW_RS_DESTBLEND, D3D9_VIEW_RS_TEXTUREFACTOR, D3D9_VIEW_RS_ZWRITEENABLE,
+    D3D9_VIEW_SAMP_MAGFILTER, D3D9_VIEW_SAMP_MINFILTER, D3D9_VIEW_TEXF_LINEAR,
+    D3D9_VIEW_TEXF_NONE, D3D9_VIEW_TEXF_POINT, D3D9_VIEW_TOP_MODULATE, D3D9_VIEW_TOP_SELECTARG1,
+    D3D9_VIEW_TA_DIFFUSE, D3D9_VIEW_TA_TEXTURE, D3D9_VIEW_TA_TFACTOR, D3D9_VIEW_TS_TEXTURE0,
+    D3D9_VIEW_TS_WORLD, D3D9_VIEW_TSS_ALPHAARG1, D3D9_VIEW_TSS_ALPHAARG2,
+    D3D9_VIEW_TSS_ALPHAOP, D3D9_VIEW_TSS_COLORARG1, D3D9_VIEW_TSS_COLORARG2,
+    D3D9_VIEW_TSS_COLOROP,
 };
 
 // ---------------------------------------------------------------------------
@@ -4447,10 +4453,10 @@ pub static mut g_AnmFileSystemView: *mut c_void = null_mut();
 pub static mut g_AnmPreloadStopRequested: i8 = 0;
 pub static mut g_AnmHardwareFlags: u8 = 0;
 
-// Real format/bytes-per-pixel tables are initialized by the AnmManager.cpp /
-// ProductData port; zero placeholders for now.
-pub static g_AnmTextureFormats: [u32; 6] = [0; 6];
-pub static g_AnmTextureBytesPerPixel: [u32; 6] = [0; 6];
+// ProductData.asm: g_AnmTextureFormats / g_AnmTextureBytesPerPixel
+// (rdata_00046F288 / rdata_00046F2A0).
+pub static g_AnmTextureFormats: [u32; 6] = [0, 21, 25, 23, 20, 26];
+pub static g_AnmTextureBytesPerPixel: [u32; 6] = [4, 4, 2, 2, 3, 2];
 
 pub static mut g_AnmBackbufferFormat: u32 = 0;
 pub static mut g_AnmChainView: *mut c_void = null_mut();
@@ -4776,13 +4782,21 @@ pub fn TranslateRotation(
 }
 
 impl AnmRenderManagerView {
-    // AnmManager.cpp: AnmRenderManagerView::ReleaseAnm
-    // (ANM resource loading is not ported in this batch. PreloadAnm already
-    // exists as an inherent stub in BulletManager.rs, so it is not duplicated
-    // here; AsciiManagerView::Initialize calls that stub.)
+    // AnmManager.cpp: AnmRenderManagerView::ReleaseAnm (target 0x004477D0)
+    // Validates a 33-slot index, releases the loaded owner, and deletes the
+    // 0x130-byte allocation.
     pub fn ReleaseAnm(&mut self, index: i32) {
-        let _ = index;
-        todo!("AnmManager.cpp: AnmRenderManagerView::ReleaseAnm not ported yet")
+        if index < 0 || index >= self.loadedAnms.len() as i32 {
+            return;
+        }
+        let loaded = self.loadedAnms[index as usize];
+        if !loaded.is_null() {
+            unsafe {
+                (*loaded).Release();
+                drop(Box::from_raw(loaded));
+            }
+            self.loadedAnms[index as usize] = null_mut();
+        }
     }
 
     // AnmManager.cpp: AnmRenderManagerView::SetupVertexBuffer (target 0x004462F0)
@@ -6476,6 +6490,2710 @@ impl AnmRenderManagerView {
                 3 => self.Draw2DRotatedOrAxisAligned(vm),
                 _ => 0,
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AnmManager.cpp: ANM resource loading (targets 0x00445900..0x00447940)
+//
+// The loader parses raw version-4 ANM entries, allocates the aggregate
+// texture/sprite/script tables, publishes normalized sprites and resolves
+// script pointers. D3D9/D3DX calls go through null-guarded vtable helpers or
+// TODO(Renderer) stubs; the pure parsing/allocation path works without a
+// device.
+// ---------------------------------------------------------------------------
+
+// C++ stores malloc() pointers (rawData, external texture buffers, staged
+// surface bytes) and frees them without sizes. Rust's allocator needs the
+// layout, so every buffer allocated by the loader is registered here with its
+// size (fixed 8-byte alignment, enough for every ANM wire struct). Pointers
+// not in this table (e.g. synthetic test pointers) are left untouched.
+static mut g_AnmOwnedBuffers: Option<Vec<(usize, usize)>> = None;
+const ANM_OWNED_BUFFER_ALIGN: usize = 8;
+
+unsafe fn anm_alloc_owned_buffer(bytes: &[u8]) -> *mut u8 {
+    let size = if bytes.is_empty() { 1 } else { bytes.len() };
+    let layout = match std::alloc::Layout::from_size_align(size, ANM_OWNED_BUFFER_ALIGN) {
+        Ok(layout) => layout,
+        Err(_) => return null_mut(),
+    };
+    let ptr = std::alloc::alloc_zeroed(layout);
+    if ptr.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    if !bytes.is_empty() {
+        ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+    }
+    let table = (*core::ptr::addr_of_mut!(g_AnmOwnedBuffers)).get_or_insert_with(Vec::new);
+    table.push((ptr as usize, size));
+    ptr
+}
+
+unsafe fn anm_owned_buffer_size(ptr: *const u8) -> Option<usize> {
+    if ptr.is_null() {
+        return None;
+    }
+    let table = (*core::ptr::addr_of_mut!(g_AnmOwnedBuffers)).as_ref()?;
+    for (p, size) in table.iter() {
+        if *p == ptr as usize {
+            return Some(*size);
+        }
+    }
+    None
+}
+
+unsafe fn anm_free_owned_buffer(ptr: *mut c_void) {
+    if ptr.is_null() {
+        return;
+    }
+    let mut found: Option<usize> = None;
+    if let Some(entries) = (*core::ptr::addr_of_mut!(g_AnmOwnedBuffers)).as_mut() {
+        if let Some(index) = entries.iter().position(|(p, _)| *p == ptr as usize) {
+            let (_, size) = entries.remove(index);
+            found = Some(size);
+        }
+    }
+    if let Some(size) = found {
+        if let Ok(layout) =
+            std::alloc::Layout::from_size_align(size, ANM_OWNED_BUFFER_ALIGN)
+        {
+            std::alloc::dealloc(ptr as *mut u8, layout);
+        }
+    }
+}
+
+unsafe fn anm_alloc_zeroed_array<T>(count: usize) -> *mut T {
+    if count == 0 {
+        return null_mut();
+    }
+    let layout = match std::alloc::Layout::array::<T>(count) {
+        Ok(layout) => layout,
+        Err(_) => return null_mut(),
+    };
+    let ptr = std::alloc::alloc_zeroed(layout);
+    if ptr.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    ptr as *mut T
+}
+
+unsafe fn anm_free_array<T>(ptr: *mut T, count: usize) {
+    if ptr.is_null() || count == 0 {
+        return;
+    }
+    if let Ok(layout) = std::alloc::Layout::array::<T>(count) {
+        std::alloc::dealloc(ptr as *mut u8, layout);
+    }
+}
+
+unsafe fn anm_fatal(message: &str) {
+    (*core::ptr::addr_of_mut!(crate::GameErrorContext::g_GameErrorContext)).Fatal(message);
+}
+
+// Bounded C-string scan; returns the bytes up to (not including) the NUL.
+unsafe fn anm_cstr_bytes<'a>(ptr: *const u8, maxLen: usize) -> &'a [u8] {
+    if ptr.is_null() {
+        return &[];
+    }
+    let mut len = 0usize;
+    while len < maxLen && *ptr.add(len) != 0 {
+        len += 1;
+    }
+    core::slice::from_raw_parts(ptr, len)
+}
+
+// ---------------------------------------------------------------------------
+// Null-safe D3D9 vtable helpers and TODO(Renderer) D3DX stubs
+// ---------------------------------------------------------------------------
+
+unsafe fn anm_texture_get_surface_level(
+    texture: *mut D3d9TextureView,
+    level: u32,
+) -> *mut D3d9SurfaceView {
+    if texture.is_null() {
+        return null_mut();
+    }
+    let vtable = (*texture).vtable;
+    if vtable.is_null() {
+        return null_mut();
+    }
+    let mut surface: *mut D3d9SurfaceView = null_mut();
+    match (*vtable).GetSurfaceLevel {
+        Some(f) => {
+            let _ = f(texture, level, &mut surface);
+        }
+        None => return null_mut(),
+    }
+    surface
+}
+
+unsafe fn anm_texture_release(texture: *mut D3d9TextureView) {
+    if texture.is_null() {
+        return;
+    }
+    let vtable = (*texture).vtable;
+    if vtable.is_null() {
+        return;
+    }
+    if let Some(f) = (*vtable).Release {
+        let _ = f(texture);
+    }
+}
+
+unsafe fn anm_texture_set_priority(texture: *mut D3d9TextureView, priority: u32) {
+    if texture.is_null() {
+        return;
+    }
+    let vtable = (*texture).vtable;
+    if vtable.is_null() {
+        return;
+    }
+    if let Some(f) = (*vtable).SetPriority {
+        let _ = f(texture, priority);
+    }
+}
+
+unsafe fn anm_texture_preload(texture: *mut D3d9TextureView) {
+    if texture.is_null() {
+        return;
+    }
+    let vtable = (*texture).vtable;
+    if vtable.is_null() {
+        return;
+    }
+    if let Some(f) = (*vtable).PreLoad {
+        f(texture);
+    }
+}
+
+unsafe fn anm_texture_get_level_desc(
+    texture: *mut D3d9TextureView,
+    level: u32,
+    description: *mut D3d9SurfaceDescriptionView,
+) -> i32 {
+    if texture.is_null() || description.is_null() {
+        return -1;
+    }
+    let vtable = (*texture).vtable;
+    if vtable.is_null() {
+        return -1;
+    }
+    match (*vtable).GetLevelDesc {
+        Some(f) => f(texture, level, description),
+        None => -1,
+    }
+}
+
+unsafe fn anm_surface_release(surface: *mut D3d9SurfaceView) {
+    if surface.is_null() {
+        return;
+    }
+    let vtable = (*surface).vtable;
+    if vtable.is_null() {
+        return;
+    }
+    if let Some(f) = (*vtable).Release {
+        let _ = f(surface);
+    }
+}
+
+unsafe fn anm_surface_get_desc(
+    surface: *mut D3d9SurfaceView,
+    description: *mut D3d9SurfaceDescriptionView,
+) -> i32 {
+    if surface.is_null() || description.is_null() {
+        return -1;
+    }
+    let vtable = (*surface).vtable;
+    if vtable.is_null() {
+        return -1;
+    }
+    match (*vtable).GetDesc {
+        Some(f) => f(surface, description),
+        None => -1,
+    }
+}
+
+unsafe fn anm_surface_lock_rect(
+    surface: *mut D3d9SurfaceView,
+    locked: *mut D3d9LockedRectView,
+    rectangle: *const c_void,
+    flags: u32,
+) -> i32 {
+    if surface.is_null() || locked.is_null() {
+        return -1;
+    }
+    let vtable = (*surface).vtable;
+    if vtable.is_null() {
+        return -1;
+    }
+    match (*vtable).LockRect {
+        Some(f) => f(surface, locked, rectangle, flags),
+        None => -1,
+    }
+}
+
+unsafe fn anm_surface_unlock_rect(surface: *mut D3d9SurfaceView) -> i32 {
+    if surface.is_null() {
+        return -1;
+    }
+    let vtable = (*surface).vtable;
+    if vtable.is_null() {
+        return -1;
+    }
+    match (*vtable).UnlockRect {
+        Some(f) => f(surface),
+        None => -1,
+    }
+}
+
+unsafe fn anm_device_get_back_buffer(device: *mut D3d9DeviceView) -> *mut D3d9SurfaceView {
+    if device.is_null() {
+        return null_mut();
+    }
+    let vtable = (*device).vtable;
+    if vtable.is_null() {
+        return null_mut();
+    }
+    let mut backbuffer: *mut D3d9SurfaceView = null_mut();
+    match (*vtable).GetBackBuffer {
+        Some(f) => {
+            if f(device, 0, 0, 0, &mut backbuffer) != 0 {
+                return null_mut();
+            }
+        }
+        None => return null_mut(),
+    }
+    backbuffer
+}
+
+unsafe fn anm_device_create_render_target(
+    device: *mut D3d9DeviceView,
+    width: u32,
+    height: u32,
+    format: u32,
+    multisampleType: u32,
+    multisampleQuality: u32,
+    lockable: i32,
+    surface: *mut *mut D3d9SurfaceView,
+) -> i32 {
+    if device.is_null() || surface.is_null() {
+        return -1;
+    }
+    let vtable = (*device).vtable;
+    if vtable.is_null() {
+        return -1;
+    }
+    match (*vtable).CreateRenderTarget {
+        Some(f) => f(
+            device,
+            width,
+            height,
+            format,
+            multisampleType,
+            multisampleQuality,
+            lockable,
+            surface,
+            null_mut(),
+        ),
+        None => -1,
+    }
+}
+
+unsafe fn anm_device_create_offscreen_plain_surface(
+    device: *mut D3d9DeviceView,
+    width: u32,
+    height: u32,
+    format: u32,
+    pool: u32,
+    surface: *mut *mut D3d9SurfaceView,
+) -> i32 {
+    if device.is_null() || surface.is_null() {
+        return -1;
+    }
+    let vtable = (*device).vtable;
+    if vtable.is_null() {
+        return -1;
+    }
+    match (*vtable).CreateOffscreenPlainSurface {
+        Some(f) => f(device, width, height, format, pool, surface, null_mut()),
+        None => -1,
+    }
+}
+
+unsafe fn anm_device_update_surface(
+    device: *mut D3d9DeviceView,
+    sourceSurface: *mut D3d9SurfaceView,
+    sourceRect: *const D3d9RectView,
+    destinationSurface: *mut D3d9SurfaceView,
+    destinationPoint: *const D3d9PointView,
+) -> i32 {
+    if device.is_null() {
+        return -1;
+    }
+    let vtable = (*device).vtable;
+    if vtable.is_null() {
+        return -1;
+    }
+    match (*vtable).UpdateSurface {
+        Some(f) => f(
+            device,
+            sourceSurface,
+            sourceRect,
+            destinationSurface,
+            destinationPoint,
+        ),
+        None => -1,
+    }
+}
+
+// TODO(Renderer): D3DX9 helpers are replaced by the WebGL2 renderer later.
+// They keep the original call shapes; the texture-creation stubs leave the
+// destination pointer untouched and report success so the ANM parser still
+// walks sprite/script tables without a device.
+
+unsafe fn anm_d3dx_create_texture(
+    _device: *mut D3d9DeviceView,
+    _width: u32,
+    _height: u32,
+    _levels: u32,
+    _usage: u32,
+    _format: u32,
+    _pool: u32,
+    _texture: *mut *mut D3d9TextureView,
+) -> i32 {
+    0
+}
+
+unsafe fn anm_d3dx_create_texture_from_file_in_memory_ex(
+    _device: *mut D3d9DeviceView,
+    _sourceData: *const c_void,
+    _sourceDataSize: u32,
+    _width: u32,
+    _height: u32,
+    _levels: u32,
+    _usage: u32,
+    _format: u32,
+    _pool: u32,
+    _filter: u32,
+    _mipFilter: u32,
+    _colorKey: u32,
+    _sourceInfo: *mut c_void,
+    _palette: *mut c_void,
+    _texture: *mut *mut D3d9TextureView,
+) -> i32 {
+    0
+}
+
+unsafe fn anm_d3dx_load_surface_from_file_in_memory(
+    _destinationSurface: *mut D3d9SurfaceView,
+    _destinationPalette: *const c_void,
+    _destinationRect: *const D3d9RectView,
+    _sourceData: *const c_void,
+    _sourceDataSize: u32,
+    _sourceRect: *const D3d9RectView,
+    _filter: u32,
+    _colorKey: u32,
+    _sourceInfo: *mut c_void,
+) -> i32 {
+    0
+}
+
+unsafe fn anm_d3dx_load_surface_from_surface(
+    _destinationSurface: *mut D3d9SurfaceView,
+    _destinationPalette: *const c_void,
+    _destinationRect: *const D3d9RectView,
+    _sourceSurface: *mut D3d9SurfaceView,
+    _sourcePalette: *const c_void,
+    _sourceRect: *const D3d9RectView,
+    _filter: u32,
+    _colorKey: u32,
+) -> i32 {
+    0
+}
+
+// ---------------------------------------------------------------------------
+// AnmRenderManagerView constructor / destructor
+// ---------------------------------------------------------------------------
+
+unsafe fn anm_register_anm_chain_element(
+    callback: crate::Chain::ChainCallback,
+    arg: *mut c_void,
+    prio: i32,
+    drawChain: bool,
+) {
+    let chain = crate::Chain::g_Chain;
+    if chain.is_null() {
+        return;
+    }
+    let element = crate::Chain::Chain::AllocElem(callback);
+    (*element).addedCallback = None;
+    (*element).deletedCallback = None;
+    (*element).arg = arg;
+    (*element).flags |= 3u32;
+    if drawChain {
+        let _ = (*chain).AddToDrawChain(element, prio);
+    } else {
+        let _ = (*chain).AddToCalcChain(element, prio);
+    }
+}
+
+impl AnmRenderManagerView {
+    // AnmManager.cpp: AnmRenderManagerView::AnmRenderManagerView()
+    // (target 0x00445900). Constructs the 4096-entry VM pool, initializes the
+    // quad vertex defaults and registers the calc/draw chain callbacks.
+    pub unsafe fn construct_at(this: *mut AnmRenderManagerView) {
+        if this.is_null() {
+            return;
+        }
+        ptr::write_bytes(
+            this as *mut u8,
+            0,
+            core::mem::size_of::<AnmRenderManagerView>(),
+        );
+
+        {
+            let q = core::ptr::addr_of_mut!(g_AnmQuadVerticesNoDiffuse)
+                as *mut AnmRenderVertexNoDiffuseView;
+            for i in 0..4 {
+                (*q.add(i)).rhw = 1.0f32;
+            }
+            (*q.add(0)).u = 0.0f32;
+            (*q.add(0)).v = 0.0f32;
+            (*q.add(1)).u = 1.0f32;
+            (*q.add(1)).v = 0.0f32;
+            (*q.add(2)).u = 0.0f32;
+            (*q.add(2)).v = 1.0f32;
+            (*q.add(3)).u = 1.0f32;
+            (*q.add(3)).v = 1.0f32;
+
+            let q = core::ptr::addr_of_mut!(g_AnmQuadVertices) as *mut AnmRenderVertexView;
+            for i in 0..4 {
+                (*q.add(i)).rhw = 1.0f32;
+            }
+            (*q.add(0)).uv.x = 0.0f32;
+            (*q.add(0)).uv.y = 0.0f32;
+            (*q.add(1)).uv.x = 1.0f32;
+            (*q.add(1)).uv.y = 0.0f32;
+            (*q.add(2)).uv.x = 0.0f32;
+            (*q.add(2)).uv.y = 1.0f32;
+            (*q.add(3)).uv.x = 1.0f32;
+            (*q.add(3)).uv.y = 1.0f32;
+        }
+
+        (*this).quadVertexBuffer = null_mut();
+        (*this).currentTexture = null_mut();
+        (*this).currentBlendMode = 0;
+        (*this).currentColorOperation = 0;
+        (*this).currentTextureFactor = 1;
+        (*this).currentVertexShader = 0;
+        (*this).currentCameraMode = 0xff;
+        (*this).currentZWrite = 0;
+        (*this).captureSurfaceIndex = -1;
+        (*this).captureAnmIndex = -1;
+
+        let pool = (*this).vmPool.as_mut_ptr();
+        for i in 0..0x1000usize {
+            (*pool.add(i)).Initialize();
+        }
+
+        let managerArg = this as *mut c_void;
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::OnUpdatePrimary),
+            managerArg,
+            0x1a,
+            false,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::OnUpdateSecondary),
+            managerArg,
+            0x08,
+            false,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer0),
+            managerArg,
+            0x09,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer1),
+            managerArg,
+            0x0b,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer2),
+            managerArg,
+            0x0d,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer3),
+            managerArg,
+            0x0f,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer4),
+            managerArg,
+            0x10,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer5),
+            managerArg,
+            0x11,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer6),
+            managerArg,
+            0x12,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer7),
+            managerArg,
+            0x13,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer8),
+            managerArg,
+            0x15,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer9),
+            managerArg,
+            0x17,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer10),
+            managerArg,
+            0x18,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer11),
+            managerArg,
+            0x1a,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer12),
+            managerArg,
+            0x1c,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer13),
+            managerArg,
+            0x21,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer14),
+            managerArg,
+            0x24,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer15),
+            managerArg,
+            0x29,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer16),
+            managerArg,
+            0x2a,
+            true,
+        );
+        anm_register_anm_chain_element(
+            Some(crate::AnmDrawCallbacks::DrawLayer19),
+            managerArg,
+            0x2d,
+            true,
+        );
+
+        let device = g_Direct3DDevice;
+        if !device.is_null() {
+            (*device).SetVertexShader(null_mut());
+        }
+    }
+
+    // Heap allocation for the 0x732460-byte manager. Use Box::from_raw on the
+    // returned pointer to run the destructor and release the allocation.
+    pub unsafe fn new() -> *mut AnmRenderManagerView {
+        let layout = std::alloc::Layout::new::<AnmRenderManagerView>();
+        let ptr = std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
+        if ptr.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        AnmRenderManagerView::construct_at(ptr);
+        ptr
+    }
+}
+
+// AnmManager.cpp: AnmRenderManagerView::~AnmRenderManagerView()
+// (target 0x00446220). Drains both manager-order lists; member destruction
+// then releases the 20 sentinels, primaryVm and the 4096 pool VMs.
+impl Drop for AnmRenderManagerView {
+    fn drop(&mut self) {
+        unsafe {
+            let mut node = self.primaryVmListHead;
+            while !node.is_null() {
+                let next = (*node).next;
+                let vm = (*node).owner as *mut AnmVmView;
+                let _ = self.RemoveVm(vm);
+                node = next;
+            }
+            node = self.secondaryVmListHead;
+            while !node.is_null() {
+                let next = (*node).next;
+                let vm = (*node).owner as *mut AnmVmView;
+                let _ = self.RemoveVm(vm);
+                node = next;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AnmLoadedView constructor and loader helpers
+// ---------------------------------------------------------------------------
+
+impl AnmLoadedView {
+    // AnmManager.cpp: AnmLoadedView::AnmLoadedView()
+    pub fn new() -> Self {
+        unsafe { core::mem::MaybeUninit::<AnmLoadedView>::zeroed().assume_init() }
+    }
+
+    pub unsafe fn construct_at(this: *mut AnmLoadedView) {
+        if !this.is_null() {
+            ptr::write_bytes(
+                this as *mut u8,
+                0,
+                core::mem::size_of::<AnmLoadedView>(),
+            );
+        }
+    }
+
+    // AnmManager.cpp: AnmLoadedView::Release (target 0x00447810)
+    // Tears down every allocation owned by one loaded ANM. Raw image buffers
+    // belong to their texture entry; the parsed ANM blob is freed only after
+    // the aggregate tables and optional map data.
+    pub fn Release(&mut self) {
+        unsafe {
+            let this: *mut AnmLoadedView = core::ptr::from_mut(self);
+            if (*this).rawData.is_null() {
+                return;
+            }
+
+            let manager = g_AnmRenderManagerView;
+            if !manager.is_null() {
+                (*manager).MarkLoadedVmsForDeletion(this);
+            }
+
+            if !(*this).textures.is_null() {
+                let count = if (*this).totalEntries > 0 {
+                    (*this).totalEntries
+                } else {
+                    0
+                };
+                for i in 0..count {
+                    let entry = (*this).textures.offset(i as isize);
+                    if !(*entry).texture.is_null() {
+                        anm_texture_release((*entry).texture);
+                        (*entry).texture = null_mut();
+                    }
+                    if !(*entry).rawData.is_null() {
+                        anm_free_owned_buffer((*entry).rawData as *mut c_void);
+                        (*entry).rawData = null_mut();
+                    }
+                }
+            }
+
+            let entries = if (*this).totalEntries > 0 {
+                (*this).totalEntries as usize
+            } else {
+                0
+            };
+            anm_free_array((*this).textures, entries);
+            (*this).textures = null_mut();
+
+            let sprites = if (*this).totalSprites > 0 {
+                (*this).totalSprites as usize
+            } else {
+                0
+            };
+            anm_free_array((*this).sprites, sprites);
+            (*this).sprites = null_mut();
+
+            let scripts = if (*this).totalScripts > 0 {
+                (*this).totalScripts as usize
+            } else {
+                0
+            };
+            anm_free_array((*this).scripts, scripts);
+            (*this).scripts = null_mut();
+
+            if !(*this).mapData.is_null() {
+                anm_free_owned_buffer((*this).mapData);
+                (*this).mapData = null_mut();
+            }
+            if !(*this).rawData.is_null() {
+                anm_free_owned_buffer((*this).rawData);
+                (*this).rawData = null_mut();
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmLoadedView::LoadSprite (target 0x00447940)
+    // Publishes one 0x44-byte sprite and derives normalized UV coordinates
+    // plus the unscaled pixel dimensions used by ANM VMs.
+    pub fn LoadSprite(&mut self, spriteIndex: i32, sprite: *const AnmSpriteView) {
+        if sprite.is_null() || self.sprites.is_null() {
+            return;
+        }
+        unsafe {
+            let dst = self.sprites.offset(spriteIndex as isize);
+            *dst = *sprite;
+            (*dst).uStart = (*dst).sourceX / (*dst).textureWidth;
+            (*dst).uEnd = (*dst).sourceRight / (*dst).textureWidth;
+            (*dst).vStart = (*dst).sourceY / (*dst).textureHeight;
+            (*dst).vEnd = (*dst).sourceBottom / (*dst).textureHeight;
+            (*dst).width = ((*dst).sourceRight - (*dst).sourceX) / (*sprite).horizontalScale;
+            (*dst).height =
+                ((*dst).sourceBottom - (*dst).sourceY) / (*sprite).verticalScale;
+        }
+    }
+}
+
+// AnmManager.cpp: NormalizeAnmTextureFormat (static, target 0x00446B? region)
+fn NormalizeAnmTextureFormat(format: i32) -> i32 {
+    unsafe {
+        let mut format = format;
+        if (g_AnmHardwareFlags & 1) != 0 {
+            let deviceFormat = g_AnmTextureFormats
+                .get(format as usize)
+                .copied()
+                .unwrap_or(0);
+            if deviceFormat == D3D9_VIEW_FMT_A8R8G8B8
+                || deviceFormat == D3D9_VIEW_FMT_UNKNOWN
+            {
+                format = 5;
+            } else if deviceFormat == 20 {
+                format = 3;
+            }
+        }
+        format
+    }
+}
+
+impl AnmRenderManagerView {
+    // AnmManager.cpp: AnmRenderManagerView::ReadAnmEntries (target 0x004470C0)
+    // Reads and inventories all linked version-four raw ANM entries, then
+    // allocates the three aggregate tables consumed by postload.
+    pub fn ReadAnmEntries(&mut self, index: i32, path: &str) -> *mut AnmLoadedView {
+        if index < 0 || index >= 33 {
+            unsafe {
+                anm_fatal("テクスチャ格納先が足りません\r\n");
+            }
+            return null_mut();
+        }
+
+        let filePath = String::from(path);
+        let opened = crate::FileSystem::OpenFile(&filePath, None, 0);
+        let loaded = unsafe { Box::into_raw(Box::new(AnmLoadedView::new())) };
+        self.loadedAnms[index as usize] = loaded;
+
+        let rawData = match opened {
+            None => return null_mut(),
+            Some(data) => unsafe {
+                let ptr = anm_alloc_owned_buffer(&data);
+                if ptr.is_null() {
+                    return null_mut();
+                }
+                (*loaded).rawData = ptr as *mut c_void;
+                ptr
+            },
+        };
+
+        unsafe {
+            (*loaded).anmFileIndex = index;
+            let pathBytes = path.as_bytes();
+            let n = pathBytes.len().min(0x103);
+            let pathDst = &mut (*loaded).path;
+            pathDst[..n].copy_from_slice(&pathBytes[..n]);
+            pathDst[n] = 0;
+
+            let bufferSize = anm_owned_buffer_size(rawData).unwrap_or(0);
+            let rawBase = rawData as usize;
+
+            let mut totalEntries: i32 = 0;
+            let mut totalScripts: i32 = 0;
+            let mut totalSprites: i32 = 0;
+
+            let mut entry = rawData as *mut AnmRawEntryView;
+            loop {
+                totalEntries = totalEntries.wrapping_add(1);
+                totalScripts = totalScripts.wrapping_add((*entry).numScripts);
+                totalSprites = totalSprites.wrapping_add((*entry).numSprites);
+                let nextOffset = (*entry).nextOffset;
+                if nextOffset == 0 {
+                    break;
+                }
+                let nextPtr = (entry as *mut u8).wrapping_add(nextOffset as usize);
+                if bufferSize != 0
+                    && (nextPtr as usize) >= rawBase.wrapping_add(bufferSize)
+                {
+                    break;
+                }
+                entry = nextPtr as *mut AnmRawEntryView;
+            }
+
+            (*loaded).totalEntries = totalEntries;
+            let entryCount = if totalEntries > 0 {
+                totalEntries as usize
+            } else {
+                0
+            };
+            let spriteCount = if totalSprites > 0 {
+                totalSprites as usize
+            } else {
+                0
+            };
+            let scriptCount = if totalScripts > 0 {
+                totalScripts as usize
+            } else {
+                0
+            };
+            (*loaded).textures =
+                anm_alloc_zeroed_array::<AnmTextureEntryView>(entryCount);
+            (*loaded).sprites = anm_alloc_zeroed_array::<AnmSpriteView>(spriteCount);
+            (*loaded).scripts =
+                anm_alloc_zeroed_array::<*mut AnmRawInstructionView>(scriptCount);
+            (*loaded).totalScripts = totalScripts;
+            (*loaded).totalSprites = totalSprites;
+
+            let mut entryNumber: i32 = 0;
+            let mut entry = rawData as *mut AnmRawEntryView;
+            loop {
+                if self.LoadExternalTextureData(
+                    loaded,
+                    entryNumber,
+                    core::ptr::addr_of_mut!(totalSprites),
+                    core::ptr::addr_of_mut!(totalScripts),
+                    entry,
+                ) < 0
+                {
+                    return null_mut();
+                }
+                entryNumber = entryNumber.wrapping_add(1);
+                let nextOffset = (*entry).nextOffset;
+                if nextOffset == 0 {
+                    break;
+                }
+                let nextPtr = (entry as *mut u8).wrapping_add(nextOffset as usize);
+                if bufferSize != 0
+                    && (nextPtr as usize) >= rawBase.wrapping_add(bufferSize)
+                {
+                    break;
+                }
+                entry = nextPtr as *mut AnmRawEntryView;
+            }
+        }
+
+        loaded
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::LoadAnm (target 0x00447080)
+    // Synchronous form of the two-phase ANM load.
+    pub fn LoadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView {
+        let mut loaded = self.ReadAnmEntries(index, path);
+        if !loaded.is_null() {
+            unsafe {
+                (*loaded).pendingLoadCount = 1;
+                while (*loaded).pendingLoadCount != 0 {
+                    loaded = self.PostloadAnmEntry(loaded);
+                    if loaded.is_null() {
+                        break;
+                    }
+                }
+            }
+        }
+        loaded
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::PreloadAnm (target 0x00447280)
+    // Existing slots are returned immediately. The native body publishes one
+    // pending entry and waits for ServicePreloadedAnms on the main thread;
+    // the web port is single-threaded, so the same postload step is advanced
+    // inline (equivalent to LoadAnm's drain / repeated service ticks).
+    pub fn PreloadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView {
+        if index < 0 || index >= self.loadedAnms.len() as i32 {
+            return self.ReadAnmEntries(index, path);
+        }
+        let existing = self.loadedAnms[index as usize];
+        if !existing.is_null() {
+            return existing;
+        }
+
+        let mut loaded = self.ReadAnmEntries(index, path);
+        if loaded.is_null() {
+            return null_mut();
+        }
+
+        unsafe {
+            (*loaded).pendingLoadCount = 1;
+            loop {
+                if (g_AnmPreloadStopRequested as u8 & 0x80) != 0 {
+                    break;
+                }
+                if (*loaded).pendingLoadCount == 0 {
+                    break;
+                }
+                let next = self.PostloadAnmEntry(loaded);
+                if next.is_null() {
+                    return null_mut();
+                }
+                loaded = next;
+            }
+        }
+        loaded
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::LoadExternalTextureData
+    // (target 0x004472E0). Acquires external image data during the read phase.
+    pub fn LoadExternalTextureData(
+        &mut self,
+        loaded: *mut AnmLoadedView,
+        entryNumber: i32,
+        _spriteCount: *mut i32,
+        _scriptCount: *mut i32,
+        rawEntry: *mut AnmRawEntryView,
+    ) -> i32 {
+        unsafe {
+            if rawEntry.is_null() {
+                anm_fatal(
+                    "アニメが読み込めません。データが失われてるか壊れています\r\n",
+                );
+                return -1;
+            }
+            if (*rawEntry).version != 4 {
+                anm_fatal("アニメのバージョンが違います\r\n");
+                return -1;
+            }
+            if loaded.is_null() {
+                return -1;
+            }
+
+            if (*rawEntry).hasData == 0 {
+                let texturePathPtr =
+                    (rawEntry as *const u8).add((*rawEntry).nameOffset as usize);
+                if *texturePathPtr != b'@' {
+                    let texturePath = String::from_utf8_lossy(anm_cstr_bytes(
+                        texturePathPtr,
+                        1024,
+                    ))
+                    .into_owned();
+                    // C++ sprintf(filePath, "%s", texturePath) into char[260].
+                    let filePath = String::from_utf8_lossy(anm_cstr_bytes(
+                        texturePathPtr,
+                        259,
+                    ))
+                    .into_owned();
+                    let mut fileSize: i32 = 0;
+                    let opened = crate::FileSystem::OpenFile(
+                        &filePath,
+                        Some(&mut fileSize),
+                        1,
+                    );
+                    let fileData = match opened {
+                        Some(data) => data,
+                        None => {
+                            let message = format!(
+                                "テクスチャ {} が読み込めません。データが失われてるか壊れています\r\n",
+                                texturePath
+                            );
+                            anm_fatal(&message);
+                            return -1;
+                        }
+                    };
+                    if (*loaded).textures.is_null()
+                        || entryNumber < 0
+                        || entryNumber >= (*loaded).totalEntries
+                    {
+                        return -1;
+                    }
+                    let ptr = anm_alloc_owned_buffer(&fileData);
+                    if ptr.is_null() {
+                        return -1;
+                    }
+                    let entry = (*loaded).textures.offset(entryNumber as isize);
+                    (*entry).rawDataSize = fileSize;
+                    (*entry).rawData = ptr;
+                }
+            }
+        }
+        1
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::PostloadAnmEntry (target 0x004473C0)
+    // Advances the two-phase loader by exactly one raw entry.
+    pub fn PostloadAnmEntry(
+        &mut self,
+        loaded: *mut AnmLoadedView,
+    ) -> *mut AnmLoadedView {
+        if loaded.is_null() {
+            return null_mut();
+        }
+        unsafe {
+            let rawData = (*loaded).rawData;
+            if rawData.is_null() {
+                (*loaded).pendingLoadCount = 0;
+                return loaded;
+            }
+
+            let rawBase = rawData as *mut u8;
+            let bufferSize = anm_owned_buffer_size(rawBase).unwrap_or(0);
+            let baseAddr = rawBase as usize;
+            let mut rawEntry = rawData as *mut AnmRawEntryView;
+            let mut entryLoadNumber: i32 = 0;
+            let mut currentScripts: i32 = 0;
+            let mut currentSprites: i32 = 0;
+            let mut entryNumber: i32 = 0;
+            let mut loadedOne: i32 = 0;
+
+            loop {
+                if entryLoadNumber == (*loaded).pendingLoadCount - 1 {
+                    if self.LoadTextureData(
+                        loaded,
+                        entryNumber,
+                        currentSprites,
+                        currentScripts,
+                        rawEntry,
+                    ) < 0
+                    {
+                        (*loaded).pendingLoadCount = 0;
+                        return null_mut();
+                    }
+                    loadedOne = 1;
+                }
+
+                currentSprites = currentSprites.wrapping_add((*rawEntry).numSprites);
+                currentScripts = currentScripts.wrapping_add((*rawEntry).numScripts);
+                entryNumber = entryNumber.wrapping_add(1);
+                let nextOffset = (*rawEntry).nextOffset;
+                if nextOffset == 0 {
+                    break;
+                }
+                let nextPtr =
+                    (rawEntry as *mut u8).wrapping_add(nextOffset as usize);
+                if bufferSize != 0
+                    && (nextPtr as usize) >= baseAddr.wrapping_add(bufferSize)
+                {
+                    break;
+                }
+                rawEntry = nextPtr as *mut AnmRawEntryView;
+                entryLoadNumber = entryLoadNumber.wrapping_add(1);
+                if entryLoadNumber == (*loaded).pendingLoadCount || loadedOne != 0 {
+                    (*loaded).pendingLoadCount =
+                        (*loaded).pendingLoadCount.wrapping_add(1);
+                    return loaded;
+                }
+            }
+
+            (*loaded).pendingLoadCount = 0;
+            loaded
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::LoadTextureData (target 0x00447470)
+    // Creates one entry texture, publishes all of its sprites, and records the
+    // instruction pointers for all scripts following the sprite offset table.
+    pub fn LoadTextureData(
+        &mut self,
+        loaded: *mut AnmLoadedView,
+        entryNumber: i32,
+        spriteCount: i32,
+        scriptCount: i32,
+        rawEntry: *mut AnmRawEntryView,
+    ) -> i32 {
+        if loaded.is_null() {
+            return -1;
+        }
+        unsafe {
+            if rawEntry.is_null() {
+                anm_fatal(
+                    "アニメが読み込めません。データが失われてるか壊れています\r\n",
+                );
+                return -1;
+            }
+            if (*rawEntry).version != 4 {
+                anm_fatal("アニメのバージョンが違います\r\n");
+                return -1;
+            }
+            if (*loaded).textures.is_null()
+                || entryNumber < 0
+                || entryNumber >= (*loaded).totalEntries
+            {
+                return -1;
+            }
+            let entry = (*loaded).textures.offset(entryNumber as isize);
+
+            if (*rawEntry).hasData == 0 {
+                let texturePathPtr =
+                    (rawEntry as *const u8).add((*rawEntry).nameOffset as usize);
+                if *texturePathPtr == b'@' {
+                    self.CreateEmptyTexture(
+                        core::ptr::addr_of_mut!((*entry).texture),
+                        (*rawEntry).width,
+                        (*rawEntry).height,
+                        (*rawEntry).format,
+                    );
+                } else if self.CreateTextureFromFile(
+                    entry,
+                    (*rawEntry).format,
+                    (*rawEntry).colorKey,
+                    (*rawEntry).width,
+                    (*rawEntry).height,
+                ) != 0
+                {
+                    let texturePath = String::from_utf8_lossy(anm_cstr_bytes(
+                        texturePathPtr,
+                        1024,
+                    ))
+                    .into_owned();
+                    let message = format!(
+                        "テクスチャ {} が作成できません。データが失われてるか壊れています\r\n",
+                        texturePath
+                    );
+                    anm_fatal(&message);
+                    return -1;
+                }
+            } else {
+                let textureData = (rawEntry as *mut u8)
+                    .add((*rawEntry).textureOffset as usize)
+                    as *mut c_void;
+                if self.CreateTextureFromAnm(
+                    core::ptr::addr_of_mut!((*entry).texture),
+                    textureData,
+                    (*rawEntry).format,
+                    (*rawEntry).width,
+                    (*rawEntry).height,
+                ) != 0
+                {
+                    anm_fatal(
+                        "テクスチャが読み込めません。データが失われてるか壊れています\r\n",
+                    );
+                    return -1;
+                }
+            }
+
+            let mut description: D3d9SurfaceDescriptionView = core::mem::zeroed();
+            let texture = (*entry).texture;
+            if !texture.is_null() {
+                anm_texture_set_priority(texture, (*rawEntry).priority);
+                anm_texture_preload(texture);
+                anm_texture_get_level_desc(texture, 0, &mut description);
+            } else {
+                // TODO(Renderer): texture creation is stubbed until
+                // Renderer.rs exists; use the raw entry dimensions so the
+                // sprite/script tables still populate.
+                description.width = (*rawEntry).width as u32;
+                description.height = (*rawEntry).height as u32;
+                description.format = g_AnmTextureFormats
+                    .get((*rawEntry).format as usize)
+                    .copied()
+                    .unwrap_or(0);
+            }
+
+            let mut offset = (rawEntry as *const u8)
+                .add(core::mem::size_of::<AnmRawEntryView>())
+                as *const u32;
+            let mut sprite = core::mem::zeroed::<AnmSpriteView>();
+            let mut spriteIndex = spriteCount;
+            for _ in 0..(*rawEntry).numSprites {
+                let rawSprite =
+                    ((rawEntry as *const u8).add(*offset as usize))
+                        as *const AnmRawSpriteView;
+                sprite.anmFileIndex = (*loaded).anmFileIndex;
+                sprite.texture = (*entry).texture;
+                sprite.horizontalScale =
+                    description.width as f32 / (*rawEntry).width as f32;
+                sprite.verticalScale =
+                    description.height as f32 / (*rawEntry).height as f32;
+                sprite.sourceX = (*rawSprite).x * sprite.horizontalScale;
+                sprite.sourceY = (*rawSprite).y * sprite.verticalScale;
+                sprite.sourceRight =
+                    ((*rawSprite).x + (*rawSprite).width) * sprite.horizontalScale;
+                sprite.sourceBottom =
+                    ((*rawSprite).y + (*rawSprite).height) * sprite.verticalScale;
+                sprite.textureWidth = description.width as f32;
+                sprite.textureHeight = description.height as f32;
+                (*loaded).LoadSprite(spriteIndex, &sprite);
+                spriteIndex = spriteIndex.wrapping_add(1);
+                offset = offset.add(1);
+            }
+
+            let mut scriptIndex = scriptCount;
+            for _ in 0..(*rawEntry).numScripts {
+                let scriptOffset = *offset.add(1);
+                let scriptPtr = (rawEntry as *const u8)
+                    .add(scriptOffset as usize)
+                    as *mut AnmRawInstructionView;
+                if !(*loaded).scripts.is_null() {
+                    *(*loaded).scripts.offset(scriptIndex as isize) = scriptPtr;
+                }
+                scriptIndex = scriptIndex.wrapping_add(1);
+                offset = offset.add(2);
+            }
+        }
+        1
+    }
+}
+
+// AnmManager.cpp: AnmRenderManagerView::ServicePreloadedAnms
+// (target 0x00447700). Services one pending entry per tick; the release
+// branch clears the slot and then writes through that cleared slot (observed
+// target bug, guarded here against the null dereference).
+//
+// NOTE: SupervisorModes.rs currently defines an inherent stub with this name
+// (`(*manager).ServicePreloadedAnms()`). Because only AnmManager.rs may be
+// edited by this batch, the real body is exposed as a module-level function
+// until that stub is consolidated away.
+pub fn ServicePreloadedAnms(manager: &mut AnmRenderManagerView) -> i32 {
+    for i in 0..33usize {
+        let loaded = manager.loadedAnms[i];
+        if loaded.is_null() {
+            continue;
+        }
+        unsafe {
+            if (*loaded).releasePending != 0 {
+                if i < 33 {
+                    (*loaded).Release();
+                    drop(Box::from_raw(manager.loadedAnms[i]));
+                    manager.loadedAnms[i] = null_mut();
+                }
+                // Target writes loadedAnms[i]->releasePending = 0 through the
+                // just-cleared slot; guard the null.
+                if !manager.loadedAnms[i].is_null() {
+                    (*manager.loadedAnms[i]).releasePending = 0;
+                }
+            } else if (*loaded).pendingLoadCount != 0 {
+                let result = manager.PostloadAnmEntry(manager.loadedAnms[i]);
+                return if result.is_null() { -1 } else { 0 };
+            }
+        }
+    }
+    0
+}
+
+// ---------------------------------------------------------------------------
+// AnmManager.cpp: texture helpers (targets 0x004465B0..0x00447080)
+// ---------------------------------------------------------------------------
+
+// C++ AnmArgb1555PixelView bitfield layout (little-endian, MSVC):
+//   blue : 5 low bits, green : 5, red : 5, alpha : 1 high bit.
+// C++ AnmArgb4444PixelView:
+//   blue : 4 low bits, green : 4, red : 4, alpha : 4 high bits.
+unsafe fn AccumulateArgb8888Neighbor(
+    sums: &mut [u32; 3],
+    pixel: *mut u8,
+    count: &mut u32,
+) {
+    if *pixel.add(3) != 0 {
+        sums[0] = sums[0].wrapping_add(*pixel.add(2) as u32);
+        sums[1] = sums[1].wrapping_add(*pixel.add(1) as u32);
+        sums[2] = sums[2].wrapping_add(*pixel.add(0) as u32);
+        *count = (*count).wrapping_add(1);
+    }
+}
+
+unsafe fn AccumulateArgb1555Neighbor(
+    sums: &mut [u32; 3],
+    pixel: *mut u16,
+    count: &mut u32,
+) {
+    let value = *pixel;
+    if ((value >> 15) & 1) != 0 {
+        sums[0] = sums[0].wrapping_add(((value >> 10) & 0x1f) as u32);
+        sums[1] = sums[1].wrapping_add(((value >> 5) & 0x1f) as u32);
+        sums[2] = sums[2].wrapping_add((value & 0x1f) as u32);
+        *count = (*count).wrapping_add(1);
+    }
+}
+
+unsafe fn AccumulateArgb4444Neighbor(
+    sums: &mut [u32; 3],
+    pixel: *mut u16,
+    count: &mut u32,
+) {
+    let value = *pixel;
+    if ((value >> 12) & 0xf) != 0 {
+        sums[0] = sums[0].wrapping_add(((value >> 8) & 0xf) as u32);
+        sums[1] = sums[1].wrapping_add(((value >> 4) & 0xf) as u32);
+        sums[2] = sums[2].wrapping_add((value & 0xf) as u32);
+        *count = (*count).wrapping_add(1);
+    }
+}
+
+impl AnmRenderManagerView {
+    // AnmManager.cpp: AnmRenderManagerView::ApplyTextureAlphaBleed
+    // (target 0x004465B0). Fills the RGB channels of transparent texels from
+    // their nontransparent orthogonal neighbors.
+    pub fn ApplyTextureAlphaBleed(&mut self, entry: *mut AnmTextureEntryView) {
+        if entry.is_null() {
+            return;
+        }
+        unsafe {
+            let texture = (*entry).texture;
+            if texture.is_null() {
+                return;
+            }
+            let surface = anm_texture_get_surface_level(texture, 0);
+            if surface.is_null() {
+                return;
+            }
+
+            let mut description: D3d9SurfaceDescriptionView = core::mem::zeroed();
+            let _ = anm_surface_get_desc(surface, &mut description);
+            let mut locked: D3d9LockedRectView = core::mem::zeroed();
+            let lockedOk = anm_surface_lock_rect(surface, &mut locked, null_mut(), 0) == 0
+                && !locked.bits.is_null();
+
+            if lockedOk {
+                let width = description.width;
+                let height = description.height;
+                match description.format {
+                    D3D9_VIEW_FMT_UNKNOWN | D3D9_VIEW_FMT_A8R8G8B8 => {
+                        for y in 0..height {
+                            let rowOffset =
+                                (locked.pitch as u32).wrapping_mul(y) as usize;
+                            let mut pixel = (locked.bits as *mut u8).add(rowOffset)
+                                as *mut u32;
+                            for x in 0..width {
+                                let components = pixel as *mut u8;
+                                if *components.add(3) == 0 {
+                                    let mut sums = [0u32; 3];
+                                    let mut neighborCount: u32 = 0;
+                                    if x > 0 {
+                                        AccumulateArgb8888Neighbor(
+                                            &mut sums,
+                                            pixel.offset(-1) as *mut u8,
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if x < width - 1 {
+                                        AccumulateArgb8888Neighbor(
+                                            &mut sums,
+                                            pixel.add(1) as *mut u8,
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if y > 0 {
+                                        let up = pixel.offset(-((locked.pitch / 4) as isize));
+                                        AccumulateArgb8888Neighbor(
+                                            &mut sums,
+                                            up as *mut u8,
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if y < height - 1 {
+                                        let down =
+                                            pixel.offset((locked.pitch / 4) as isize);
+                                        AccumulateArgb8888Neighbor(
+                                            &mut sums,
+                                            down as *mut u8,
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if neighborCount > 1 {
+                                        sums[0] /= neighborCount;
+                                        sums[1] /= neighborCount;
+                                        sums[2] /= neighborCount;
+                                    }
+                                    *components.add(2) = sums[0] as u8;
+                                    *components.add(1) = sums[1] as u8;
+                                    *components.add(0) = sums[2] as u8;
+                                }
+                                pixel = pixel.add(1);
+                            }
+                        }
+                    }
+                    D3D9_VIEW_FMT_A1R5G5B5 => {
+                        for y in 0..height {
+                            let rowOffset =
+                                (locked.pitch as u32).wrapping_mul(y) as usize;
+                            let mut pixel = (locked.bits as *mut u8).add(rowOffset)
+                                as *mut u16;
+                            for x in 0..width {
+                                let value = *pixel;
+                                if ((value >> 15) & 1) == 0 {
+                                    let mut sums = [0u32; 3];
+                                    let mut neighborCount: u32 = 0;
+                                    if x > 0 {
+                                        AccumulateArgb1555Neighbor(
+                                            &mut sums,
+                                            pixel.offset(-1),
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if x < width - 1 {
+                                        AccumulateArgb1555Neighbor(
+                                            &mut sums,
+                                            pixel.add(1),
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if y > 0 {
+                                        let up = pixel.offset(-((locked.pitch / 2) as isize));
+                                        AccumulateArgb1555Neighbor(
+                                            &mut sums,
+                                            up,
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if y < height - 1 {
+                                        let down =
+                                            pixel.offset((locked.pitch / 2) as isize);
+                                        AccumulateArgb1555Neighbor(
+                                            &mut sums,
+                                            down,
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if neighborCount > 1 {
+                                        sums[0] /= neighborCount;
+                                        sums[1] /= neighborCount;
+                                        sums[2] /= neighborCount;
+                                    }
+                                    let mut out = *pixel;
+                                    out = (out & !(0x1f << 10))
+                                        | ((((sums[0] as u8) as u16) & 0x1f) << 10);
+                                    out = (out & !(0x1f << 5))
+                                        | ((((sums[1] as u8) as u16) & 0x1f) << 5);
+                                    out = (out & !0x1f)
+                                        | (((sums[2] as u8) as u16) & 0x1f);
+                                    *pixel = out;
+                                }
+                                pixel = pixel.add(1);
+                            }
+                        }
+                    }
+                    D3D9_VIEW_FMT_A4R4G4B4 => {
+                        for y in 0..height {
+                            let rowOffset =
+                                (locked.pitch as u32).wrapping_mul(y) as usize;
+                            let mut pixel = (locked.bits as *mut u8).add(rowOffset)
+                                as *mut u16;
+                            for x in 0..width {
+                                let value = *pixel;
+                                if ((value >> 12) & 0xf) == 0 {
+                                    let mut sums = [0u32; 3];
+                                    let mut neighborCount: u32 = 0;
+                                    if x > 0 {
+                                        AccumulateArgb4444Neighbor(
+                                            &mut sums,
+                                            pixel.offset(-1),
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if x < width - 1 {
+                                        AccumulateArgb4444Neighbor(
+                                            &mut sums,
+                                            pixel.add(1),
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if y > 0 {
+                                        let up = pixel.offset(-((locked.pitch / 2) as isize));
+                                        AccumulateArgb4444Neighbor(
+                                            &mut sums,
+                                            up,
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if y < height - 1 {
+                                        let down =
+                                            pixel.offset((locked.pitch / 2) as isize);
+                                        AccumulateArgb4444Neighbor(
+                                            &mut sums,
+                                            down,
+                                            &mut neighborCount,
+                                        );
+                                    }
+                                    if neighborCount > 1 {
+                                        sums[0] /= neighborCount;
+                                        sums[1] /= neighborCount;
+                                        sums[2] /= neighborCount;
+                                    }
+                                    let mut out = *pixel;
+                                    out = (out & !(0xf << 8))
+                                        | ((((sums[0] as u8) as u16) & 0xf) << 8);
+                                    out = (out & !(0xf << 4))
+                                        | ((((sums[1] as u8) as u16) & 0xf) << 4);
+                                    out = (out & !0xf)
+                                        | (((sums[2] as u8) as u16) & 0xf);
+                                    *pixel = out;
+                                }
+                                pixel = pixel.add(1);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            let _ = anm_surface_unlock_rect(surface);
+            anm_surface_release(surface);
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::LoadTexture (target 0x00446C70)
+    pub fn LoadTexture(
+        &mut self,
+        entry: *mut AnmTextureEntryView,
+        data: *mut u8,
+        size: i32,
+        format: i32,
+        _unused: i32,
+        hasData: i32,
+    ) -> i32 {
+        if entry.is_null() {
+            return -1;
+        }
+        unsafe {
+            let format = NormalizeAnmTextureFormat(format);
+            (*entry).rawDataSize = size;
+            let surface = anm_texture_get_surface_level((*entry).texture, 0);
+
+            if hasData == 0 {
+                let _ = anm_d3dx_load_surface_from_file_in_memory(
+                    surface,
+                    null_mut(),
+                    null_mut(),
+                    data as *const c_void,
+                    size as u32,
+                    null_mut(),
+                    D3D9_VIEW_TEXF_NONE,
+                    0,
+                    null_mut(),
+                );
+            } else {
+                if data.is_null() {
+                    anm_surface_release(surface);
+                    return -1;
+                }
+                let rawEntry = data as *mut AnmRawEntryView;
+                let header = data.add((*rawEntry).textureOffset as usize)
+                    as *const AnmTextureHeaderView;
+                let sourceRect = D3d9RectView {
+                    left: 0,
+                    top: 0,
+                    right: (*header).width as i32,
+                    bottom: (*header).height as i32,
+                };
+                let headerFormat = (*header).format;
+                let sourceFormat = g_AnmTextureFormats
+                    .get(headerFormat as usize)
+                    .copied()
+                    .unwrap_or(0);
+                let bytesPerPixel = g_AnmTextureBytesPerPixel
+                    .get(headerFormat as usize)
+                    .copied()
+                    .unwrap_or(0);
+                let sourceMemory = (header as *const u8)
+                    .add(core::mem::size_of::<AnmTextureHeaderView>())
+                    as *const c_void;
+                let _ = crate::TextRenderer::D3DXLoadSurfaceFromMemory(
+                    surface,
+                    null_mut(),
+                    null_mut(),
+                    sourceMemory,
+                    sourceFormat,
+                    bytesPerPixel.wrapping_mul((*header).width as i32 as u32),
+                    null_mut(),
+                    &sourceRect,
+                    D3D9_VIEW_TEXF_NONE,
+                    0,
+                );
+            }
+
+            anm_surface_release(surface);
+            self.ApplyTextureAlphaBleed(entry);
+            (*entry).bytesPerPixel = g_AnmTextureBytesPerPixel
+                .get(format as usize)
+                .copied()
+                .unwrap_or(0) as i32;
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::LoadTextureRegion
+    // (target 0x00446D70). Vertically-offset form used when several source
+    // images share one destination texture.
+    pub fn LoadTextureRegion(
+        &mut self,
+        entry: *mut AnmTextureEntryView,
+        data: *mut u8,
+        size: i32,
+        format: i32,
+        _unused: i32,
+        hasData: i32,
+        top: i32,
+    ) -> i32 {
+        if entry.is_null() {
+            return -1;
+        }
+        unsafe {
+            let format = NormalizeAnmTextureFormat(format);
+            (*entry).rawDataSize = size;
+            let surface = anm_texture_get_surface_level((*entry).texture, 0);
+
+            if hasData == 0 {
+                let mut description: D3d9SurfaceDescriptionView = core::mem::zeroed();
+                let _ = anm_surface_get_desc(surface, &mut description);
+                let fileDestinationRect = D3d9RectView {
+                    left: 0,
+                    top,
+                    right: description.width as i32,
+                    bottom: description.height as i32,
+                };
+                let _ = anm_d3dx_load_surface_from_file_in_memory(
+                    surface,
+                    null_mut(),
+                    &fileDestinationRect,
+                    data as *const c_void,
+                    size as u32,
+                    null_mut(),
+                    D3D9_VIEW_TEXF_NONE,
+                    0,
+                    null_mut(),
+                );
+            } else {
+                if data.is_null() {
+                    anm_surface_release(surface);
+                    return -1;
+                }
+                let rawEntry = data as *mut AnmRawEntryView;
+                let header = data.add((*rawEntry).textureOffset as usize)
+                    as *const AnmTextureHeaderView;
+                let sourceRect = D3d9RectView {
+                    left: 0,
+                    top: 0,
+                    right: (*header).width as i32,
+                    bottom: (*header).height as i32,
+                };
+                let dataDestinationRect = D3d9RectView {
+                    left: 0,
+                    top,
+                    right: (*header).width as i32,
+                    bottom: (*header).height as i32 + top,
+                };
+                let headerFormat = (*header).format;
+                let sourceFormat = g_AnmTextureFormats
+                    .get(headerFormat as usize)
+                    .copied()
+                    .unwrap_or(0);
+                let bytesPerPixel = g_AnmTextureBytesPerPixel
+                    .get(headerFormat as usize)
+                    .copied()
+                    .unwrap_or(0);
+                let sourceMemory = (header as *const u8)
+                    .add(core::mem::size_of::<AnmTextureHeaderView>())
+                    as *const c_void;
+                let _ = crate::TextRenderer::D3DXLoadSurfaceFromMemory(
+                    surface,
+                    null_mut(),
+                    &dataDestinationRect,
+                    sourceMemory,
+                    sourceFormat,
+                    bytesPerPixel.wrapping_mul((*header).width as i32 as u32),
+                    null_mut(),
+                    &sourceRect,
+                    D3D9_VIEW_TEXF_NONE,
+                    0,
+                );
+            }
+
+            anm_surface_release(surface);
+            self.ApplyTextureAlphaBleed(entry);
+            (*entry).bytesPerPixel = g_AnmTextureBytesPerPixel
+                .get(format as usize)
+                .copied()
+                .unwrap_or(0) as i32;
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::CreateTextureFromFile
+    // (target 0x00446EB0)
+    pub fn CreateTextureFromFile(
+        &mut self,
+        entry: *mut AnmTextureEntryView,
+        format: i32,
+        colorKey: u32,
+        width: i32,
+        height: i32,
+    ) -> i32 {
+        if entry.is_null() {
+            return -1;
+        }
+        unsafe {
+            let format = NormalizeAnmTextureFormat(format);
+            let deviceFormat = g_AnmTextureFormats
+                .get(format as usize)
+                .copied()
+                .unwrap_or(0);
+            if anm_d3dx_create_texture_from_file_in_memory_ex(
+                g_Direct3DDevice,
+                (*entry).rawData as *const c_void,
+                (*entry).rawDataSize as u32,
+                width as u32,
+                height as u32,
+                0,
+                0,
+                deviceFormat,
+                D3D9_VIEW_POOL_MANAGED,
+                D3D9_VIEW_TEXF_NONE,
+                0xffff_ffffu32,
+                colorKey,
+                null_mut(),
+                null_mut(),
+                core::ptr::addr_of_mut!((*entry).texture),
+            ) != 0
+            {
+                return -1;
+            }
+
+            self.ApplyTextureAlphaBleed(entry);
+            (*entry).bytesPerPixel = g_AnmTextureBytesPerPixel
+                .get(format as usize)
+                .copied()
+                .unwrap_or(0) as i32;
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::CreateTextureFromAnm
+    // (target 0x00446F40)
+    pub fn CreateTextureFromAnm(
+        &mut self,
+        texture: *mut *mut D3d9TextureView,
+        textureData: *mut c_void,
+        format: i32,
+        width: i32,
+        height: i32,
+    ) -> i32 {
+        if texture.is_null() {
+            return -1;
+        }
+        unsafe {
+            let format = NormalizeAnmTextureFormat(format);
+            if textureData.is_null() {
+                return -1;
+            }
+            let header = textureData as *const AnmTextureHeaderView;
+            let sourceRect = D3d9RectView {
+                left: 0,
+                top: 0,
+                right: (*header).width as i32,
+                bottom: (*header).height as i32,
+            };
+            let deviceFormat = g_AnmTextureFormats
+                .get(format as usize)
+                .copied()
+                .unwrap_or(0);
+            if anm_d3dx_create_texture(
+                g_Direct3DDevice,
+                width as u32,
+                height as u32,
+                1,
+                0,
+                deviceFormat,
+                D3D9_VIEW_POOL_MANAGED,
+                texture,
+            ) != 0
+            {
+                return -1;
+            }
+
+            let created = *texture;
+            if !created.is_null() {
+                let surface = anm_texture_get_surface_level(created, 0);
+                if !surface.is_null() {
+                    let headerFormat = (*header).format;
+                    let sourceFormat = g_AnmTextureFormats
+                        .get(headerFormat as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    let bytesPerPixel = g_AnmTextureBytesPerPixel
+                        .get(headerFormat as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    let sourceMemory = (header as *const u8)
+                        .add(core::mem::size_of::<AnmTextureHeaderView>())
+                        as *const c_void;
+                    let _ = crate::TextRenderer::D3DXLoadSurfaceFromMemory(
+                        surface,
+                        null_mut(),
+                        &sourceRect,
+                        sourceMemory,
+                        sourceFormat,
+                        bytesPerPixel.wrapping_mul((*header).width as i32 as u32),
+                        null_mut(),
+                        &sourceRect,
+                        D3D9_VIEW_TEXF_NONE,
+                        0,
+                    );
+                    anm_surface_release(surface);
+                }
+            }
+            // C++ reinterpret_cast<AnmTextureEntryView *>(texture): texture is
+            // &entry->texture, the first member of AnmTextureEntryView.
+            let entry = texture as *mut AnmTextureEntryView;
+            (*entry).bytesPerPixel = g_AnmTextureBytesPerPixel
+                .get(format as usize)
+                .copied()
+                .unwrap_or(0) as i32;
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::CreateEmptyTexture
+    // (target 0x00447050)
+    pub fn CreateEmptyTexture(
+        &mut self,
+        texture: *mut *mut D3d9TextureView,
+        width: i32,
+        height: i32,
+        format: i32,
+    ) -> i32 {
+        unsafe {
+            let deviceFormat = g_AnmTextureFormats
+                .get(format as usize)
+                .copied()
+                .unwrap_or(0);
+            let _ = anm_d3dx_create_texture(
+                g_Direct3DDevice,
+                width as u32,
+                height as u32,
+                1,
+                0,
+                deviceFormat,
+                D3D9_VIEW_POOL_MANAGED,
+                texture,
+            );
+            if !texture.is_null() {
+                let entry = texture as *mut AnmTextureEntryView;
+                (*entry).bytesPerPixel = g_AnmTextureBytesPerPixel
+                    .get(format as usize)
+                    .copied()
+                    .unwrap_or(0) as i32;
+            }
+        }
+        0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AnmManager.cpp: surface staging / capture helpers (targets 0x00447C80..0x00448450)
+// ---------------------------------------------------------------------------
+
+impl AnmRenderManagerView {
+    // AnmManager.cpp: AnmRenderManagerView::LoadSurface (target 0x00447C80)
+    pub fn LoadSurface(&mut self, surfaceIndex: i32, path: &str) -> i32 {
+        if surfaceIndex < 0 || surfaceIndex >= 32 {
+            return -1;
+        }
+        let idx = surfaceIndex as usize;
+        unsafe {
+            let this = self as *mut AnmRenderManagerView;
+            if !(*this).surfaces[idx].is_null() {
+                self.ReleaseSurface(surfaceIndex);
+            }
+
+            let fileData: *mut u8;
+            let mut fileSize: i32 = 0;
+            if (*this).surfaceData[idx].is_null() {
+                let filePath = String::from(path);
+                let opened =
+                    crate::FileSystem::OpenFile(&filePath, Some(&mut fileSize), 0);
+                let data = match opened {
+                    Some(data) => data,
+                    None => {
+                        let message = format!("{}が読み込めないです。\r\n", path);
+                        anm_fatal(&message);
+                        return -1;
+                    }
+                };
+                let ptr = anm_alloc_owned_buffer(&data);
+                if ptr.is_null() {
+                    return -1;
+                }
+                fileData = ptr;
+            } else {
+                fileData = (*this).surfaceData[idx];
+                fileSize = (*this).surfaceDataSizes[idx];
+                (*this).surfaceData[idx] = null_mut();
+            }
+
+            let mut surface: *mut D3d9SurfaceView = null_mut();
+            if anm_device_create_offscreen_plain_surface(
+                g_Direct3DDevice,
+                640,
+                1024,
+                g_AnmBackbufferFormat,
+                3,
+                &mut surface,
+            ) != 0
+                || surface.is_null()
+            {
+                anm_free_owned_buffer(fileData as *mut c_void);
+                return -1;
+            }
+
+            if anm_d3dx_load_surface_from_file_in_memory(
+                surface,
+                null_mut(),
+                null_mut(),
+                fileData as *const c_void,
+                fileSize as u32,
+                null_mut(),
+                1,
+                0,
+                core::ptr::addr_of_mut!((*this).surfaceInfo[idx]) as *mut c_void,
+            ) != 0
+            {
+                anm_surface_release(surface);
+                anm_free_owned_buffer(fileData as *mut c_void);
+                return -1;
+            }
+
+            let infoWidth = (*this).surfaceInfo[idx].width;
+            let infoHeight = (*this).surfaceInfo[idx].height;
+            if anm_device_create_render_target(
+                g_Direct3DDevice,
+                infoWidth,
+                infoHeight,
+                g_AnmBackbufferFormat,
+                0,
+                0,
+                1,
+                core::ptr::addr_of_mut!((*this).surfaces[idx]),
+            ) != 0
+            {
+                if anm_device_create_offscreen_plain_surface(
+                    g_Direct3DDevice,
+                    infoWidth,
+                    infoHeight,
+                    g_AnmBackbufferFormat,
+                    3,
+                    core::ptr::addr_of_mut!((*this).surfaces[idx]),
+                ) != 0
+                {
+                    anm_surface_release(surface);
+                    anm_free_owned_buffer(fileData as *mut c_void);
+                    return -1;
+                }
+            }
+
+            if anm_device_create_offscreen_plain_surface(
+                g_Direct3DDevice,
+                infoWidth,
+                infoHeight,
+                g_AnmBackbufferFormat,
+                3,
+                core::ptr::addr_of_mut!((*this).secondarySurfaces[idx]),
+            ) != 0
+            {
+                anm_surface_release(surface);
+                anm_free_owned_buffer(fileData as *mut c_void);
+                return -1;
+            }
+
+            if anm_d3dx_load_surface_from_surface(
+                (*this).surfaces[idx],
+                null_mut(),
+                null_mut(),
+                surface,
+                null_mut(),
+                null_mut(),
+                1,
+                0,
+            ) != 0
+            {
+                anm_surface_release(surface);
+                anm_free_owned_buffer(fileData as *mut c_void);
+                return -1;
+            }
+            if anm_d3dx_load_surface_from_surface(
+                (*this).secondarySurfaces[idx],
+                null_mut(),
+                null_mut(),
+                surface,
+                null_mut(),
+                null_mut(),
+                1,
+                0,
+            ) != 0
+            {
+                anm_surface_release(surface);
+                anm_free_owned_buffer(fileData as *mut c_void);
+                return -1;
+            }
+
+            anm_surface_release(surface);
+            anm_free_owned_buffer(fileData as *mut c_void);
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::PreloadSurface (target 0x00447EC0)
+    // Stages raw surface bytes for a later LoadSurface call.
+    pub fn PreloadSurface(&mut self, surfaceIndex: i32, path: &str) -> i32 {
+        if surfaceIndex < 0 || surfaceIndex >= 32 {
+            return -1;
+        }
+        let idx = surfaceIndex as usize;
+        unsafe {
+            let this = self as *mut AnmRenderManagerView;
+            if !(*this).surfaces[idx].is_null() {
+                self.ReleaseSurface(surfaceIndex);
+            }
+
+            let filePath = String::from(path);
+            let mut fileSize: i32 = 0;
+            let opened = crate::FileSystem::OpenFile(&filePath, Some(&mut fileSize), 0);
+            let data = match opened {
+                Some(data) => data,
+                None => {
+                    let message = format!("{}が読み込めないです。\r\n", path);
+                    anm_fatal(&message);
+                    return -1;
+                }
+            };
+            let ptr = anm_alloc_owned_buffer(&data);
+            if ptr.is_null() {
+                return -1;
+            }
+            (*this).surfaceData[idx] = ptr;
+            (*this).surfaceDataSizes[idx] = fileSize;
+        }
+        0
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::ReleaseSurface (target 0x00447F70)
+    // Releases the live pair and any still-staged file buffer.
+    pub fn ReleaseSurface(&mut self, surfaceIndex: i32) {
+        if surfaceIndex < 0 || surfaceIndex >= 32 {
+            return;
+        }
+        let idx = surfaceIndex as usize;
+        unsafe {
+            if !self.surfaces[idx].is_null() {
+                anm_surface_release(self.surfaces[idx]);
+                self.surfaces[idx] = null_mut();
+            }
+            if !self.secondarySurfaces[idx].is_null() {
+                anm_surface_release(self.secondarySurfaces[idx]);
+                self.secondarySurfaces[idx] = null_mut();
+            }
+            if !self.surfaceData[idx].is_null() {
+                anm_free_owned_buffer(self.surfaceData[idx] as *mut c_void);
+                self.surfaceData[idx] = null_mut();
+            }
+            self.surfaceData[idx] = null_mut();
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::CopySurfaceToBackbuffer
+    // (target 0x00447FD0)
+    pub fn CopySurfaceToBackbuffer(
+        &mut self,
+        surfaceIndex: i32,
+        left: i32,
+        top: i32,
+        x: i32,
+        y: i32,
+    ) {
+        if surfaceIndex < 0 || surfaceIndex >= 32 {
+            return;
+        }
+        let idx = surfaceIndex as usize;
+        unsafe {
+            let this = self as *mut AnmRenderManagerView;
+            if (*this).secondarySurfaces[idx].is_null() {
+                return;
+            }
+            let device = g_Direct3DDevice;
+            let backbuffer = anm_device_get_back_buffer(device);
+            if backbuffer.is_null() {
+                return;
+            }
+
+            if (*this).surfaces[idx].is_null() {
+                let infoWidth = (*this).surfaceInfo[idx].width;
+                let infoHeight = (*this).surfaceInfo[idx].height;
+                if anm_device_create_render_target(
+                    device,
+                    infoWidth,
+                    infoHeight,
+                    g_AnmBackbufferFormat,
+                    0,
+                    0,
+                    1,
+                    core::ptr::addr_of_mut!((*this).surfaces[idx]),
+                ) != 0
+                {
+                    if anm_device_create_offscreen_plain_surface(
+                        device,
+                        infoWidth,
+                        infoHeight,
+                        g_AnmBackbufferFormat,
+                        3,
+                        core::ptr::addr_of_mut!((*this).surfaces[idx]),
+                    ) != 0
+                    {
+                        anm_surface_release(backbuffer);
+                        return;
+                    }
+                }
+                if anm_d3dx_load_surface_from_surface(
+                    (*this).surfaces[idx],
+                    null_mut(),
+                    null_mut(),
+                    (*this).secondarySurfaces[idx],
+                    null_mut(),
+                    null_mut(),
+                    1,
+                    0,
+                ) != 0
+                {
+                    anm_surface_release(backbuffer);
+                    return;
+                }
+            }
+
+            let sourceRect = D3d9RectView {
+                left,
+                top,
+                right: (*this).surfaceInfo[idx].width as i32,
+                bottom: (*this).surfaceInfo[idx].height as i32,
+            };
+            let destinationPoint = D3d9PointView { x, y };
+            let _ = anm_device_update_surface(
+                device,
+                (*this).surfaces[idx],
+                &sourceRect,
+                backbuffer,
+                &destinationPoint,
+            );
+            anm_surface_release(backbuffer);
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::CopySurfaceToBackbuffer2
+    // (target 0x00448120)
+    pub fn CopySurfaceToBackbuffer2(
+        &mut self,
+        surfaceIndex: i32,
+        destinationX: i32,
+        destinationY: i32,
+        sourceX: i32,
+        sourceY: i32,
+        width: i32,
+        height: i32,
+    ) {
+        if surfaceIndex < 0 || surfaceIndex >= 32 {
+            return;
+        }
+        let idx = surfaceIndex as usize;
+        unsafe {
+            let this = self as *mut AnmRenderManagerView;
+            if (*this).secondarySurfaces[idx].is_null() {
+                return;
+            }
+            let device = g_Direct3DDevice;
+            let backbuffer = anm_device_get_back_buffer(device);
+            if backbuffer.is_null() {
+                return;
+            }
+
+            if (*this).surfaces[idx].is_null() {
+                let infoWidth = (*this).surfaceInfo[idx].width;
+                let infoHeight = (*this).surfaceInfo[idx].height;
+                if anm_device_create_render_target(
+                    device,
+                    infoWidth,
+                    infoHeight,
+                    g_AnmBackbufferFormat,
+                    0,
+                    0,
+                    1,
+                    core::ptr::addr_of_mut!((*this).surfaces[idx]),
+                ) != 0
+                {
+                    if anm_device_create_offscreen_plain_surface(
+                        device,
+                        infoWidth,
+                        infoHeight,
+                        g_AnmBackbufferFormat,
+                        3,
+                        core::ptr::addr_of_mut!((*this).surfaces[idx]),
+                    ) != 0
+                    {
+                        anm_surface_release(backbuffer);
+                        return;
+                    }
+                }
+                if anm_d3dx_load_surface_from_surface(
+                    (*this).surfaces[idx],
+                    null_mut(),
+                    null_mut(),
+                    (*this).secondarySurfaces[idx],
+                    null_mut(),
+                    null_mut(),
+                    1,
+                    0,
+                ) != 0
+                {
+                    anm_surface_release(backbuffer);
+                    return;
+                }
+            }
+
+            let sourceRect = D3d9RectView {
+                left: sourceX,
+                top: sourceY,
+                right: sourceX + width,
+                bottom: sourceY + height,
+            };
+            let destinationPoint = D3d9PointView {
+                x: destinationX,
+                y: destinationY,
+            };
+            let _ = anm_device_update_surface(
+                device,
+                (*this).surfaces[idx],
+                &sourceRect,
+                backbuffer,
+                &destinationPoint,
+            );
+            anm_surface_release(backbuffer);
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::CaptureToTexture
+    // (target 0x00448270)
+    pub fn CaptureToTexture(
+        &mut self,
+        anmIndex: i32,
+        entryIndex: i32,
+        sourceX: i32,
+        sourceY: i32,
+        sourceWidth: i32,
+        sourceHeight: i32,
+        destinationX: i32,
+        destinationY: i32,
+        destinationWidth: i32,
+        destinationHeight: i32,
+    ) {
+        if anmIndex < 0 || anmIndex >= 33 {
+            return;
+        }
+        unsafe {
+            let loaded = self.loadedAnms[anmIndex as usize];
+            if loaded.is_null() || (*loaded).textures.is_null() {
+                return;
+            }
+            if entryIndex < 0 || entryIndex >= (*loaded).totalEntries {
+                return;
+            }
+            let entry = (*loaded).textures.offset(entryIndex as isize);
+            if (*entry).texture.is_null() {
+                return;
+            }
+            self.FlushVertexBuffer();
+            let backbuffer = anm_device_get_back_buffer(g_Direct3DDevice);
+            if backbuffer.is_null() {
+                return;
+            }
+            // Flush/GetBackBuffer can change the loaded texture; target reloads it.
+            let texture = (*entry).texture;
+            let textureSurface = anm_texture_get_surface_level(texture, 0);
+            if textureSurface.is_null() {
+                anm_surface_release(backbuffer);
+                return;
+            }
+
+            let sourceRect = D3d9RectView {
+                left: sourceX,
+                top: sourceY,
+                right: sourceX + sourceWidth,
+                bottom: sourceY + sourceHeight,
+            };
+            let destinationRect = D3d9RectView {
+                left: destinationX,
+                top: destinationY,
+                right: destinationX + destinationWidth,
+                bottom: destinationY + destinationHeight,
+            };
+            if anm_d3dx_load_surface_from_surface(
+                textureSurface,
+                null_mut(),
+                &destinationRect,
+                backbuffer,
+                null_mut(),
+                &sourceRect,
+                2,
+                0,
+            ) != 0
+            {
+                anm_surface_release(textureSurface);
+                anm_surface_release(backbuffer);
+                return;
+            }
+            anm_surface_release(textureSurface);
+            anm_surface_release(backbuffer);
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::CopyTextureRect
+    // (target 0x00448360)
+    pub fn CopyTextureRect(
+        &mut self,
+        destinationAnmIndex: i32,
+        destinationEntryIndex: i32,
+        sourceAnmIndex: i32,
+        sourceEntryIndex: i32,
+        destinationRect: *mut D3d9RectView,
+        sourceRect: *mut D3d9RectView,
+    ) {
+        if destinationAnmIndex < 0 || destinationAnmIndex >= 33 {
+            return;
+        }
+        if sourceAnmIndex < 0 || sourceAnmIndex >= 33 {
+            return;
+        }
+        unsafe {
+            let destinationLoaded = self.loadedAnms[destinationAnmIndex as usize];
+            let sourceLoaded = self.loadedAnms[sourceAnmIndex as usize];
+            if destinationLoaded.is_null() || sourceLoaded.is_null() {
+                return;
+            }
+            if (*destinationLoaded).textures.is_null() || (*sourceLoaded).textures.is_null() {
+                return;
+            }
+            if destinationEntryIndex < 0
+                || destinationEntryIndex >= (*destinationLoaded).totalEntries
+                || sourceEntryIndex < 0
+                || sourceEntryIndex >= (*sourceLoaded).totalEntries
+            {
+                return;
+            }
+            let destinationEntry = (*destinationLoaded)
+                .textures
+                .offset(destinationEntryIndex as isize);
+            let sourceEntry =
+                (*sourceLoaded).textures.offset(sourceEntryIndex as isize);
+            if (*destinationEntry).texture.is_null() || (*sourceEntry).texture.is_null() {
+                return;
+            }
+            self.FlushVertexBuffer();
+
+            let destinationTexture = (*destinationEntry).texture;
+            let destinationSurface =
+                anm_texture_get_surface_level(destinationTexture, 0);
+            if destinationSurface.is_null() {
+                return;
+            }
+            let sourceTexture = (*sourceEntry).texture;
+            let sourceSurface = anm_texture_get_surface_level(sourceTexture, 0);
+            if sourceSurface.is_null() {
+                anm_surface_release(destinationSurface);
+                return;
+            }
+
+            if anm_d3dx_load_surface_from_surface(
+                destinationSurface,
+                null_mut(),
+                destinationRect,
+                sourceSurface,
+                null_mut(),
+                sourceRect,
+                0xffff_ffffu32,
+                0,
+            ) != 0
+            {
+                anm_surface_release(destinationSurface);
+                anm_surface_release(sourceSurface);
+                return;
+            }
+            anm_surface_release(destinationSurface);
+            anm_surface_release(sourceSurface);
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::CaptureToSurface
+    // (target 0x00448450)
+    pub fn CaptureToSurface(
+        &mut self,
+        surfaceIndex: i32,
+        sourceX: i32,
+        sourceY: i32,
+        sourceWidth: i32,
+        sourceHeight: i32,
+        destinationX: i32,
+        destinationY: i32,
+        destinationWidth: i32,
+        destinationHeight: i32,
+    ) {
+        if surfaceIndex < 0 || surfaceIndex >= 32 {
+            return;
+        }
+        let idx = surfaceIndex as usize;
+        unsafe {
+            let this = self as *mut AnmRenderManagerView;
+            self.FlushVertexBuffer();
+            if !(*this).surfaces[idx].is_null() {
+                self.ReleaseSurface(surfaceIndex);
+            }
+
+            let sourceRect = D3d9RectView {
+                left: sourceX,
+                top: sourceY,
+                right: sourceX + sourceWidth,
+                bottom: sourceY + sourceHeight,
+            };
+            let destinationRect = D3d9RectView {
+                left: destinationX,
+                top: destinationY,
+                right: destinationX + destinationWidth,
+                bottom: destinationY + destinationHeight,
+            };
+
+            let supervisor =
+                core::ptr::addr_of_mut!(crate::Main::g_MainSupervisorView);
+            let device = (*supervisor).d3dDevice as *mut D3d9DeviceView;
+            let backbufferFormat = (*supervisor).presentParameters.backBufferFormat;
+            let backbuffer = anm_device_get_back_buffer(device);
+            if backbuffer.is_null() {
+                return;
+            }
+
+            (*this).surfaceInfo[idx].width = destinationWidth as u32;
+            (*this).surfaceInfo[idx].height = destinationHeight as u32;
+            if anm_device_create_render_target(
+                device,
+                (*this).surfaceInfo[idx].width,
+                (*this).surfaceInfo[idx].height,
+                backbufferFormat,
+                0,
+                0,
+                1,
+                core::ptr::addr_of_mut!((*this).surfaces[idx]),
+            ) != 0
+            {
+                if anm_device_create_offscreen_plain_surface(
+                    device,
+                    (*this).surfaceInfo[idx].width,
+                    (*this).surfaceInfo[idx].height,
+                    backbufferFormat,
+                    3,
+                    core::ptr::addr_of_mut!((*this).surfaces[idx]),
+                ) != 0
+                {
+                    anm_surface_release(backbuffer);
+                    return;
+                }
+            }
+
+            if anm_device_create_offscreen_plain_surface(
+                device,
+                (*this).surfaceInfo[idx].width,
+                (*this).surfaceInfo[idx].height,
+                backbufferFormat,
+                3,
+                core::ptr::addr_of_mut!((*this).secondarySurfaces[idx]),
+            ) != 0
+            {
+                anm_surface_release(backbuffer);
+                return;
+            }
+
+            if anm_d3dx_load_surface_from_surface(
+                (*this).surfaces[idx],
+                null_mut(),
+                &destinationRect,
+                backbuffer,
+                null_mut(),
+                &sourceRect,
+                0xffff_ffffu32,
+                0,
+            ) != 0
+            {
+                anm_surface_release(backbuffer);
+                return;
+            }
+            let _ = anm_d3dx_load_surface_from_surface(
+                (*this).secondarySurfaces[idx],
+                null_mut(),
+                null_mut(),
+                (*this).surfaces[idx],
+                null_mut(),
+                null_mut(),
+                0xffff_ffffu32,
+                0,
+            );
+            anm_surface_release(backbuffer);
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawTextInner (target 0x004479D0)
+    pub fn DrawTextInner(
+        &mut self,
+        texture: *mut D3d9TextureView,
+        sprite: *mut AnmSpriteView,
+        x: i32,
+        mut textGlyphWidth: i32,
+        color: u32,
+        text: *const u8,
+        useAlternateRenderer: i32,
+    ) {
+        if sprite.is_null() {
+            return;
+        }
+        if textGlyphWidth <= 0 {
+            textGlyphWidth = 17;
+        } else if textGlyphWidth <= 8 {
+            return;
+        }
+        unsafe {
+            let rectangle = D3d9RectView {
+                left: (*sprite).sourceX as i32,
+                top: (*sprite).sourceY as i32,
+                right: (*sprite).sourceRight as i32,
+                bottom: (*sprite).sourceBottom as i32,
+            };
+            if useAlternateRenderer == 0 {
+                crate::TextRenderer::TextHelperView::RenderTextToTexture(
+                    &rectangle,
+                    x,
+                    textGlyphWidth,
+                    color,
+                    text,
+                    texture,
+                );
+            } else {
+                crate::TextRenderer::TextHelperView::RenderTextToTextureAlternate(
+                    &rectangle,
+                    x,
+                    textGlyphWidth,
+                    color,
+                    text,
+                    texture,
+                );
+            }
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawTextLeft (target 0x00447A50).
+    // Variadic C++ format parameters are passed as a ready string.
+    pub fn DrawTextLeft(&mut self, vm: *mut AnmVmView, color: u32, text: &str) {
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            let sprite = (*vm).loadedSprite;
+            if sprite.is_null() {
+                return;
+            }
+            let textGlyphWidth = (*vm).glyphWidth as i32;
+            let mut bytes = text.as_bytes().to_vec();
+            bytes.push(0);
+            self.DrawTextInner(
+                (*sprite).texture,
+                sprite,
+                0,
+                textGlyphWidth,
+                color,
+                bytes.as_ptr(),
+                (((*vm).textFlags360 >> 1) & 1) as i32,
+            );
+            (*vm).flags35C |= 1u32;
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawTextRight (target 0x00447AE0)
+    pub fn DrawTextRight(&mut self, vm: *mut AnmVmView, color: u32, text: &str) {
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            let sprite = (*vm).loadedSprite;
+            if sprite.is_null() {
+                return;
+            }
+            let mut textGlyphWidth = (*vm).glyphWidth as i32;
+            if textGlyphWidth <= 0 {
+                textGlyphWidth = 17;
+            }
+            let len = text.as_bytes().len() as i32;
+            let textX = ((*sprite).width
+                - ((len * (textGlyphWidth - 1)) / 2) as f32) as i32;
+            let mut bytes = text.as_bytes().to_vec();
+            bytes.push(0);
+            self.DrawTextInner(
+                (*sprite).texture,
+                sprite,
+                textX,
+                textGlyphWidth,
+                color,
+                bytes.as_ptr(),
+                (((*vm).textFlags360 >> 1) & 1) as i32,
+            );
+            (*vm).flags35C |= 1u32;
+        }
+    }
+
+    // AnmManager.cpp: AnmRenderManagerView::DrawTextCentered (target 0x00447BB0)
+    pub fn DrawTextCentered(&mut self, vm: *mut AnmVmView, color: u32, text: &str) {
+        if vm.is_null() {
+            return;
+        }
+        unsafe {
+            let sprite = (*vm).loadedSprite;
+            if sprite.is_null() {
+                return;
+            }
+            let textGlyphWidth = if (*vm).glyphWidth <= 0 {
+                17
+            } else {
+                (*vm).glyphWidth as i32
+            };
+            let len = text.as_bytes().len() as i32;
+            let textX = ((*sprite).width as i32) / 2
+                - (len * (textGlyphWidth - 1)) / 4;
+            let mut bytes = text.as_bytes().to_vec();
+            bytes.push(0);
+            self.DrawTextInner(
+                (*sprite).texture,
+                sprite,
+                textX,
+                textGlyphWidth,
+                color,
+                bytes.as_ptr(),
+                (((*vm).textFlags360 >> 1) & 1) as i32,
+            );
+            (*vm).flags35C |= 1u32;
         }
     }
 }
@@ -8803,6 +11521,320 @@ mod draw_path_tests {
             vm.primaryColor = AnmColorView::from_value(0x00ff_ffff);
             assert_eq!((*manager_ptr).Draw(&mut vm as *mut AnmVmView), -1);
 
+            std::alloc::dealloc(manager_ptr as *mut u8, layout);
+        }
+    }
+}
+
+#[cfg(test)]
+mod anm_loading_tests {
+    use super::*;
+    use crate::PbgArchive::{
+        g_MainPbgArchive, g_PbgDecryptProfiles, PbgArchive, PbgArchiveEntry,
+    };
+    use crate::PbgFile::IPbgFile;
+    use crate::Platform::g_PlatformTestLock;
+    use crate::ResFile::CMemoryPbgFile;
+
+    fn lock() -> std::sync::MutexGuard<'static, ()> {
+        g_PlatformTestLock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn put_i32(buf: &mut [u8], offset: usize, value: i32) {
+        buf[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn put_u32(buf: &mut [u8], offset: usize, value: u32) {
+        buf[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn put_f32(buf: &mut [u8], offset: usize, value: f32) {
+        buf[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    // One version-4 raw ANM entry with an embedded-style "@gen" texture name,
+    // one 32x32 sprite and one END script.
+    fn build_synthetic_anm() -> Vec<u8> {
+        let mut buf = vec![0u8; 0xA0];
+        put_i32(&mut buf, 0x00, 1); // numSprites
+        put_i32(&mut buf, 0x04, 1); // numScripts
+        put_u32(&mut buf, 0x08, 0); // textureIndex
+        put_i32(&mut buf, 0x0C, 32); // width
+        put_i32(&mut buf, 0x10, 32); // height
+        put_i32(&mut buf, 0x14, 0); // format
+        put_u32(&mut buf, 0x18, 0); // colorKey
+        put_u32(&mut buf, 0x1C, 0x4C); // nameOffset
+        put_u32(&mut buf, 0x20, 0); // spriteIndexOffset
+        put_u32(&mut buf, 0x24, 0); // mipmapNameOffset
+        put_u32(&mut buf, 0x28, 4); // version
+        put_u32(&mut buf, 0x2C, 0); // priority
+        put_u32(&mut buf, 0x30, 0); // textureOffset
+        buf[0x34] = 0; // hasData
+        put_u32(&mut buf, 0x38, 0); // nextOffset
+        put_u32(&mut buf, 0x3C, 0); // reserved
+        put_u32(&mut buf, 0x40, 0x80); // sprite offset table[0]
+        put_u32(&mut buf, 0x44, 0); // script pair[0]
+        put_u32(&mut buf, 0x48, 0x94); // script pair[1] (script offset)
+        buf[0x4C..0x51].copy_from_slice(b"@gen\0");
+        // AnmRawSpriteView at 0x80.
+        put_u32(&mut buf, 0x80, 0); // id
+        put_f32(&mut buf, 0x84, 0.0); // x
+        put_f32(&mut buf, 0x88, 0.0); // y
+        put_f32(&mut buf, 0x8C, 32.0); // width
+        put_f32(&mut buf, 0x90, 32.0); // height
+        // AnmRawInstructionView at 0x94 (ANM_OP_END).
+        buf[0x94..0x96].copy_from_slice(&(-1i16).to_le_bytes());
+        buf[0x96..0x98].copy_from_slice(&8u16.to_le_bytes());
+        buf[0x98..0x9A].copy_from_slice(&0i16.to_le_bytes());
+        buf[0x9A..0x9C].copy_from_slice(&0u16.to_le_bytes());
+        buf
+    }
+
+    #[test]
+    fn normalize_anm_texture_format_table_and_hardware_override() {
+        let _guard = lock();
+        unsafe {
+            assert_eq!(g_AnmTextureFormats, [0, 21, 25, 23, 20, 26]);
+            assert_eq!(g_AnmTextureBytesPerPixel, [4, 4, 2, 2, 3, 2]);
+            let saved = g_AnmHardwareFlags;
+            g_AnmHardwareFlags = 0;
+            assert_eq!(NormalizeAnmTextureFormat(0), 0);
+            assert_eq!(NormalizeAnmTextureFormat(4), 4);
+            g_AnmHardwareFlags = 1;
+            assert_eq!(NormalizeAnmTextureFormat(0), 5); // FMT_UNKNOWN
+            assert_eq!(NormalizeAnmTextureFormat(1), 5); // FMT_A8R8G8B8
+            assert_eq!(NormalizeAnmTextureFormat(2), 2); // FMT_A1R5G5B5
+            assert_eq!(NormalizeAnmTextureFormat(3), 3);
+            assert_eq!(NormalizeAnmTextureFormat(4), 3); // device format 20
+            assert_eq!(NormalizeAnmTextureFormat(5), 5);
+            g_AnmHardwareFlags = saved;
+        }
+    }
+
+    #[test]
+    fn loaded_view_ctor_and_load_sprite_uvs() {
+        let mut loaded = AnmLoadedView::new();
+        assert_eq!(loaded.anmFileIndex, 0);
+        assert!(loaded.rawData.is_null());
+        assert_eq!(loaded.totalEntries, 0);
+        assert!(loaded.sprites.is_null());
+
+        let mut sprites: [AnmSpriteView; 2] = unsafe { core::mem::zeroed() };
+        loaded.sprites = sprites.as_mut_ptr();
+        loaded.totalSprites = 2;
+        let mut sprite: AnmSpriteView = unsafe { core::mem::zeroed() };
+        sprite.horizontalScale = 2.0;
+        sprite.verticalScale = 0.5;
+        sprite.sourceX = 4.0;
+        sprite.sourceY = 8.0;
+        sprite.sourceRight = 36.0;
+        sprite.sourceBottom = 24.0;
+        sprite.textureWidth = 256.0;
+        sprite.textureHeight = 128.0;
+
+        loaded.LoadSprite(1, &sprite);
+        let s = &sprites[1];
+        assert_eq!(s.sourceX, 4.0);
+        assert_eq!(s.sourceRight, 36.0);
+        assert_eq!(s.uStart, 4.0 / 256.0);
+        assert_eq!(s.uEnd, 36.0 / 256.0);
+        assert_eq!(s.vStart, 8.0 / 128.0);
+        assert_eq!(s.vEnd, 24.0 / 128.0);
+        assert_eq!(s.width, 16.0);
+        assert_eq!(s.height, 32.0);
+        assert_eq!(s.textureWidth, 256.0);
+        assert_eq!(s.textureHeight, 128.0);
+    }
+
+    #[test]
+    fn manager_constructor_initializes_fields_and_pool() {
+        let _guard = lock();
+        unsafe {
+            let savedManager = g_AnmRenderManagerView;
+            let savedDevice = g_Direct3DDevice;
+            let savedChain = crate::Chain::g_Chain;
+            let savedQuad = g_AnmQuadVertices;
+            let savedNoDiffuse = g_AnmQuadVerticesNoDiffuse;
+            let savedBackground = g_AnmBackgroundQuadVertices;
+
+            g_AnmRenderManagerView = null_mut();
+            g_Direct3DDevice = null_mut();
+            crate::Chain::g_Chain = null_mut();
+
+            let manager = AnmRenderManagerView::new();
+            assert!(!manager.is_null());
+            assert_eq!((*manager).captureSurfaceIndex, -1);
+            assert_eq!((*manager).captureAnmIndex, -1);
+            assert_eq!((*manager).currentTextureFactor, 1);
+            assert_eq!((*manager).currentCameraMode, 0xff);
+            assert_eq!((*manager).currentBlendMode, 0);
+            assert!((*manager).quadVertexBuffer.is_null());
+            assert!((*manager).primaryVmListHead.is_null());
+            assert_eq!((*manager).nextVmId.value, 0);
+            assert_eq!((*manager).vmPool[0].flagsLow16(), 7);
+            assert_eq!((*manager).vmPool[0].scaleX, 1.0);
+            assert_eq!((*manager).vmPool[0x0fff].flagsLow16(), 7);
+            assert_eq!(g_AnmQuadVertices[0].rhw, 1.0);
+            assert_eq!(g_AnmQuadVertices[3].uv.x, 1.0);
+            assert_eq!(g_AnmQuadVertices[2].uv.y, 1.0);
+            assert_eq!(g_AnmQuadVerticesNoDiffuse[0].rhw, 1.0);
+            assert_eq!(g_AnmQuadVerticesNoDiffuse[2].v, 1.0);
+
+            drop(Box::from_raw(manager));
+
+            g_AnmQuadVertices = savedQuad;
+            g_AnmQuadVerticesNoDiffuse = savedNoDiffuse;
+            g_AnmBackgroundQuadVertices = savedBackground;
+            crate::Chain::g_Chain = savedChain;
+            g_Direct3DDevice = savedDevice;
+            g_AnmRenderManagerView = savedManager;
+        }
+    }
+
+    #[test]
+    fn synthetic_anm_load_parses_tables_and_releases() {
+        let _guard = lock();
+        unsafe {
+            let savedArchive = core::mem::replace(
+                &mut *core::ptr::addr_of_mut!(g_MainPbgArchive),
+                PbgArchive::new(),
+            );
+            let savedManager = g_AnmRenderManagerView;
+            let savedDevice = g_Direct3DDevice;
+            let savedHardware = g_AnmHardwareFlags;
+            let savedStop = g_AnmPreloadStopRequested;
+            let savedFatal = crate::GameErrorContext::g_GameErrorContext.m_Fatal;
+
+            let plain = build_synthetic_anm();
+            let len = plain.len();
+            let mut checksum: u32 = 0;
+            for b in b"test.anm" {
+                checksum = checksum.wrapping_add(*b as u32);
+            }
+            let profile = g_PbgDecryptProfiles[(checksum % 8) as usize];
+            let mut encrypted = plain.clone();
+            crate::FileSystem::Encrypt(
+                &mut encrypted,
+                len as i32,
+                profile.xorValue,
+                profile.xorValueIncrement,
+                profile.chunkSize,
+                profile.maxBytes,
+            );
+            let mut archive = PbgArchive::new();
+            archive.m_Entries = Some(vec![
+                PbgArchiveEntry {
+                    filename: Some("test.anm".to_string()),
+                    dataOffset: 0,
+                    decompressedSize: len as u32,
+                    unconsumedMetadata: 0,
+                },
+                PbgArchiveEntry {
+                    filename: None,
+                    dataOffset: len as u32,
+                    decompressedSize: 0,
+                    unconsumedMetadata: 0,
+                },
+            ]);
+            archive.m_NumOfEntries = 1;
+            archive.m_FileAbstraction = Some(Box::new(CMemoryPbgFile {
+                m_Size: len as u32,
+                m_Current: 0,
+                m_Data: Some(encrypted),
+            }));
+            *core::ptr::addr_of_mut!(g_MainPbgArchive) = archive;
+
+            g_Direct3DDevice = null_mut();
+            g_AnmHardwareFlags = 0;
+            g_AnmPreloadStopRequested = 0;
+
+            let layout = std::alloc::Layout::new::<AnmRenderManagerView>();
+            let manager_ptr =
+                std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
+            assert!(!manager_ptr.is_null());
+            g_AnmRenderManagerView = manager_ptr;
+
+            let loaded = (*manager_ptr).LoadAnm(5, "test.anm");
+            assert!(!loaded.is_null());
+            assert_eq!((*manager_ptr).loadedAnms[5], loaded);
+            assert_eq!((*loaded).anmFileIndex, 5);
+            let loadedPath = &(*loaded).path;
+            assert_eq!(&loadedPath[..8], &b"test.anm"[..]);
+            assert_eq!(loadedPath[8], 0);
+            assert_eq!((*loaded).totalEntries, 1);
+            assert_eq!((*loaded).totalSprites, 1);
+            assert_eq!((*loaded).totalScripts, 1);
+            assert_eq!((*loaded).pendingLoadCount, 0);
+            assert!(!(*loaded).rawData.is_null());
+            assert!(!(*loaded).textures.is_null());
+            assert!(!(*loaded).sprites.is_null());
+            assert!(!(*loaded).scripts.is_null());
+
+            let entry = (*loaded).textures;
+            assert!((*entry).texture.is_null());
+            assert_eq!((*entry).bytesPerPixel, 4);
+            let sprite = (*loaded).sprites;
+            assert_eq!((*sprite).anmFileIndex, 5);
+            assert_eq!((*sprite).horizontalScale, 1.0);
+            assert_eq!((*sprite).verticalScale, 1.0);
+            assert_eq!((*sprite).sourceX, 0.0);
+            assert_eq!((*sprite).sourceRight, 32.0);
+            assert_eq!((*sprite).uStart, 0.0);
+            assert_eq!((*sprite).uEnd, 1.0);
+            assert_eq!((*sprite).vStart, 0.0);
+            assert_eq!((*sprite).vEnd, 1.0);
+            assert_eq!((*sprite).width, 32.0);
+            assert_eq!((*sprite).height, 32.0);
+            let script = *(*loaded).scripts;
+            let expectedScript =
+                ((*loaded).rawData as *const u8).add(0x94) as *mut AnmRawInstructionView;
+            assert_eq!(script, expectedScript);
+
+            // PreloadAnm returns an existing slot immediately.
+            assert_eq!((*manager_ptr).PreloadAnm(5, "ignored.anm"), loaded);
+
+            // PreloadAnm on a free slot runs the synchronous web drain.
+            let preloaded = (*manager_ptr).PreloadAnm(7, "test.anm");
+            assert!(!preloaded.is_null());
+            assert_eq!((*preloaded).pendingLoadCount, 0);
+            assert_eq!((*preloaded).totalSprites, 1);
+            (*manager_ptr).ReleaseAnm(7);
+            assert!((*manager_ptr).loadedAnms[7].is_null());
+
+            // AnmLoadedView::Release clears its owned tables.
+            let toRelease = (*manager_ptr).LoadAnm(6, "test.anm");
+            assert!(!toRelease.is_null());
+            (*toRelease).Release();
+            assert!((*toRelease).rawData.is_null());
+            assert!((*toRelease).textures.is_null());
+            assert!((*toRelease).sprites.is_null());
+            assert!((*toRelease).scripts.is_null());
+            (*manager_ptr).loadedAnms[6] = null_mut();
+            drop(Box::from_raw(toRelease));
+
+            (*manager_ptr).ReleaseAnm(5);
+            assert!((*manager_ptr).loadedAnms[5].is_null());
+
+            // ServicePreloadedAnms release branch null-guards the observed
+            // target write through the cleared slot.
+            let pending = Box::into_raw(Box::new(AnmLoadedView::new()));
+            (*pending).releasePending = 1;
+            (*manager_ptr).loadedAnms[3] = pending;
+            assert_eq!(ServicePreloadedAnms(&mut *manager_ptr), 0);
+            assert!((*manager_ptr).loadedAnms[3].is_null());
+
+            // Null-safe surface/texture helpers on an empty manager.
+            (*manager_ptr).ReleaseSurface(0);
+            (*manager_ptr).ApplyTextureAlphaBleed(null_mut());
+
+            g_AnmRenderManagerView = savedManager;
+            g_Direct3DDevice = savedDevice;
+            g_AnmHardwareFlags = savedHardware;
+            g_AnmPreloadStopRequested = savedStop;
+            crate::GameErrorContext::g_GameErrorContext.m_Fatal = savedFatal;
+            *core::ptr::addr_of_mut!(g_MainPbgArchive) = savedArchive;
             std::alloc::dealloc(manager_ptr as *mut u8, layout);
         }
     }

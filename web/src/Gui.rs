@@ -451,13 +451,8 @@ pub static mut g_GameOwner477830: *mut GameChainOwnerView = null_mut();
 // AsciiManagerView::AddSmallFormatText and AnmRenderManagerView::Draw are
 // implemented in AnmManager.rs (AnmManager.cpp port).
 
-impl EnemySoundQueueView {
-    // EnemySoundQueue.cpp: QueueSoundSample (not ported yet).
-    pub fn QueueSoundSample(&mut self, soundId: i32, sample: i32) {
-        let _ = (soundId, sample);
-        todo!("EnemySoundQueue.cpp: QueueSoundSample not ported yet")
-    }
-}
+// EnemySoundQueueView::QueueSoundSample is implemented in EnemyEclDispatcher.rs
+// (EnemyEclDispatcher.cpp port).
 
 // MainSupervisorView::SetNextGameMode is implemented in Main.rs (Main.cpp).
 

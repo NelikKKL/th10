@@ -13,11 +13,9 @@ use crate::Platform;
 use crate::{AnmManager, GameConfiguration};
 
 // GameManagerLifecycle.cpp declares this extern; the body lives in
-// GameManager.cpp and is not ported yet.
-pub fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
-    let _ = manager;
-    todo!("GameManager.cpp: GameManagerInitialize not ported yet")
-}
+// GameManager.cpp and is ported in GameManager.rs. Re-exported here so
+// existing GameManagerLifecycle::GameManagerInitialize paths keep working.
+pub use crate::GameManager::GameManagerInitialize;
 
 // Target417C70..417C7B is the actual argument-ignoring callback used as the
 // mode-thread entry.
@@ -132,7 +130,7 @@ mod tests {
             assert_eq!((*manager).m_Flags & 4, 4);
 
             // The single-threaded worker stores the entry but never runs it,
-            // so the GameManagerInitialize stub is not triggered.
+            // so GameManagerInitialize is not triggered.
             let supervisor = &*core::ptr::addr_of!(crate::Main::g_MainSupervisorView);
             assert_eq!(supervisor.modeWorker.running, 1);
             assert_eq!(supervisor.modeWorker.stopRequested, 0);

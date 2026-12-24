@@ -32,17 +32,9 @@ pub struct AnmPairDrawOwnerView {
     _opaque: [u8; 0],
 }
 
-// TODO(SpellPanel.cpp): not ported yet.
-pub unsafe extern "C" fn EnemySpellPanelUpdateCallback(state: *mut EnemyGameStateView) -> i32 {
-    let _ = state;
-    todo!("SpellPanel.cpp: EnemySpellPanelUpdateCallback not ported yet")
-}
-
-// TODO(SpellPanelDraw.cpp): not ported yet.
-pub unsafe extern "C" fn EnemySpellPanelDrawCallback(state: *mut EnemyGameStateView) -> i32 {
-    let _ = state;
-    todo!("SpellPanelDraw.cpp: EnemySpellPanelDrawCallback not ported yet")
-}
+// Real callback owners now live in SpellPanel.rs / SpellPanelDraw.rs.
+pub use crate::SpellPanel::EnemySpellPanelUpdateCallback;
+pub use crate::SpellPanelDraw::EnemySpellPanelDrawCallback;
 
 // TODO(AnmManager.cpp): not ported yet.
 pub unsafe extern "C" fn AnmPairOwnerDrawCallback(owner: *mut AnmPairDrawOwnerView) -> i32 {

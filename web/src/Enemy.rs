@@ -22,10 +22,11 @@
 //   - EnemyEclContextView::EnemyEclContextView (empty; `new()` mirrors it)
 //   - EnemyBulletPatternView::EnemyBulletPatternView (mirrored by `new()`)
 //
-// Still owned by EnemyEclDispatcher.cpp (not ported here):
-//   - EnemyRuntimeView::DispatchEclInstruction (local todo!() stub),
-//     EnemyRuntimeView::ReadIntArgument / ResolveIntArgument / ReadFloatArgument /
+// EnemyEclDispatcher.cpp members are ported in EnemyEclDispatcher.rs:
+//   - EnemyRuntimeView::DispatchEclInstruction and
+//     ReadIntArgument / ResolveIntArgument / ReadFloatArgument /
 //     ResolveFloatArgument / ReadRawIntArgument / ReadRawFloatArgument
+//   - EnemyDropItemCountsCore (re-exported at the bottom of this file)
 //
 // Dependencies:
 //   - BulletTransform.hpp -> crate::BulletTransform::BulletTransformRecordView.
@@ -1951,13 +1952,8 @@ impl Drop for EnemyEclHostBaseView {
     }
 }
 
-impl EnemyRuntimeView {
-    // EnemyEclDispatcher.cpp: EnemyRuntimeView::DispatchEclInstruction
-    // (target 0x0040E770) is not ported yet; EnemyFullObjectView forwards here.
-    pub fn DispatchEclInstruction(&mut self) -> i32 {
-        todo!("EnemyEclDispatcher.cpp: EnemyRuntimeView::DispatchEclInstruction not ported yet")
-    }
-}
+// EnemyRuntimeView::DispatchEclInstruction (target 0x0040E770) and its
+// Read*/Resolve*Argument helpers live in EnemyEclDispatcher.rs.
 
 impl EnemyFullObjectView {
     // Enemy.cpp: 0x0040D830 EnemyFullObjectView::EnemyFullObjectView
@@ -3432,14 +3428,9 @@ impl EclVmScriptDatabase {
 // Unported dependency stubs (owned by other translation units)
 // ---------------------------------------------------------------------------
 
-// TODO(EnemyEclDispatcher.cpp): EnemyDropItemCountsCore is defined there.
-pub unsafe fn EnemyDropItemCountsCore(
-    position: *const PlayerFloat3,
-    itemDropBlock: *mut i32,
-) {
-    let _ = (position, itemDropBlock);
-    todo!("EnemyEclDispatcher.cpp: EnemyDropItemCountsCore not ported yet")
-}
+// EnemyDropItemCountsCore is defined in EnemyEclDispatcher.cpp (ported in
+// EnemyEclDispatcher.rs); re-exported here for the existing caller above.
+pub use crate::EnemyEclDispatcher::EnemyDropItemCountsCore;
 
 // TODO(ProductBridge.cpp): EnemyLoadAnimationResource forwards to
 // AnmRenderManagerView::PreloadAnm in the real ProductBridge TU.

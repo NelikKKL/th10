@@ -475,16 +475,81 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
   `GameScoreStateView` методы (`DecayFaith`/`AddRank`/`ExtendFaithTimer` —
   локальные обёртки в `Player.rs`/`Enemy.rs` → перенести в владельца).
 
+### Готово (батч 10 — EnemyEclDispatcher, lasers, items, stats, replay, GameManager, ANM loader)
+
+- `EnemyEclDispatcher.rs` — `EnemyRuntimeView::DispatchEclInstruction` (опкоды
+  0x100-0x1B4), `EnemyWrapAngle`, `EnemyDropItemCounts*`, `EnemyCancelManagerView::
+  CancelAllBullets/CancelBulletPattern`, `EnemyCancelBulletRecord`,
+  `EnemyApplyBulletClear`, `EnemySoundQueueView::QueueSoundCue/Sample`,
+  `EnemySetChapter`, `EnemyWaitForEffect`, ECL-аргументные хелперы,
+  `EnemyPrepareProjection` и др. Хуки `EclVm.rs` (`ecl_host_*`,
+  `ecl_load_package`) связаны с `EnemyFullObjectView`/`EnemyEclResourceView`.
+  Остались 3 `todo!()` (`EnemySpawnCancelEffect`, `EnemyCreateCancelVm`,
+  `EnemyResolveCancelVm` — функции EnemyCancel.cpp).
+- `AnmManager.rs` — загрузчик ANM: `AnmRenderManagerView::construct_at/new`
+  (menager 7.3MB + пул + chain-регистрация), `Drop`, `AnmLoadedView::new/
+  construct_at/Release/LoadSprite`, `NormalizeAnmTextureFormat`, `ReadAnmEntries`,
+  `LoadAnm`, `PreloadAnm`, `PostloadAnmEntry`, `LoadTexture*`,
+  `ApplyTextureAlphaBleed`, `LoadSurface`/`PreloadSurface`/`ReleaseSurface`,
+  `CopySurfaceToBackbuffer*`, `CaptureToTexture/Surface`, `DrawTextLeft/Right/
+  Centered/Inner`, `ServicePreloadedAnms` (свободная функция; вызов в
+  `SupervisorModes` обновлён, заглушка удалена). D3DX-текстуры —
+  `TODO(Renderer)`-заглушки.
+- `EnemyLaser.rs`, `EnemyLaserLine.rs`, `EnemyLaserType1.rs`,
+  `EnemyLaserManager.rs`, `EnemyLaserPatternCancel.rs`,
+  `EnemyLaserUpdateList.rs`, `LaserInitialize.rs`, `LaserLine.rs`,
+  `LaserLinePoint.rs`, `LaserScript.rs`, `LaserClear.rs`, `LaserType1.rs`,
+  `LaserType1Clear.rs` (в `LaserLine.rs` — реальный `CheckLaserContact` через
+  trait `PlayerLaserContact`; заглушка в `Player.rs` — кандидат на удаление).
+- `ItemManager.rs` (`ItemManagerView`, `Spawn/OnUpdate/Draw/ConvertPowerItems`,
+  `GameCreateItemManager`, `GameScoreStateView::{AddFaith,DecayFaith,SetFaith,
+  SetTimerCurrent,AddRank,ExtendFaithTimer,AddPower}`), `ItemManagerUpdate.rs`
+  (главный цикл предметов; `ScriptViewerPopupOwnerView::EmitValuePopup` — todo),
+  `ItemPowerDisplay.rs` (`UpdatePowerDisplay`).
+- `SpellPanel.rs`/`SpellPanelDraw.rs` (`EnemyGameStateView::{UpdateSpellPanel,
+  DrawPanelVms,StartSpell}`, коллбэки), `GameStatistics.rs` + `Load` +
+  `RankCount` + `RecordDefaults`, `GameUiVmInterrupts.rs`,
+  `PlayerCollision.rs`, `PlayerHudStartSpell.rs`, `PlayerShotTracking.rs`.
+- `ReplayManager.rs` — полный `ReplayManager.cpp` (+ `ReplayStageHelpers.rs`,
+  `ReplayStageRestore.rs`): запись/воспроизведение/сохранение/загрузка (round-trip
+  тест через VFS), USER-блоки, цепочки; `localtime` для строки Date — чистая
+  UTC-конверсия.
+- `GameManager.rs` — полный `GameManager.cpp` (`OnUpdate`/`OnDraw`/
+  `GameManagerInitialize`/`GameManagerCleanup`, стадии/цепи/владельцы;
+  FrontEnd/Sound-вызовы — заглушки); `GameObjectReset.rs` — `GameClearLinkedObjects`.
+- `SupervisorModes.rs` — `ServicePreloadedAnms` переведён на реальную функцию
+  `AnmManager::ServicePreloadedAnms`; `GameManagerLifecycle.rs` — реэкспорт
+  `GameManagerInitialize`.
+- Проверка: `python check_rust_online.py --test` → exit=0 (библиотека+тесты,
+  ~62k строк). `check_rust_online.py` теперь ретраит HTTP 429 от Godbolt.
+
+### Осталось консолидировать (после батча 10)
+
+- `Player.rs`: удалить/делегировать заглушки `CheckLaserContact`/
+  `PlayerEnemyEffectWaitApplyPatternCancel` на реальные реализации из
+  `LaserLine.rs`/`EnemyLaserPatternCancel.rs`; свести `Player`/`PlayerFloat3`/
+  `g_Player` к `Player.rs` (убрать placeholder из `BulletManager.rs`/`Gui.rs`).
+- `EnemyEclDispatcher.rs`: 3 `todo!()` (`EnemySpawnCancelEffect`/
+  `EnemyCreateCancelVm`/`EnemyResolveCancelVm`) — их тела в `ProductBridge.cpp`
+  (порт в батче 12).
+- `Gui.rs`: `g_GameAnimationSlots` placeholder vs `GameManager.rs`/`StageLifecycle`
+  реальные владельцы; `EnemyEffectWaitManager` полный layout (с `cancelPosition`)
+  из `EnemyLaserPatternCancel.rs` vs частичный в `Gui.rs`.
+- `GameStartupRuntime.rs`/`StageLifecycle.rs`: trait-стабы `SetupVertexBuffer`/
+  `PreloadAnm` (затенены реальными/удалить).
+- `GameUiVmInterrupts`/`ItemManagerUpdate`: `ScriptViewerPopupOwnerView::EmitValuePopup`
+  — ждёт `ScriptViewer.cpp`.
+
 ### Следующие шаги
 
-1. Батч 10 (core/gameplay): `EnemyEclDispatcher.cpp` (107KB), `GameManager.cpp`,
-   `EnemyLaser*`, `Laser*`, `ItemManager*`, `SpellPanel*`, `GameStatistics*`,
-   `GameUiVmInterrupts.cpp`, `ReplayManager.cpp` + `ReplayStage*`,
-   `GameObjectReset.cpp`, `EnemyCancel` тела, загрузка ANM в `AnmManager.cpp`.
-2. Батч 11 (ui): `FrontEnd.hpp`/`FrontEnd.cpp` (211KB — по частям),
-   `ScriptViewer*`, `ResultMenu*`, `Ending.cpp`, остаток `Gui.cpp`/`Hint.cpp`.
-3. Звук: `Sound.hpp`/`Sound.cpp`/`Midi.hpp`/`Midi.cpp`/`ZWave` → WebAudio.
-4. Позже: `Renderer.rs` (WebGL2 вместо D3D9-шимов), `web_tick`-цикл и
+1. Батч 11 (ui): `FrontEnd.hpp` + `FrontEndLaunch.cpp` + `FrontEndLifecycle.cpp`
+   (и `FrontEnd.cpp` 211KB — крупными частями), `ScriptViewer*`
+   (`ScriptViewer.hpp/cpp`, `BombCreate/Emit`, `Lifecycle`, `NullableDelete`,
+   `Owners`, `PopupCreate`, `Worker`), `ResultMenuCleanup/Lifecycle`,
+   `Ending.hpp/cpp`, остаток `Gui.cpp` (110KB) и `Hint.cpp`.
+2. Батч 12 (core/audio): `ProductBridge.cpp`, `Sound.hpp/cpp`, `Midi.hpp/cpp`,
+   `ZWave.cpp` → WebAudio, `DecomphelpLeafAccessors.cpp` (сгенерированный).
+3. Затем: `Renderer.rs` (WebGL2 вместо D3D9-шимов), `web_tick`-цикл и
    подключение `WinMain`, загрузка `th10.dat` + ресурсы, шрифты/спрайты,
    проверка на реальных данных.
 
@@ -507,9 +572,12 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
 - [x] MainDebugRecords, GameEffectUpdate
 - [~] Main (`Main.hpp` + `Main.cpp`; Win32/D3D-заглушки, реальный рендер позже)
 - [x] MainConfiguration
-- [~] GameManager (структура/глобал; `GameManager.cpp` ещё нет)
+- [~] GameManager (`GameManager.hpp` + `GameManager.cpp`; FrontEnd/Sound-хуки —
+      заглушки)
+- [x] GameObjectReset
 - [~] GameManagerLifecycle (конструктор/`StartModeThread`/`GameManagerCreate`;
-      `GameManagerInitialize` — заглушка)
+      `GameManagerInitialize` → `GameManager.rs`)
+- [~] GameUlVmInterrupts (полностью; см. ниже)
 - [~] ScriptViewerWorker (заголовок/конструктор; `.cpp` позже)
 - [~] GameScoreState (типы/глобалы; методы поведения позже)
 - [~] EnemySoundQueue (структура; методы очереди позже)
@@ -517,17 +585,15 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
       InputDirectInputInit, ReplayChain, ReplayHeaderStamp
 - [~] Startup (типы + функции; часть звука/потоков — заглушки)
 - [~] GameStartupRuntime (часть зависимостей — заглушки)
-- [~] ReplayManager (только типы из `.hpp`; `.cpp` позже)
-- [ ] ProductBridge, GameObjectReset
+- [x] ReplayManager (`.hpp`+`.cpp`+`ReplayStageHelpers`+`ReplayStageRestore`)
+- [ ] ProductBridge (включая `EnemySpawnCancelEffect`/`EnemyCreateCancelVm`/
+      `EnemyResolveCancelVm`)
 
 ### ANM, рендер, текст, аудио
 
-- [~] AnmManager (типы/inline + `.cpp`: таймеры/интерполяции/списки/FindVm/
-      MarkVmForDeletion/AllocateVm/AddVmVariant/Update*Vms/RemoveVm/SetSprite/
-      SetAndExecuteScript*/ExecuteScript/CreateVm*/draw-путь/SetupVertexBuffer/
-      AsciiManagerView/PulsingRadialTrail; осталась загрузка ANM
-      (`ReadAnmEntries`/`LoadAnm`/`PreloadAnm`/`ReleaseAnm`/`*Surface`,
-      конструкторы AnmRenderManagerView/AnmLoadedView))
+- [~] AnmManager (`.cpp` полностью: VM/списки/интерполяции/ExecuteScript/draw/
+      AsciiManager/загрузчик ANM/Surface/Text-Draw; D3DX-текстуры —
+      `TODO(Renderer)`-заглушки)
 - [x] AnmVmId (`.hpp` + `.cpp` полностью)
 - [x] AnmInt3Scale (`Mul<f32>` для `AnmInt3View`)
 - [~] AnmLoadedStartScript, AnmVmCreate, AnmVmStartScript
@@ -545,18 +611,17 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
       EnemyMotion, EnemyPrimaryResources, ItemResources
 - [x] BulletTransform, BulletManager (`.hpp`+тела `.cpp`), BulletPoolCreation,
       BulletRuntime, BulletDraw, BulletLifecycle, BulletCancelArea
-- [~] EclVm (`.hpp` + `.cpp` полностью; виртуальные хуки `ecl_host_*`/
-      `ecl_load_package` ещё заглушки — связать с Enemy.rs)
-- [~] Enemy (`Enemy.hpp` + `Enemy.cpp`; `EnemyEclDispatcher.cpp` позже)
+- [x] EclVm (`.hpp` + `.cpp`; хуки `ecl_host_*`/`ecl_load_package` связаны с Enemy)
+- [~] Enemy (`Enemy.hpp` + `Enemy.cpp`; `EnemyEclDispatcher.cpp` → портирован в
+      `EnemyEclDispatcher.rs`, 3 cancel-функции ждут ProductBridge)
 - [~] Player (`Player.hpp` + `Player.cpp`; `g_Player`/`PlayerFloat3` свести к Player.rs)
-- [~] EnemyGameState, EnemyCancel, ItemPowerDisplay (типы/заглушки; `.cpp` позже)
-- [~] ReplayManager (типы `.hpp`; `.cpp` позже)
-- [ ] EnemyEclDispatcher, EnemyLaser, EnemyLaserLine, EnemyLaserManager,
-      EnemyLaserPatternCancel, EnemyLaserType1, EnemyLaserUpdateList,
-      ItemManager, ItemManagerUpdate, LaserClear, LaserInitialize, LaserLine,
-      LaserLinePoint, LaserScript, LaserType1, LaserType1Clear,
-      PlayerCollision, PlayerHudStartSpell, PlayerShotTracking, SpellPanel, SpellPanelDraw,
-      GameStatistics, GameStatisticsLoad, GameStatisticsRankCount,
+- [~] EnemyGameState; [~] EnemyCancel (3 функции в ProductBridge); [x] ItemPowerDisplay
+- [x] EnemyPrimaryResources, ItemResources
+- [x] EnemyLaser, EnemyLaserLine, EnemyLaserManager, EnemyLaserPatternCancel,
+      EnemyLaserType1, EnemyLaserUpdateList, LaserClear, LaserInitialize,
+      LaserLine, LaserLinePoint, LaserScript, LaserType1, LaserType1Clear
+- [x] ItemManager, ItemManagerUpdate (кроме `EmitValuePopup`), SpellPanel,
+      SpellPanelDraw, GameStatistics, GameStatisticsLoad, GameStatisticsRankCount,
       GameStatisticsRecordDefaults, GameUiVmInterrupts,
       ReplayStageHelpers, ReplayStageRestore
 

@@ -13,6 +13,8 @@ Usage:
 
 import json
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -94,9 +96,24 @@ def compile_online(source, extra_args):
         headers={"Accept": "application/json", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=180) as response:
-        result = json.load(response)
-    return compiler_id, result
+    # Godbolt rate-limits bursts (HTTP 429), e.g. when several agents run the
+    # check at once. Retry with backoff instead of failing immediately.
+    delay = 15
+    for attempt in range(10):
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                result = json.load(response)
+            return compiler_id, result
+        except urllib.error.HTTPError as error:
+            if error.code == 429 and attempt < 9:
+                print(
+                    f"godbolt rate-limited (429); retrying in {delay}s...",
+                    file=sys.stderr,
+                )
+                time.sleep(delay)
+                delay = min(delay * 2, 120)
+                continue
+            raise
 
 
 def print_diagnostics(result):

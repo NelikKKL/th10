@@ -1,8 +1,8 @@
 // Port of ItemPowerDisplay.hpp (view type, UpdatePowerDisplay declaration and
 // global pointer).
 //
-// ItemPowerDisplayOwnerView::UpdatePowerDisplay is implemented in
-// ItemPowerDisplay.cpp and is kept here as a todo!() stub in this batch.
+// ItemPowerDisplayOwnerView::UpdatePowerDisplay is defined in ItemManager.cpp;
+// its body is implemented below.
 
 use core::ptr::null_mut;
 
@@ -22,10 +22,20 @@ pub struct ItemPowerDisplayOwnerView {
 }
 
 impl ItemPowerDisplayOwnerView {
-    // Implemented in ItemPowerDisplay.cpp (not ported yet).
+    // Target 0x4054B0 (defined in ItemManager.cpp): binds sprites for the
+    // integer and two fractional power digits. The intervening VM is not
+    // changed by this helper.
     pub fn UpdatePowerDisplay(&mut self, value: i32, percent: i32) {
-        let _ = (value, percent);
-        todo!("ItemPowerDisplay.cpp: ItemPowerDisplayOwnerView::UpdatePowerDisplay not ported yet")
+        unsafe {
+            let anm = self.frontAnm;
+            if anm.is_null() {
+                return;
+            }
+            let vms = self.powerVms.as_mut_ptr();
+            (*anm).SetSprite(vms.add(0), value + 8);
+            (*anm).SetSprite(vms.add(2), percent / 10 + 8);
+            (*anm).SetSprite(vms.add(3), percent % 10 + 8);
+        }
     }
 }
 
