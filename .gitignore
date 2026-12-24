@@ -1,0 +1,22 @@
+# Rust build outputs
+/web/target/
+/web/www/pkg/
+/web/Cargo.lock
+
+# Local game data (never commit)
+/web/www/data/
+*.dat
+*.ecl
+*.anm
+*.msg
+*.std
+*.sht
+*.bgm
+*.wav
+*.mid
+*.exe
+*.pbg
+
+# Local logs / scratch
+*.log
+.analysis/

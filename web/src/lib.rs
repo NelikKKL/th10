@@ -1,0 +1,41 @@
+#![allow(
+    non_snake_case,
+    non_upper_case_globals,
+    non_camel_case_types,
+    dead_code,
+    unused_variables,
+    unused_mut,
+    unused_imports,
+    unused_parens,
+    unused_assignments,
+    static_mut_refs,
+    clippy::all
+)]
+
+// Core / platform
+pub mod Platform;
+pub mod WebBridge;
+pub mod FileSystemPathSuffix;
+pub mod LegacyWindowsVersion;
+pub mod ProcessLaunch;
+pub mod GameKeyboardReset;
+pub mod InputPolling;
+pub mod InputKeyboardSnapshot;
+pub mod InputWinmmJoystickCapabilities;
+
+// Compression and archive/image file support
+pub mod Decompress;
+pub mod Lzss;
+pub mod PbgFile;
+pub mod ResFile;
+pub mod PbgArchive;
+pub mod ArchiveOrDiskPath;
+pub mod FileSystem;
+
+// RNG / state / configuration
+pub mod Rng;
+pub mod RandomMath;
+pub mod RandomAdvance;
+pub mod InputState;
+pub mod GameConfiguration;
+pub mod GameErrorContext;

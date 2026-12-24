@@ -1,0 +1,276 @@
+# TH10 → Rust/Web — единый рабочий документ
+
+Это единственный рабочий документ проекта. Здесь цель, правила порта, архитектура,
+статус, очередь работ и инструкции для sub-агентов. Обновлять при каждом важном шаге.
+
+## Цель и границы
+
+- Исходник: `D:\opencode\th10\th10-main` (реконструкция TH10 v1.00a на C++).
+  Читаем его только как эталон поведения и имён. Ничего в исходнике не меняем.
+- Результат: Rust-порт для браузера (WebAssembly) в этом каталоге
+  `D:\opencode\th10\th10-web`.
+- Игровые данные (включая `th10.dat`) в репозиторий не коммитим. Пользователь
+  подгружает свою легальную копию в браузере или кладёт рядом с `web/www` в
+  `data/` (см. ниже).
+- Сборка только в GitHub Actions. На локальный компьютер ничего не ставим:
+  ни Rust, ни Node, ни wasm-pack. Локальные Python/Git допустимы для мелких
+  вспомогательных операций, но не для сборки.
+
+## Каталоги
+
+```
+th10-web/
+  PORTING.md                 этот документ
+  .github/workflows/build.yml сборка/тест/артефакт в GitHub Actions
+  .opencode/agents/*.md      sub-агенты-переписчики
+  web/                       ВЕСЬ наш веб-код
+    Cargo.toml               Rust crate (cdylib для wasm)
+    src/*.rs                 порт C++ файлов + наши web-слои
+    www/index.html, app.js   загрузочная страница
+    www/th10Platform.js      JS-мост (время, лог, VFS-события)
+    www/pkg/                 результат wasm-pack (генерируется в CI, не коммитить)
+```
+
+## Правила порта (обязательны для всех агентов)
+
+1. **Имена сохраняем.** `Foo.cpp` + `Foo.hpp` (и `Foo.inl`) → один `web/src/Foo.rs`.
+   Одиночный `Bar.cpp` или `Bar.hpp` → `web/src/Bar.rs` с тем же базовым именем.
+   Имена типов, полей, функций, глобальных переменных сохраняем как в C++.
+   Crate-wide разрешены `non_snake_case`, `non_upper_case_globals`,
+   `non_camel_case_types` — это нормально.
+2. **Пространства имён C++** (`th10::`, `ReplayFile::`, `FileSystem::`) в Rust
+   раскладываем так: либо `impl`/модуль с тем же именем, либо функции верхнего
+   уровня файла (например `Lzss::AddString` → `crate::Lzss::AddString`).
+   Имя сущности при этом не меняем. Статические методы класса, ставшие
+   функциями модуля, вызываются как `crate::Lzss::InitTree(...)`.
+3. **Типы:** `int` → `i32`, `unsigned int`/`DWORD` → `u32`, `short` → `i16`,
+   `unsigned short` → `u16`, `unsigned char`/`BYTE`/`u8` → `u8`,
+   `signed char` → `i8`, `float` → `f32`, `double` → `f64`, `bool` → `bool`.
+   Размерные typedef-проверки `typedef char ...[(...)?1:-1]` и `offsetof`
+   не переносим: для web-порта важна логика, а не побайтовый layout x86.
+   Порядок и имена полей структур сохраняем; `#[repr(C)]` ставим там, где это
+   помогает соответствию или сериализации.
+4. **Win32/DirectX не тащим в игровые модули.** Все вызовы ОС/графики идут через
+   `Platform.rs` (VFS, файлы, критические секции, время, лог, ресурсы) и через
+   будущие `Renderer.rs`/`Audio.rs`. Если файл использует Win32 API, сначала
+   добавь нужный shim в `Platform.rs`, затем переводи файл.
+5. **Память:** вместо `malloc/free` и сырых указателей — `Vec`, `Option`,
+   индексы/`Box`. Глобальные буферы/массивы допускаются как `static mut` с
+   `unsafe` (crate уже разрешает `static_mut_refs`), но без ссылок, живущих
+   через вызовы с рекурсией/перезаписью. Никаких `transmute` сырых байтов
+   без необходимости.
+6. **Строки:** пути и ASCII-имена — `&str`/`String`. Тексты игры в Shift-JIS
+   и бинарные данные — байты (`Vec<u8>`/`&[u8]`); не портим кодировку
+   преобразованием в UTF-8 «наугад».
+7. **Вариативные функции** (`Log(fmt, ...)`, `AddSmallFormatText`) в Rust
+   получают готовую строку/аргументы (`&str`, `format!(...)`), имя метода
+   сохраняем. Возврат указателя на строку-формат можно не сохранять, если
+   вызывающие его игнорируют.
+8. **Биты и переполнения** (`u32`/`u16` wrap, `static_cast` и т.п.) повторяем
+   осознанно: `wrapping_add/sub/mul`, `as`. Не меняем логику на «более
+   красивую», если в комментарии исходника сказано, что особенность важна для
+   поведения (например repeat-flags, Decrypt/Encrypt, LZSS).
+9. **Один файл = один модуль.** После создания `web/src/Foo.rs` обязательно
+   добавить `pub mod Foo;` в `web/src/lib.rs` (если модуль ещё не подключён).
+10. **Не коммитить** `web/target/`, `web/www/pkg/`, бинарники игры, `th10.dat`.
+11. Каждый агент после работы обновляет раздел «Статус» в этом файле (кратко:
+    какие файлы готовы, что осталось/заблокировано) и сообщает результат
+    родителю. Не переписывай чужие файлы без необходимости.
+
+## Архитектура web-версии
+
+- `web/` — Rust-крейт `th10-web`, собирается в wasm (`wasm-bindgen`,
+  `--target web`). Crate-type: `cdylib` + `rlib` (чтобы `cargo test` шёл нативно).
+- `Platform.rs` — наш слой совместимости:
+  - виртуальная файловая система `VFS` (`HashMap` имя→байты), которую JS
+    наполняет через `web_register_file` / `web_register_resource`;
+  - Win32-совместимые shim'ы (`CreateFileA`, `ReadFile`, `WriteFile`,
+    `CloseHandle`, `SetFilePointer`, `GetFileSize`, `DeleteFileA`,
+    `GetModuleFileNameA`, `FormatMessageA`, `GetLastError`);
+  - заглушки критических секций (wasm однопоточный), время, лог, message box.
+- `PbgArchive.rs` читает `th10.dat` (PBG-архив) из VFS; `FileSystem.rs` —
+  доступ к архиву/диску, шифрование replay/конфигов.
+- `WebBridge.rs` — тонкие `#[wasm_bindgen]` экспортные функции для JS.
+  Это единственное место, где живут wasm-экспорты. Игровые модули его не знают.
+- Рендер: D3D9-вызовы из `AnmManager`/`D3d9View`/`StageDraw` будут заменены
+  на `Renderer.rs` (WebGL2 через JS-мост или `web-sys`, решим при порте ANM).
+  Пока рисуем/логируем через JS.
+- Звук: `Sound`/`Midi` → `Audio.rs` на WebAudio (позже).
+- Ввод: `Input*` → `Platform.rs` + JS-события клавиатуры/геймпада.
+- Потоки/воркеры (`ScriptViewerWorker`, поток загрузки) в wasm однопоточные:
+  эмулируем состоянием/очередью, без `std::thread`.
+- Игровой цикл: JS `requestAnimationFrame` вызывает экспорт `web_tick(dt)` (когда
+  появится Main/Loop); сейчас JS просто загружает архив и показывает содержимое.
+
+### Загрузка данных
+
+`web/www/app.js`:
+1. Пользователь выбирает файл `th10.dat` (input type=file) — байты читаются в
+   `Uint8Array`, вызывается `web_register_file("th10.dat", bytes)`.
+2. Вызывается `web_load_main_archive("th10.dat")` — Rust парсит PBG-архив.
+3. Показывается число записей/размеры (`web_list_archive_entries()`), можно
+   прочитать запись (`web_read_archive_entry(name)`).
+
+Позже сюда добавится загрузка отдельных ресурсов (`th10.exe`-ресурсы, шрифты,
+bgm) через `web_register_resource`/VFS.
+
+## Сборка (GitHub Actions)
+
+`.github/workflows/build.yml`:
+- job `check-and-test`: `cargo check` нативно, `cargo test` нативно,
+  `cargo check --target wasm32-unknown-unknown`.
+- job `build-web`: `wasm-pack build --release --target web --out-dir www/pkg`
+  из каталога `web/`, загрузка артефакта `th10-web` (каталог `web/www`) через
+  `actions/upload-artifact@v4`.
+
+Локально ничего не устанавливаем. Чтобы посмотреть результат: скачать артефакт
+`th10-web` из Actions, распаковать и из каталога `web/www` запустить
+`python -m http.server 8080` (Python уже есть), открыть `http://localhost:8080`.
+Для публикации на GitHub Pages позже можно добавить deploy-job (сейчас не
+включён, чтобы не требовать настройки Pages).
+
+## Sub-агенты
+
+Определения лежат в `.opencode/agents/`. Запускать через `subagent` с
+подходящим агентом и конкретным заданием (список файлов + что именно сделать):
+
+- `porter-core` — ядро/платформа: `Platform`, файлы, архивы, сжатие, RNG,
+  конфигурация, ввод, Main/Startup/GameManager, звук/рендер-платформа.
+- `porter-anm` — ANM-движок, рендер-структуры, шейпы/скрипты ANM, текст,
+  переходы, StageDraw/StageScript.
+- `porter-gameplay` — ECL VM, Enemy*, Bullet*, Laser*, Player*, Item*,
+  Chain, SpellPanel, статистика.
+- `porter-ui` — FrontEnd*, Gui*, Hint*, ScriptViewer*, ResultMenu*, Ending,
+  SptTest, VmIdInterrupt.
+- `porter-audit` — проверка уже переведённых файлов на компилируемость
+  (типы, заимствования, `static mut`, отсутствующие импорты) без компилятора,
+  правки только по согласованию/мелкие исправления.
+
+Правило для sub-агента: сначала прочитать `PORTING.md`, затем исходные
+`.cpp`/`.hpp` из `D:\opencode\th10\th10-main\src`, затем писать `.rs` в
+`web/src`. Не добавлять зависимости без нужды; не трогать игровые данные.
+
+## Текущий статус
+
+### Готово (батч 1 — каркас + фундамент)
+
+- Каркас проекта, `PORTING.md`, workflow, web-оболочка (`web/www`), sub-агенты.
+- `Platform.rs` — VFS, Win32 file shims, время/лог, ресурсы, критические секции.
+- `Decompress.rs` — `DecompressData`, `g_DecompressionRing`.
+- `Lzss.rs` — `CompressData`, `Lzss` tree-функции, `g_LzssTree`.
+- `PbgFile.rs` — `IPbgFile`, `CPbgFile`, режимы.
+- `ResFile.rs` — `CMemoryPbgFile`, `CWin32ResourcePbgFile`.
+- `PbgArchive.rs` — `PbgArchive` (Load, ParseHeader, AllocEntries,
+  ReadDecompressEntry, FindEntry, Release), профили расшифровки,
+  глобальные `g_PbgArchives[20]`, `g_MainPbgArchive`, `g_PbgArchiveCount`.
+- `ArchiveOrDiskPath.rs` — выбор архива/диска, чтение/размер.
+- `FileSystem.rs` — `FileSystem::*` (OpenFile, CheckIfFileAlreadyExists,
+  WriteFile, LoadArchive, Decrypt, Encrypt, OpenWriteFile, WriteToOpenFile,
+  CloseWriteFile), `ReplayFile::*`.
+- `Rng.rs`, `RandomMath.rs`, `RandomAdvance.rs` — RNG и глобальные `g_RngView`,
+  `g_AlternateRngView`.
+- `InputState.rs` — `FrontEndInputView`, `UpdateDebugRepeat`, `IsActiveInline`;
+  `IsRepeated` будет добавлен в `FrontEnd.rs` (там его исходное определение).
+- `GameConfiguration.rs` — `GameConfigurationView` + `ResetDefaults`
+  (тело из `GameManagerLifecycle.cpp` перенесено сюда осознанно, чтобы не
+  тащить весь lifecycle; при порте `GameManagerLifecycle.rs` не дублировать).
+- `GameErrorContext.rs` — `GameErrorContext` (Log/Fatal/Flush/ResetBuffer).
+- `WebBridge.rs` — экспорт `web_init`, `web_register_file`,
+  `web_register_resource`, `web_load_main_archive`, `web_list_archive_entries`,
+  `web_read_archive_entry`.
+- `web/www/index.html`, `app.js`, `th10Platform.js`, `style.css`.
+- Rust-тесты: LZSS compress/decompress round-trip, RNG, конфиг,
+  decrypt/encrypt round-trip (в файлах модулей).
+
+### Готово (батч 2 — core: платформенные shim'ы и ввод, частично)
+
+- `FileSystemPathSuffix.rs` — `ArchiveEntrySuffix`.
+- `LegacyWindowsVersion.rs` — `DetectLegacyWindowsVersion`; в `Platform.rs`
+  добавлены `OSVERSIONINFOA`/`GetVersionExA` (web: NT 10.0, platform 2).
+- `ProcessLaunch.rs` — `LaunchProcessWithOptionalWait`; в `Platform.rs` —
+  `STARTUPINFOA`/`PROCESS_INFORMATION`/`CreateProcessA`/`GetExitCodeProcess`
+  (на web возвращают ошибку, процесс не запускается).
+- `GameKeyboardReset.rs` — `ClearKeyboardHighBits`; в `Platform.rs` — буфер
+  клавиатуры (`GetKeyboardState`/`SetKeyboardState`/`set_key_state`), в
+  `WebBridge.rs` — экспорт `web_set_key_state`/`web_clear_keyboard_state`.
+- `InputPolling.rs`, `InputKeyboardSnapshot.rs`,
+  `InputWinmmJoystickCapabilities.rs` — `InputBindingSetView` (массив
+  привязок + синхронизация binding 0 с `g_FrontEndInput`), `PollInputFrame`,
+  `MergeJoystickInput`, `FrontEndGetControllerState`,
+  `InputKeyboardSnapshotView::ReadKeyboardState`,
+  `InputReadWinmmJoystickCapabilities`; в `Platform.rs` — заглушки
+  `joyGetPosEx`/`joyGetDevCapsA` (WinMM-джойстик в браузере не найден).
+- Rust-тесты для `ArchiveEntrySuffix`, `DetectLegacyWindowsVersion`,
+  `LaunchProcessWithOptionalWait`, `ClearKeyboardHighBits`, `PollInputFrame`
+  (пустой ввод, pressed/released/repeat, синхронизация с `g_FrontEndInput`)
+  и `ReadKeyboardState`.
+
+### Следующие шаги
+
+1. Проверить сборку в GitHub Actions после первого push; исправить ошибки
+   компиляции, если будут.
+2. Батч 3 (porter-anm): `D3d9View.hpp` → `D3d9View.rs`, `AnmManager.hpp` →
+   `AnmManager.rs` (структуры/типы/enum/inline), затем `AnmVmId`,
+   `AnmManager.cpp` по частям (VM init/update/draw), `Renderer`.
+3. Батч 4 (porter-core): `Main.hpp`/`Main.cpp` (структуры и Platform-зависимости),
+   `Startup*`, `GameManager*`, `MainConfiguration`, `GameStartupRuntime`/
+   `GameStartupVersion` по мере готовности зависимостей.
+4. Батч 5 (porter-gameplay): `EclVm`, `Enemy`, `Bullet`, `Player`, `Chain`.
+5. Батч 6 (porter-ui): `FrontEnd`, `Gui`, `Hint`, `ScriptViewer`, `ResultMenu`.
+6. Позже: `Sound`/`Midi` → WebAudio, `D3d9View` → WebGL2, полный игровой цикл,
+   загрузка `th10.dat`, шрифты/спрайты, проверка на реальных данных.
+
+## Карта исходных файлов (147 базовых имён)
+
+Статусы: `[x]` портирован, `[~]` частично/каркас, `[ ]` ещё нет.
+(Обновлять по мере работы; список сгенерирован из `th10-main/src`.)
+
+### Ядро, платформа, ввод, конфиг
+
+- [x] Decompress, Lzss, PbgFile, ResFile, PbgArchive, ArchiveOrDiskPath, FileSystem
+- [x] Rng, RandomMath, RandomAdvance, InputState, GameConfiguration,
+      GameErrorContext
+- [x] FileSystemPathSuffix, LegacyWindowsVersion, ProcessLaunch,
+      GameKeyboardReset, InputPolling, InputKeyboardSnapshot,
+      InputWinmmJoystickCapabilities
+- [ ] Main, MainConfiguration, MainDebugRecords, MainLifecycle, MainViewport,
+      D3d9View, ProductBridge, Startup, StartupNullableDelete, SupervisorModes,
+      GameManager, GameManagerLifecycle, GameStartupRuntime, GameStartupVersion,
+      GameObjectReset, GameEffectUpdate, GameStageDescriptor, GameScoreState,
+      InputDirectInputDeviceEnum, InputDirectInputInit, InputDirectInputRange,
+      ReplayChain, ReplayHeaderStamp, ReplayTimingSource
+
+### ANM, рендер, текст, аудио
+
+- [ ] AnmManager, AnmVmId, AnmDrawCallbacks, AnmInt3Scale, AnmLoadedStartScript,
+      AnmRectangle, AnmSpecialVmCreate, AnmVmCreate, AnmVmInitialize,
+      AnmVmStartScript, AnmVmVertexBuffer, DecomphelpLeafAccessors,
+      DecomphelpLeafTypes, StageAnimationSlots, StageCameraDefaults, StageDraw,
+      StageLifecycle, StageScript, TextBufferInvertAlpha, TextFontRelease,
+      TextRenderer, TextSurfaceComposite, TransitionEffect, Sound, SoundFormat,
+      Midi, ZWave
+
+### ECL, геймплей, статистика, replay
+
+- [ ] EclVm, EclWorldAnchor, Enemy, EnemyCallback, EnemyCancel,
+      EnemyEclDispatcher, EnemyGameState, EnemyGameStateLifecycle, EnemyLaser,
+      EnemyLaserLine, EnemyLaserManager, EnemyLaserPatternCancel,
+      EnemyLaserType1, EnemyLaserUpdateList, EnemyMotion, EnemyPrimaryResources,
+      EnemySoundQueue, BulletCancelArea, BulletDraw, BulletLifecycle,
+      BulletManager, BulletPoolCreation, BulletRuntime, BulletTransform, Chain,
+      ItemManager, ItemManagerUpdate, ItemPowerDisplay, ItemResources,
+      LaserClear, LaserInitialize, LaserLine, LaserLinePoint, LaserScript,
+      LaserType1, LaserType1Clear, Player, PlayerCollision,
+      PlayerHudStartSpell, PlayerShotTracking, SpellPanel, SpellPanelDraw,
+      GameStatistics, GameStatisticsLoad, GameStatisticsRankCount,
+      GameStatisticsRecordDefaults, GameUiVmInterrupts, ReplayManager,
+      ReplayStageHelpers, ReplayStageRestore
+
+### UI, фронтенд, меню, концовки
+
+- [ ] FrontEnd, FrontEndLaunch, FrontEndLifecycle, Gui, GuiDraw, GuiMessage,
+      GuiMessageLeaves, GuiScore, GuiScoreDisplay, GuiSpellNotice, Hint,
+      HintLoad, ScriptViewer, ScriptViewerBombCreate, ScriptViewerBombEmit,
+      ScriptViewerLifecycle, ScriptViewerNullableDelete, ScriptViewerOwners,
+      ScriptViewerPopupCreate, ScriptViewerWorker, ResultMenu,
+      ResultMenuCleanup, ResultMenuLifecycle, Ending, SptTest, VmIdInterrupt

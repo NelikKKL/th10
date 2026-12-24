@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TH10 → Rust/Web</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./th10Platform.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>東方風神録 — Rust/Web порт</h1>
+      <p class="hint">
+        Загрузите свою легальную копию <code>th10.dat</code>. Файл остаётся в
+        памяти браузера и никуда не отправляется.
+      </p>
+
+      <section class="panel">
+        <input id="archive-file" type="file" accept=".dat,.pbg" />
+        <div id="status" class="status">Инициализация wasm…</div>
+      </section>
+
+      <section id="archive-panel" class="panel hidden">
+        <h2>Архив</h2>
+        <div id="archive-summary" class="summary"></div>
+        <div class="entry-tools">
+          <input id="entry-name" type="text" placeholder="имя записи" />
+          <button id="read-entry">Прочитать запись</button>
+        </div>
+        <pre id="entry-preview" class="preview"></pre>
+        <div class="entries-wrap">
+          <table>
+            <thead>
+              <tr><th>Имя</th><th>Размер</th></tr>
+            </thead>
+            <tbody id="entries-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
