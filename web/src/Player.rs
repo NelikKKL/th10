@@ -963,15 +963,18 @@ pub unsafe fn ResultMenuOpenGameOver(menu: *mut ResultMenuView) {
     todo!("ResultMenu.cpp: ResultMenuOpenGameOver not ported yet")
 }
 
-// TODO(EnemyLaser.cpp: EnemyEffectWaitManager::ApplyPatternCancel)
+// EnemyLaser.cpp: EnemyEffectWaitManager::ApplyPatternCancel (real body in
+// EnemyLaserPatternCancel.rs).
 pub unsafe fn PlayerEnemyEffectWaitApplyPatternCancel(
     manager: *mut EnemyEffectWaitManager,
     position: *const PlayerFloat3,
     radius: f32,
     mode: i32,
 ) -> u32 {
-    let _ = (manager, position, radius, mode);
-    todo!("EnemyLaser.cpp: EnemyEffectWaitManager::ApplyPatternCancel not ported yet")
+    if manager.is_null() {
+        return 0;
+    }
+    (*manager).ApplyPatternCancel(position, radius, mode)
 }
 
 #[inline]
@@ -1048,17 +1051,8 @@ impl Player {
         }
     }
 
-    // Defined in LaserLine.cpp (not ported yet).
-    pub fn CheckLaserContact(
-        &mut self,
-        origin: *const PlayerFloat3,
-        angle: f32,
-        width: f32,
-        length: f32,
-    ) -> i32 {
-        let _ = (origin, angle, width, length);
-        todo!("LaserLine.cpp: Player::CheckLaserContact not ported yet")
-    }
+    // Player::CheckLaserContact lives in LaserLine.rs (implemented there as
+    // the PlayerLaserContact trait method, matching LaserLine.cpp).
 
     pub unsafe fn SpawnEffectRow(
         &mut self,
