@@ -26,6 +26,9 @@ pub mod InputDirectInputDeviceEnum;
 pub mod InputDirectInputRange;
 pub mod Main;
 pub mod MainDebugRecords;
+pub mod MainConfiguration;
+pub mod GameManager;
+pub mod GameManagerLifecycle;
 pub mod ScriptViewerWorker;
 
 // Compression and archive/image file support

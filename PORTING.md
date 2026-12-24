@@ -287,21 +287,36 @@ bgm) через `web_register_resource`/VFS.
   `UINT`, `WPARAM`, `LPARAM`, `LRESULT`, `LARGE_INTEGER`), `CRITICAL_SECTION`
   дополнен padding до 24 байт.
 
+### Готово частично (батч 5 — MainConfiguration/GameManager, без SupervisorModes)
+
+- `MainConfiguration.rs` — `MainLoadConfiguration` + все 12 строк лога
+  (декодированы из ProductData.asm Shift-JIS → UTF-8); `Fatal` с `%s`
+  разворачивается в форматированную строку.
+- `GameManager.rs` — структура `GameManager`, `GameChainElementView` (opaque),
+  глобал `g_GameManager`, заглушка `GameManagerCleanup` (тело в `GameManager.cpp`).
+- `GameManagerLifecycle.rs` — конструктор `GameManager::new` (memset),
+  `GameManagerLoadThread`, `MainSupervisorView::StartModeThread`
+  (однопоточный web: поля worker'а заполняются, поток не создаётся),
+  `GameManagerCreate`; заглушка `GameManagerInitialize` (тело в `GameManager.cpp`).
+- `SupervisorModes.cpp` отложен: `UpdateGameMode`/`OnUpdate`/`MainRegisterChain`
+  требуют `FrontEndCreate/Delete`, `EndingCreate/Delete`, `SoundPlayerView`,
+  `ServicePreloadedAnms`, `CreateStartupWorker` — переносятся после
+  соответствующих модулей.
+
 ### Следующие шаги
 
-1. Батч 5 (porter-anm): продолжение `AnmManager.cpp` — `ExecuteScript`
-   (интерпретатор ANM), `AnmLoadedView::SetSprite`/`SetAndExecuteScriptIndex`,
-   `AllocateVm`/`AddVmVariant*`, `GetVmPosition`, `MarkLoadedVmsForDeletion`,
-   `UpdatePrimaryVms`/`UpdateSecondaryVms`, draw-путь (`DrawInner`/`Draw*`,
-   `FlushVertexBuffer`, `SetRenderStateForVm*`), загрузка ANM
-   (`ReadAnmEntries`/`LoadAnm`/`ReleaseAnm`), `AsciiManagerView`; убрать
-   оставшиеся `todo!()` и trait-заглушку `FlushVertexBuffer` в `Main.rs`.
-2. Батч 6 (porter-core): `MainConfiguration.cpp`, `GameManager.hpp`+
-   `GameManagerLifecycle.cpp` (без дубликации `ResetDefaults`),
-   `SupervisorModes`, `Startup*`, `GameStartupRuntime`, `MainLifecycle`.
-3. Батч 7 (porter-gameplay): `Chain.hpp`+`Chain.cpp`, `Enemy.hpp`/`Enemy.cpp`
-   (по частям), `Bullet*`, `Player*`, `Item*`.
-4. Батч 8 (porter-ui): `FrontEnd`, `Gui`, `Hint`, `ScriptViewer`, `ResultMenu`.
+1. Батч 6 (ANM): продолжение `AnmManager.cpp` — интерполяции
+   (`CalculateAnmInterpolation`, `Evaluate`/`ResetTimer`), `GetFloatVar`/
+   `GetIntVar`, `AllocateVm`/`AddVmVariant*`/`RemoveVm`,
+   `GetVmPosition`/`MarkLoadedVmsForDeletion`, `UpdatePrimary/SecondaryVms`,
+   реальные `SetSprite`/`SetAndExecuteScriptIndex`; позже `ExecuteScript`,
+   draw-путь, загрузка ANM, `AsciiManagerView`; убрать trait-заглушку
+   `FlushVertexBuffer` в `Main.rs`.
+2. Батч 7 (core): `SupervisorModes` (после FrontEnd/Ending/Sound-заглушек),
+   `Startup*`, `GameStartupRuntime`, `MainLifecycle`, `MainViewport`.
+3. Батч 8 (gameplay): `Enemy.hpp`/`Enemy.cpp` (по частям), `Bullet*`, `Player*`,
+   `Item*`, `EclVm.cpp`.
+4. Батч 9 (ui): `FrontEnd`, `Gui`, `Hint`, `ScriptViewer`, `ResultMenu`.
 5. Позже: `Sound`/`Midi` → WebAudio, `D3d9View` → WebGL2 (`Renderer.rs`),
    полный игровой цикл (`web_tick`), загрузка `th10.dat` + ресурсы,
    шрифты/спрайты, проверка на реальных данных.
@@ -324,11 +339,15 @@ bgm) через `web_register_resource`/VFS.
 - [~] D3d9View (заголовок/типы; реальные вызовы D3D → Renderer позже)
 - [x] MainDebugRecords, GameEffectUpdate
 - [~] Main (заголовок/типы/inline; `Main.cpp` ещё нет)
+- [x] MainConfiguration
+- [~] GameManager (структура/глобал; `GameManager.cpp` ещё нет)
+- [~] GameManagerLifecycle (конструктор/`StartModeThread`/`GameManagerCreate`;
+      `GameManagerInitialize` — заглушка)
 - [~] ScriptViewerWorker (заголовок/конструктор; `.cpp` позже)
 - [~] GameScoreState (типы/глобалы; методы поведения позже)
 - [~] EnemySoundQueue (структура; методы очереди позже)
-- [ ] MainConfiguration, MainLifecycle, MainViewport, ProductBridge, Startup,
-      StartupNullableDelete, SupervisorModes, GameManager, GameManagerLifecycle,
+- [ ] MainLifecycle, MainViewport, ProductBridge, Startup,
+      StartupNullableDelete, SupervisorModes (после FrontEnd/Ending/Sound),
       GameStartupRuntime, GameObjectReset, InputDirectInputInit, ReplayChain,
       ReplayHeaderStamp
 
