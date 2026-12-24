@@ -432,6 +432,7 @@ pub enum SurfaceStorage {
     Backbuffer,
 }
 
+#[repr(C)]
 pub struct RendererSurface {
     pub vtable: *mut D3d9SurfaceVtableView,
     pub refcount: u32,
@@ -450,6 +451,7 @@ pub struct RendererSurface {
     pub locked: bool,
 }
 
+#[repr(C)]
 pub struct RendererTexture {
     pub view: D3d9TextureView,
     pub refcount: u32,
@@ -462,6 +464,7 @@ pub struct RendererTexture {
     pub surface: RendererSurface,
 }
 
+#[repr(C)]
 pub struct RendererVertexBuffer {
     pub view: D3d9VertexBufferView,
     pub fvf: u32,
