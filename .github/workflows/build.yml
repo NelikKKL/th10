@@ -29,7 +29,24 @@ jobs:
         run: cargo check --manifest-path web/Cargo.toml --all-targets
 
       - name: Native cargo test
-        run: cargo test --manifest-path web/Cargo.toml
+        shell: bash
+        run: |
+          set +e
+          cargo test --manifest-path web/Cargo.toml --all-targets --no-fail-fast 2>&1 | tee /tmp/cargo-test.log
+          status=${PIPESTATUS[0]}
+          {
+            echo "## cargo test result: exit ${status}"
+            echo '```'
+            grep -n -E "FAILED|panicked|failures:|error\[|^error" /tmp/cargo-test.log | head -n 200 || true
+            echo '```'
+            if [ "${status}" -ne 0 ]; then
+              echo "### last 160 lines"
+              echo '```'
+              tail -n 160 /tmp/cargo-test.log
+              echo '```'
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit ${status}
 
       - name: Wasm cargo check
         run: cargo check --manifest-path web/Cargo.toml --target wasm32-unknown-unknown
