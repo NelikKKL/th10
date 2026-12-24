@@ -9,8 +9,6 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::InputPolling::{InputJoystickCapsView, InputJoystickInfoView};
 
-use crate::InputPolling::{InputJoystickCapsView, InputJoystickInfoView};
-
 pub type BOOL = i32;
 pub type DWORD = u32;
 pub type LONG = i32;

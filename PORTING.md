@@ -177,7 +177,8 @@ bgm) через `web_register_resource`/VFS.
 - `GameErrorContext.rs` — `GameErrorContext` (Log/Fatal/Flush/ResetBuffer).
 - `WebBridge.rs` — экспорт `web_init`, `web_register_file`,
   `web_register_resource`, `web_load_main_archive`, `web_list_archive_entries`,
-  `web_read_archive_entry`.
+  `web_read_archive_entry`, `web_vfs_list_files`, `web_set_key_state`,
+  `web_clear_keyboard_state`.
 - `web/www/index.html`, `app.js`, `th10Platform.js`, `style.css`.
 - Rust-тесты: LZSS compress/decompress round-trip, RNG, конфиг,
   decrypt/encrypt round-trip (в файлах модулей).
@@ -204,14 +205,69 @@ bgm) через `web_register_resource`/VFS.
   `LaunchProcessWithOptionalWait`, `ClearKeyboardHighBits`, `PollInputFrame`
   (пустой ввод, pressed/released/repeat, синхронизация с `g_FrontEndInput`)
   и `ReadKeyboardState`.
+- `web/www/app.js`: `keydown`/`keyup`/`blur` → `web_set_key_state`/
+  `web_clear_keyboard_state` с маппингом `KeyboardEvent.code`/keyCode в VK-коды
+  (клавиатурный ввод в браузере подключён).
+
+### Готово частично (батч 2b — дополнительные типы/заголовки core)
+
+- `InputDirectInputDeviceEnum.rs` — callback перечисления DirectInput-падов
+  (`g_InputDirectInput8` пока нулевой placeholder из ProductData).
+- `InputDirectInputRange.rs` — callback диапазонов осей
+  (`InputAxisRangePropertyView`, `InputEnumAxisRangeCallback`).
+- `GameScoreState.rs` — `GameScoreTimerView`, `GameScoreStateView`,
+  `GameStartupStateView` и глобалы (методы поведения — в следующих батчах).
+- `GameStageDescriptor.rs` — `GameStageUpdateView` + `g_GameStageUpdate`.
+- `GameStartupVersion.rs` — `GameLoadStartupVersion` + строки/глобалы версии.
+- `GuiScore.rs` — `GuiScoreView::Add` + `g_GuiScore`.
+- `ReplayTimingSource.rs` — `ReplayTimingSource` + `g_ReplayTimingSource`.
+- `SoundFormat.rs` — `ThBgmFormat`/`WAVEFORMATEX`.
+- `EnemySoundQueue.rs` — структура `EnemySoundQueueView` (методы очереди ещё
+  не портированы).
+
+### Готово частично (батч 3 — ANM: заголовки/типы, без .cpp)
+
+- `D3d9View.rs` — все view-структуры/typedef/константы из `D3d9View.hpp`
+  (`D3d9DeviceVtableView`, `D3d9VertexBufferVtableView`,
+  `D3d9TextureVtableView`, `D3d9SurfaceVtableView`, `D3d9ClearRectView`,
+  `D3d9ViewConstants` → assoc consts + unqualified `D3D9_VIEW_*`), реальных
+  вызовов D3D нет; vtable-метод `D3d9DeviceView::SetTexture` — через
+  `Option<extern "system" fn>`.
+- `AnmManager.rs` — все типы/enum/константы/структуры из `AnmManager.hpp`
+  (`AnmFloat3View`/`AnmFloat4View`/`AnmFloat2View`, `AnmColorView`,
+  `AnmOpcodeView` + `ANM_OP_*`, `AnmInterpolationModeView` + константы,
+  wire-layout операнды, `AnmRawInstructionView`, `AnmInt3View`,
+  `AnmVmTimerView`, интерполяции, `AnmMatrixView`, `AnmVmLayerNodeView`,
+  `AnmVmView`, `AnmSpriteView`/`AnmLoadedView`/`AnmTextureEntryView`,
+  `AsciiManagerView`, `AnmRenderManagerView`, `AnmViewportOwnerView`,
+  `AnmPhotoBlendView`, `AnmChainElementView`, vertex-views и др.), inline-тела
+  (`AnmVmView::Initialize` из `AnmVmInitialize.inl`, `Tick`/`SetCurrent`/
+  `Decrement`, операторы/конструкторы, `AddVmToPrimaryBack`, accessor'ы),
+  заглушки с `todo!()` для 5 методов из `.cpp`, нужных inline-коду
+  (`SetIdentity`, `AnmVmTimerView::Initialize`/`Add`, `InsertAfter`,
+  `MarkVmForDeletion`), глобалы как `static mut` с нулевой/пустой
+  инициализацией (реальные владельцы — `AnmManager.cpp`/ProductData).
+  Битовые поля `flags35C` заменены на `u32` + accessor-методы
+  (`visible()`, `set_visible()` и т.п.); анонимные union-алиасы цвет/uv
+  и вершин — методами.
+- `AnmVmId.rs` — `AnmVmIdView` + `Uninitialized`, конструкторы, `PartialEq`/
+  `operator_eq`, wrapping `post_increment` (постфикс), inline
+  `MarkForDeletionAndClear`; методы из `AnmVmId.cpp` не объявлены (следующий
+  батч).
+- Unit-тесты: арифметика `AnmFloat3View`/`AnmFloat2View`, `AnmInt3View`
+  (порядок слотов x,z,y и wrapping), `AnmColorView`, маска аргументов,
+  `AnmVmTimerView`, `AnmRawInstructionView` layout/cursor, размеры и offset'ы
+  ключевых структур (включая 32-битные под `cfg(target_pointer_width="32")`),
+  `AnmVmIdView` wrapping increment.
 
 ### Следующие шаги
 
 1. Проверить сборку в GitHub Actions после первого push; исправить ошибки
    компиляции, если будут.
-2. Батч 3 (porter-anm): `D3d9View.hpp` → `D3d9View.rs`, `AnmManager.hpp` →
-   `AnmManager.rs` (структуры/типы/enum/inline), затем `AnmVmId`,
-   `AnmManager.cpp` по частям (VM init/update/draw), `Renderer`.
+2. Батч 3 (porter-anm): заголовки `D3d9View`/`AnmManager`/`AnmVmId` готовы
+   (см. выше); дальше `AnmManager.cpp` по частям (VM init/update/draw),
+   `AnmVmId.cpp`, `AnmInt3Scale`/`AnmVmInitialize`/`AnmDrawCallbacks` и т.п.,
+   `Renderer`.
 3. Батч 4 (porter-core): `Main.hpp`/`Main.cpp` (структуры и Platform-зависимости),
    `Startup*`, `GameManager*`, `MainConfiguration`, `GameStartupRuntime`/
    `GameStartupVersion` по мере готовности зависимостей.
@@ -232,23 +288,27 @@ bgm) через `web_register_resource`/VFS.
       GameErrorContext
 - [x] FileSystemPathSuffix, LegacyWindowsVersion, ProcessLaunch,
       GameKeyboardReset, InputPolling, InputKeyboardSnapshot,
-      InputWinmmJoystickCapabilities
+      InputWinmmJoystickCapabilities, InputDirectInputDeviceEnum,
+      InputDirectInputRange, GameStartupVersion, GameStageDescriptor, GuiScore,
+      ReplayTimingSource, SoundFormat
+- [~] D3d9View (заголовок/типы; реальные вызовы D3D → Renderer позже)
+- [~] GameScoreState (типы/глобалы; методы поведения позже)
+- [~] EnemySoundQueue (структура; методы очереди позже)
 - [ ] Main, MainConfiguration, MainDebugRecords, MainLifecycle, MainViewport,
-      D3d9View, ProductBridge, Startup, StartupNullableDelete, SupervisorModes,
-      GameManager, GameManagerLifecycle, GameStartupRuntime, GameStartupVersion,
-      GameObjectReset, GameEffectUpdate, GameStageDescriptor, GameScoreState,
-      InputDirectInputDeviceEnum, InputDirectInputInit, InputDirectInputRange,
-      ReplayChain, ReplayHeaderStamp, ReplayTimingSource
+      ProductBridge, Startup, StartupNullableDelete, SupervisorModes,
+      GameManager, GameManagerLifecycle, GameStartupRuntime, GameObjectReset,
+      GameEffectUpdate, InputDirectInputInit, ReplayChain, ReplayHeaderStamp
 
 ### ANM, рендер, текст, аудио
 
-- [ ] AnmManager, AnmVmId, AnmDrawCallbacks, AnmInt3Scale, AnmLoadedStartScript,
-      AnmRectangle, AnmSpecialVmCreate, AnmVmCreate, AnmVmInitialize,
-      AnmVmStartScript, AnmVmVertexBuffer, DecomphelpLeafAccessors,
+- [~] AnmManager (заголовок/типы/inline + `AnmVmInitialize.inl`; `AnmManager.cpp` ещё нет)
+- [~] AnmVmId (заголовок/inline; `AnmVmId.cpp` ещё нет)
+- [x] AnmInt3Scale (`Mul<f32>` для `AnmInt3View`)
+- [ ] AnmDrawCallbacks, AnmLoadedStartScript, AnmRectangle, AnmSpecialVmCreate,
+      AnmVmCreate, AnmVmStartScript, AnmVmVertexBuffer, DecomphelpLeafAccessors,
       DecomphelpLeafTypes, StageAnimationSlots, StageCameraDefaults, StageDraw,
       StageLifecycle, StageScript, TextBufferInvertAlpha, TextFontRelease,
-      TextRenderer, TextSurfaceComposite, TransitionEffect, Sound, SoundFormat,
-      Midi, ZWave
+      TextRenderer, TextSurfaceComposite, TransitionEffect, Sound, Midi, ZWave
 
 ### ECL, геймплей, статистика, replay
 

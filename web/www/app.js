@@ -5,6 +5,8 @@ import init, {
   web_list_archive_entries,
   web_read_archive_entry,
   web_vfs_list_files,
+  web_set_key_state,
+  web_clear_keyboard_state,
 } from './pkg/th10_web.js';
 
 const statusEl = document.getElementById('status');
@@ -88,9 +90,75 @@ async function loadArchiveFile(file) {
   }
 }
 
+const codeToVk = {
+  KeyZ: 0x5a,
+  KeyX: 0x58,
+  KeyR: 0x52,
+  KeyD: 0x44,
+  KeyP: 0x50,
+  KeyS: 0x53,
+  KeyQ: 0x51,
+  Home: 0x24,
+  Enter: 0x0d,
+  NumpadEnter: 0x0d,
+  ShiftLeft: 0x10,
+  ShiftRight: 0x10,
+  ControlLeft: 0x11,
+  ControlRight: 0x11,
+  Escape: 0x1b,
+  ArrowUp: 0x26,
+  ArrowDown: 0x28,
+  ArrowLeft: 0x25,
+  ArrowRight: 0x27,
+  Numpad8: 0x68,
+  Numpad2: 0x62,
+  Numpad4: 0x64,
+  Numpad6: 0x66,
+  Numpad9: 0x69,
+  Numpad7: 0x67,
+  Numpad1: 0x61,
+  Numpad3: 0x63,
+};
+
+function eventToVk(event) {
+  if (event.code && codeToVk[event.code] !== undefined) {
+    return codeToVk[event.code];
+  }
+  if (event.key && event.key.length === 1) {
+    const code = event.key.toUpperCase().charCodeAt(0);
+    if (code >= 0x30 && code <= 0x5a) return code;
+  }
+  return event.keyCode || 0;
+}
+
+function installKeyboardBridge() {
+  const isTextInput = (event) =>
+    event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA');
+  window.addEventListener('keydown', (event) => {
+    if (isTextInput(event)) return;
+    const vk = eventToVk(event);
+    if (vk !== 0) {
+      web_set_key_state(vk, true);
+      if (event.code && event.code.startsWith('Arrow')) event.preventDefault();
+    }
+  });
+  window.addEventListener('keyup', (event) => {
+    if (isTextInput(event)) return;
+    const vk = eventToVk(event);
+    if (vk !== 0) {
+      web_set_key_state(vk, false);
+      if (event.code && event.code.startsWith('Arrow')) event.preventDefault();
+    }
+  });
+  window.addEventListener('blur', () => {
+    web_clear_keyboard_state();
+  });
+}
+
 async function main() {
   try {
     await init();
+    installKeyboardBridge();
     setStatus(`${web_init()} (VFS: ${web_vfs_list_files().split('\n').filter(Boolean).length} файлов)`);
   } catch (error) {
     console.error(error);
