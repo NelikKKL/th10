@@ -80,7 +80,7 @@
      [1m[94m|[0m                                                [92m++++++++++++[0m
 
 [1m[33mwarning[0m: `th10-web` (lib test) generated 7 warnings (run `cargo fix --lib -p th10-web --tests` to apply 4 suggestions)
-[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 8.53s
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 8.24s
 [1m[92m     Running[0m unittests src/lib.rs (web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a)
 
 running 410 tests
@@ -93,7 +93,8 @@ test AnmLoadedStartScript::tests::start_loaded_script_with_null_script_clears_ob
 test AnmManager::anm_loading_tests::loaded_view_ctor_and_load_sprite_uvs ... ok
 test AnmManager::anm_loading_tests::manager_constructor_initializes_fields_and_pool ... ok
 test AnmManager::anm_loading_tests::normalize_anm_texture_format_table_and_hardware_override ... ok
-test AnmManager::anm_loading_tests::synthetic_anm_load_parses_tables_and_releases ... [1m[91merror[0m: test failed, to rerun pass `--lib`
+test AnmManager::anm_loading_tests::synthetic_anm_load_parses_tables_and_releases ... [anmtest] marker 1 before LoadAnm(5)
+[1m[91merror[0m: test failed, to rerun pass `--lib`
 
 Caused by:
   process didn't exit successfully: `/home/runner/work/th10/th10/web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a --test-threads=1 --nocapture` (signal: 11, SIGSEGV: invalid memory reference)
