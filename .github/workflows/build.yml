@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check-and-test:
     runs-on: ubuntu-latest
@@ -32,7 +36,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          cargo test --manifest-path web/Cargo.toml --all-targets --no-fail-fast -- --test-threads=1 --nocapture 2>&1 | tee /tmp/cargo-test.log
+          timeout --kill-after=10 180 cargo test --manifest-path web/Cargo.toml --all-targets --no-fail-fast -- --test-threads=1 --nocapture 2>&1 | tee /tmp/cargo-test.log
           status=${PIPESTATUS[0]}
           {
             echo "## cargo test result: exit ${status}"
