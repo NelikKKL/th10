@@ -232,9 +232,7 @@ mod tests {
     fn zeroed_owner() -> Box<EnemyFullObjectView> {
         let mut owner = Box::<EnemyFullObjectView>::new_uninit();
         unsafe {
-            owner
-                .as_mut_ptr()
-                .write_bytes(0, core::mem::size_of::<EnemyFullObjectView>());
+            owner.as_mut_ptr().write_bytes(0, 1);
             owner.assume_init()
         }
     }
@@ -346,9 +344,7 @@ mod tests {
             let prev_gui = g_GuiView;
 
             let mut player_uninit = Box::<EnemyCallbackPlayerStateView>::new_uninit();
-            player_uninit
-                .as_mut_ptr()
-                .write_bytes(0, core::mem::size_of::<EnemyCallbackPlayerStateView>());
+            player_uninit.as_mut_ptr().write_bytes(0, 1);
             let mut player = player_uninit.assume_init();
             player.state3738 = 60;
             player.state3790 = 7;
@@ -362,9 +358,7 @@ mod tests {
             player.flags2488 = 0xffff_ffff;
 
             let mut gui_uninit = Box::<crate::Gui::GuiView>::new_uninit();
-            gui_uninit
-                .as_mut_ptr()
-                .write_bytes(0, core::mem::size_of::<crate::Gui::GuiView>());
+            gui_uninit.as_mut_ptr().write_bytes(0, 1);
             let mut gui = gui_uninit.assume_init();
             g_GameOwner4776F4 = &mut *player as *mut EnemyCallbackPlayerStateView
                 as *mut GameAdditionalChainView;

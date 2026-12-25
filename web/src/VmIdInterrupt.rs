@@ -72,9 +72,7 @@ mod tests {
             let previous = g_AnmRenderManagerView;
 
             let mut manager_uninit = Box::<AnmRenderManagerView>::new_uninit();
-            manager_uninit
-                .as_mut_ptr()
-                .write_bytes(0, core::mem::size_of::<AnmRenderManagerView>());
+            manager_uninit.as_mut_ptr().write_bytes(0, 1);
             let mut manager = manager_uninit.assume_init();
 
             let mut vm: Box<AnmVmView> =
@@ -120,6 +118,10 @@ mod tests {
             EnemyMarkPendingInterrupt(&mut unknown);
             assert_eq!(vm.pendingInterrupt, 0);
 
+            // Detach the heap VM from the manager list: RemoveVm frees
+            // heap-fallback VMs, while this test drops `vm` itself below.
+            manager.primaryVmListHead = null_mut();
+            manager.primaryVmListTail = null_mut();
             g_AnmRenderManagerView = previous;
             drop(manager);
             drop(vm);
