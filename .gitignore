@@ -23,3 +23,6 @@
 
 __pycache__/
 *.pyc
+
+# CI diagnostics (published only on failing builds)
+ci-test-failure.log
