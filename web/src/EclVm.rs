@@ -272,12 +272,6 @@ impl EclVmStackView {
     }
 }
 
-pub static mut g_EclVmBudgetHit: i32 = 0;
-pub static mut g_EclVmBudgetPc: usize = 0;
-pub static mut g_EclVmBudgetOpcode: i16 = 0;
-pub static mut g_EclVmBudgetTime: f32 = 0.0;
-pub static mut g_EclVmBudgetContext: *mut EclVmContext = core::ptr::null_mut();
-
 #[repr(C)]
 pub struct EclVmContext {
     pub currentTime: f32,
@@ -1209,19 +1203,9 @@ impl EclVmContext {
         }
         let ctx: *mut EclVmContext = core::ptr::from_mut(self);
         let instructionCursor = core::ptr::addr_of_mut!((*self).instruction);
-        let mut steps: u32 = 0;
         while ((**instructionCursor).time as f32) <= self.currentTime {
-            steps = steps.wrapping_add(1);
-            if steps > 50000 {
-                g_EclVmBudgetHit = g_EclVmBudgetHit.wrapping_add(1);
-                g_EclVmBudgetPc = *instructionCursor as usize;
-                g_EclVmBudgetTime = self.currentTime;
-                g_EclVmBudgetContext = ctx;
-                break;
-            }
             let current = *instructionCursor;
             if (self.difficultyMask & (*current).difficultyMask) != 0 {
-                g_EclVmBudgetOpcode = (*current).opcode;
                 match (*current).opcode {
                     ECL_VM_NOP => {}
                     ECL_VM_TERMINATE => {

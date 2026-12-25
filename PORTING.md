@@ -645,6 +645,54 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
   не компилируется — проверяется `cargo check --target wasm32-unknown-unknown`
   в GitHub Actions.
 
+### Готово (батч 13 — запуск игры в браузере, рендер/ECL/ProductData-алиасы)
+
+- Рендер: `StageDraw` вызывает реальные D3D9-vtable (`SetTransform`/`SetViewport`/
+  `SetRenderState`/`Clear`) через `g_Direct3DDevice`/`g_MainSupervisorView.d3dDevice`
+  — рисуется 3D-фон/облака и поле; `MainViewport::MainConfigureCamera` публикует
+  `g_AnmViewportOwner`, чтобы ANM-куллинг не отбрасывал HUD-панели.
+- ProductData: объединены общие 4-байтовые слоты и оверлеи (в `ProductData.asm`
+  соседние `LABEL BYTE` без `DB` = один адрес):
+  - `g_GameScoreState` = `g_GameStartupState` (0x474C40); поля `unknown44`
+    разложены в `dialogIndex/frameCounter0/dialogState/startupValue90/guiValue94`,
+    добавлен `rankResetCounter` (0x474C5C); `g_EnemyRank` = `rank`,
+    `g_GuiNormal/ExtraExtendScores` восстановлены из нативных значений
+    (2M/4M/8M/15M/1G и 3M/10M/1G), иначе срабатывал мгновенный Extend.
+  - Сложность: `g_ReplayDifficulty` = `g_EnemyDifficulty` = `g_EnemySpawnLayerIndex`
+    = `g_GuiDifficulty` = `g_GameStartingStage` (0x474C74, дефолт Normal=1).
+  - `g_EnemyManager` = `g_PlayerDrawGate10` (0x477704) — гейт ввода/выстрелов
+    игрока и `value60` = `activeEnemyCount`; `g_GuiView` = `g_ItemPowerDisplayOwner`
+    = `g_PlayerDrawGate9EB8` (0x47770C; `value9EB8` = `GuiView::message`);
+    `g_GameManager` = `g_BulletUpdateGate` = `g_FpsSampleGateView` =
+    `g_GuiResetSession` = `g_PlayerDrawGate54` = `g_ReplayRuntime` =
+    `g_ResultGameManager` (0x477810); `g_GameOwner477830` = `g_PlayerDrawGate4`
+    (0x477830); `g_ReplayManager` = `g_PlayerUpdateGate10` (0x477838);
+    `g_ScriptViewerBomb` = `g_PlayerUpdateGate28` = `g_ItemAutoCollectGate` =
+    `g_EnemyAnimationMode` (0x4776EC); `g_AsciiManagerView` = `g_GameEffectUpdate`
+    (0x4776E0); `g_GuiInputCurrent` = `g_PlayerInputBits`; `g_AnmGameSpeed` =
+    `g_PlayerTimerScale`; `g_FrontEndStageShortcut` = `g_GameLivesOverride`.
+  - `g_StagePublishedCamera` (0x491D7C) и оверлеи: `g_AnmBackgroundCameraPosition`
+    / `g_EnemyGlobalPositionOffset` = `position`, `g_AnmPosition491DA0` =
+    `normalizedDirection`, `g_EnemyViewMatrix/ProjectionMatrix/Viewport` =
+    `viewMatrix/projectionMatrix/viewport`, `g_TransitionShakeX/Y` =
+    `value0E8/0EC`, `g_AnmPositionOffsetDelta/g_EnemyPositionOffsetDelta` =
+    `positionDelta`, `g_AnmPhotoBlend` = `fog`.
+  - `g_FpsDisplayMode` = `g_GameTransitionState` = `g_GuiGlobalMode`;
+    `g_GameNewSession` = `g_ReplayStageFlags`; `g_ReplayFpsSource` =
+    `g_ReplayTimingSource`.
+- ECL: исправлен `JUMP_IF_TRUE` в `EclVm::Run` (ложное условие уходило в
+  `continue` вместо перехода к следующей инструкции → бесконечный цикл на
+  `main` ECL при t=180, из-за чего волны врагов замирали); исправлен дефолт
+  сложности, из-за которого на Normal не спавнился первый поток атак; проверено
+  в headless Edge: враги двигаются, стреляют (activeBullets растёт), игрок
+  стреляет (shots 14), попадания/убийства/счёт работают, следующие волны на
+  Normal атакуют после t≈480.
+- Проверено в браузере (headless Edge + CDP, `th10-web` артефакт CI): главное
+  меню → Normal → Reimu → стадия 1; HUD справа (Normal/HiScore/Score/Player ★★/
+  Power 0.00), фон-облака, игрок, враги, пули; ~700+ кадров без зависаний.
+- `WebBridge.rs`: временные отладочные `web_debug_render`/`web_debug_game`
+  (используются CDP-скриптами проверки; удалить перед релизом).
+
 ### Следующие шаги
 
 1. Текст на web: `TextRenderer.rs` сейчас использует GDI-заглушки (`TextOutA`/
