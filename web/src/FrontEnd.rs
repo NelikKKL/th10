@@ -3540,7 +3540,11 @@ impl FrontEndControllerView {
 
 fn bytes_at<'a>(table: &'a [&'a [u8]], index: i32) -> &'a [u8] {
     if index >= 0 && (index as usize) < table.len() {
-        table[index as usize]
+        let entry = table[index as usize];
+        match entry.iter().position(|&b| b == 0) {
+            Some(end) => &entry[..end],
+            None => entry,
+        }
     } else {
         b""
     }
@@ -7173,7 +7177,8 @@ mod tests {
 
     #[test]
     fn unlock_practice_records_marks_progress() {
-        let mut profile = vec![0u8; 0x1d890];
+        // 0x1d882 + 16 entries reaches 0x1d891 inclusive.
+        let mut profile = vec![0u8; 0x1d892];
         unsafe {
             FrontEndUnlockPracticeRecords(profile.as_mut_ptr());
         }

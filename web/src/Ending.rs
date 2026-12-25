@@ -1039,7 +1039,8 @@ mod tests {
     #[test]
     fn script_start_uses_header_offset() {
         let mut file = [0u8; 32];
-        file[0..4].copy_from_slice(&16i32.to_le_bytes());
+        // EndingScriptStart reads the offset through EndingRecordInt (+4).
+        file[4..8].copy_from_slice(&16i32.to_le_bytes());
         let p = file.as_mut_ptr();
         unsafe {
             let start = EndingScriptStart(p);

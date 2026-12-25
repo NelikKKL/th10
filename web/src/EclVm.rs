@@ -2055,14 +2055,15 @@ mod eclvm_cpp_tests {
             let v1: i32 = 0x55;
             stack.Push(b'i', 4, &v1 as *const i32 as *const c_void);
             assert_eq!(stack.EnterFrame(8), 0);
-            assert_eq!(stack.frameBase, 0);
+            // frameBase records the stack top from before the frame (8).
+            assert_eq!(stack.frameBase, 8);
             assert_eq!(stack.stackTop, 8 + 8 + 4);
             // Local word at frameBase+8 is addressable as a stack variable.
             let local: i32 = 99;
             *(stack.data.as_mut_ptr().add(8) as *mut i32) = local;
             assert_eq!(stack.LeaveFrame(), 0);
             assert_eq!(stack.frameBase, 0);
-            assert_eq!(stack.stackTop, 0);
+            assert_eq!(stack.stackTop, 8);
         }
     }
 
@@ -2079,7 +2080,8 @@ mod eclvm_cpp_tests {
             *(base.add(6) as *mut u16) = 0; // includeLength
             *(base.add(0x10) as *mut u16) = 1; // subroutineCount
             let dataOffset = 0x24usize;
-            let nameOffset = 0x30usize;
+            // Names start right after the 0x24 header + subroutineCount dwords.
+            let nameOffset = 0x28usize;
             let streamOffset = 0x40usize;
             *(base.add(dataOffset) as *mut u32) = streamOffset as u32;
             let name = b"test_sub\0";

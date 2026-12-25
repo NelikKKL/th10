@@ -1172,7 +1172,7 @@ impl AnmVmAlphaInterpolationView {
         }
 
         if self.mode == ANM_INTERPOLATION_ACCELERATE {
-            self.initial = self.initial.wrapping_add(self.initialTangent);
+            self.initial = self.initial.wrapping_add(self.finalTangent);
             self.finalTangent = self.finalTangent.wrapping_add(self.r#final);
             return self.initial;
         }
@@ -10456,10 +10456,10 @@ mod tests {
         accel.timer.scale = &mut scale_acc as *mut f32;
         let mut out = AnmFloat3View::new();
         accel.Evaluate(&mut out as *mut AnmFloat3View);
-        assert_eq!(out, AnmFloat3View::from_xyz(11.0, 11.0, 11.0));
+        assert_eq!(out, AnmFloat3View::from_xyz(4.0, 4.0, 4.0));
         assert_eq!(accel.finalTangent, AnmFloat3View::from_xyz(5.0, 5.0, 5.0));
         accel.Evaluate(&mut out as *mut AnmFloat3View);
-        assert_eq!(out, AnmFloat3View::from_xyz(16.0, 16.0, 16.0));
+        assert_eq!(out, AnmFloat3View::from_xyz(9.0, 9.0, 9.0));
         assert_eq!(accel.finalTangent, AnmFloat3View::from_xyz(7.0, 7.0, 7.0));
 
         // HERMITE weights at value = 0.5: 0.5 / 0.5 / 0.125 / -0.125.
@@ -10574,7 +10574,8 @@ mod tests {
         acc.initialTangent = AnmInt3View { x: 10, y: 10, z: 10 };
         acc.finalTangent = AnmInt3View { x: 3, y: 3, z: 3 };
         acc.timer.scale = &mut scale_acc as *mut f32;
-        assert_eq!(acc.Evaluate(), AnmInt3View { x: 11, y: 11, z: 11 });
+        // ACCELERATE integrates finalTangent into initial.
+        assert_eq!(acc.Evaluate(), AnmInt3View { x: 4, y: 4, z: 4 });
         assert_eq!(acc.finalTangent, AnmInt3View { x: 5, y: 5, z: 5 });
 
         // HERMITE truncates each weighted triplet before summing. At value 0.5:
@@ -10670,9 +10671,9 @@ mod tests {
         acc.initialTangent = 2;
         acc.finalTangent = 3;
         acc.timer.scale = &mut scale_acc as *mut f32;
-        assert_eq!(acc.Evaluate(), 12);
+        assert_eq!(acc.Evaluate(), 13);
         assert_eq!(acc.finalTangent, 8);
-        assert_eq!(acc.Evaluate(), 20);
+        assert_eq!(acc.Evaluate(), 21);
         assert_eq!(acc.finalTangent, 13);
 
         // HERMITE at value 0.5: 0.5*100 = 50.
@@ -10760,7 +10761,7 @@ mod tests {
         acc.timer.scale = &mut scale_acc as *mut f32;
         let mut out = AnmFloat2View::new();
         acc.Evaluate(&mut out as *mut AnmFloat2View);
-        assert_eq!(out, AnmFloat2View::from_xy(11.0, 11.0));
+        assert_eq!(out, AnmFloat2View::from_xy(4.0, 4.0));
         assert_eq!(acc.finalTangent, AnmFloat2View::from_xy(5.0, 5.0));
 
         // HERMITE at value 0.5 with weights 0.5 / 0.5 / 0.125 / -0.125.

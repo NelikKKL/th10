@@ -3482,9 +3482,11 @@ mod tests {
         assert_eq!(timer.subframe, 8.0);
         assert_eq!(timer.current, 8);
 
-        // Slow scale path.
+        // Slow scale path. SetCurrent initializes an unflagged timer to
+        // g_AnmGameSpeed, so point the timer at the local slow clock again.
         scale = 0.5;
         timer.SetCurrent(0);
+        timer.scale = &mut scale as *mut f32;
         timer.Tick();
         assert_eq!(timer.subframe, 0.5);
         assert_eq!(timer.current, 0);

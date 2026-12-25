@@ -110,8 +110,9 @@ mod tests {
         assert!(manager.drawChain.is_null());
         assert_eq!(manager.m_Flags, 0);
         assert_eq!(manager.initializationMode, 0);
-        // The configuration constructor applies the shared defaults.
-        assert_eq!(manager.configuration.format, 0x100003);
+        // GameManager::GameManager only memsets; configuration defaults are
+        // applied later by GameConfigurationView::ResetDefaults.
+        assert_eq!(manager.configuration.format, 0);
     }
 
     #[test]

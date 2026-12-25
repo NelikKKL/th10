@@ -156,7 +156,7 @@ mod tests {
         element.set_unknownFlag1(false);
         assert_eq!(element.flags, 0xffff_fffc);
         element.set_unknownFlags(0x5);
-        assert_eq!(element.flags, 0x15);
+        assert_eq!(element.flags, 0x14);
     }
 
     #[cfg(target_pointer_width = "32")]

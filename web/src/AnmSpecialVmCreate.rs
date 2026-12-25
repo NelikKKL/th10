@@ -191,26 +191,47 @@ mod tests {
 
     #[test]
     fn descriptor_layout_and_first_record() {
-        assert_eq!(core::mem::size_of::<AnmSpecialVmDescriptorView>(), 0x10);
-        assert_eq!(
-            core::mem::offset_of!(AnmSpecialVmDescriptorView, setupCallback),
-            0x04
-        );
-        assert_eq!(
-            core::mem::offset_of!(AnmSpecialVmDescriptorView, positionCallback),
-            0x08
-        );
-        assert_eq!(
-            core::mem::offset_of!(AnmSpecialVmDescriptorView, drawCallback),
-            0x0C
-        );
+        #[cfg(target_pointer_width = "32")]
+        {
+            assert_eq!(core::mem::size_of::<AnmSpecialVmDescriptorView>(), 0x10);
+            assert_eq!(
+                core::mem::offset_of!(AnmSpecialVmDescriptorView, setupCallback),
+                0x04
+            );
+            assert_eq!(
+                core::mem::offset_of!(AnmSpecialVmDescriptorView, positionCallback),
+                0x08
+            );
+            assert_eq!(
+                core::mem::offset_of!(AnmSpecialVmDescriptorView, drawCallback),
+                0x0C
+            );
+            assert_eq!(core::mem::size_of::<AnmSpecialVmOwnerView>(), 0x14);
+        }
+        #[cfg(target_pointer_width = "64")]
+        {
+            // Three 8-byte function pointers after the 4-byte i16/u16 header.
+            assert_eq!(core::mem::size_of::<AnmSpecialVmDescriptorView>(), 0x20);
+            assert_eq!(
+                core::mem::offset_of!(AnmSpecialVmDescriptorView, setupCallback),
+                0x08
+            );
+            assert_eq!(
+                core::mem::offset_of!(AnmSpecialVmDescriptorView, positionCallback),
+                0x10
+            );
+            assert_eq!(
+                core::mem::offset_of!(AnmSpecialVmDescriptorView, drawCallback),
+                0x18
+            );
+            assert_eq!(core::mem::size_of::<AnmSpecialVmOwnerView>(), 0x18);
+        }
         assert_eq!(g_AnmSpecialVmDescriptors.len(), 1);
         assert_eq!(g_AnmSpecialVmDescriptors[0].scriptIndex, 0x0160);
         assert_eq!(g_AnmSpecialVmDescriptors[0].reserved02, 0);
         assert!(g_AnmSpecialVmDescriptors[0].setupCallback.is_some());
         assert!(g_AnmSpecialVmDescriptors[0].positionCallback.is_none());
         assert!(g_AnmSpecialVmDescriptors[0].drawCallback.is_none());
-        assert_eq!(core::mem::size_of::<AnmSpecialVmOwnerView>(), 0x14);
         assert_eq!(core::mem::offset_of!(AnmSpecialVmOwnerView, loaded), 0x10);
     }
 }

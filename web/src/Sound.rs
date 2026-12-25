@@ -2866,6 +2866,7 @@ mod tests {
             let buffer = audio_backend().create_sound_buffer(&desc).unwrap();
             player.duplicateSoundBuffers[0] = buffer;
             player.soundQueue[0] = 0;
+            player.soundQueue[1] = -1; // queue terminator
             player.soundQueueRequestCounts[0] = 2;
             player.soundQueuePanData[0][0] = 10;
             player.soundQueuePanData[0][1] = 20;

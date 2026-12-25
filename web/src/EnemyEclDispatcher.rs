@@ -76,9 +76,12 @@ pub static mut g_EnemyWorldMatrix: AnmMatrixView = AnmMatrixView::new();
 pub static mut g_EnemyViewport: AnmViewportView = AnmViewportView::new();
 
 pub static mut g_EnemyCancelHalfScale: f32 = 0.0;
-pub static mut g_EnemyPlayfieldMinX: f32 = 0.0;
-pub static mut g_EnemyPlayfieldMaxX: f32 = 0.0;
-pub static mut g_EnemyPlayfieldMinY: f32 = 0.0;
+// ProductData.asm 0x474804..0x47481C: the Min/Max names are swapped
+// relative to their values: MaxX = -192 (left bound), MinX = 192 (right),
+// MaxY = 0 (top), MinY = 448 (bottom).
+pub static mut g_EnemyPlayfieldMinX: f32 = 192.0;
+pub static mut g_EnemyPlayfieldMaxX: f32 = -192.0;
+pub static mut g_EnemyPlayfieldMinY: f32 = 448.0;
 pub static mut g_EnemyPlayfieldMaxY: f32 = 0.0;
 pub static mut g_EnemyCancelHighThreshold: f32 = 0.0;
 pub static mut g_EnemyCancelUpperThreshold: f32 = 0.0;
@@ -3252,7 +3255,9 @@ mod tests {
         // 33 subtractions of 2*pi happen before the first break.
         let start = 1000.0f32;
         let result = EnemyWrapAngle(start);
-        let expected = start - 33.0f32 * 6.2831855f32;
+        // i starts at 0 and breaks when the post-incremented old value is 33,
+        // i.e. after the 34th subtraction.
+        let expected = start - 34.0f32 * 6.2831855f32;
         assert!(approx(result, expected));
         let negative = EnemyWrapAngle(-1000.0f32);
         assert!(approx(negative, -expected));
@@ -3266,20 +3271,20 @@ mod tests {
             let oldMaxX = g_EnemyPlayfieldMaxX;
             let oldMinY = g_EnemyPlayfieldMinY;
             let oldMaxY = g_EnemyPlayfieldMaxY;
-            g_EnemyPlayfieldMinX = 0.0;
-            g_EnemyPlayfieldMaxX = 384.0;
-            g_EnemyPlayfieldMinY = 0.0;
-            g_EnemyPlayfieldMaxY = 448.0;
+            g_EnemyPlayfieldMinX = 192.0;
+            g_EnemyPlayfieldMaxX = -192.0;
+            g_EnemyPlayfieldMinY = 448.0;
+            g_EnemyPlayfieldMaxY = 0.0;
 
             let inside = EnemyBulletPositionView {
-                x: 192.0,
+                x: 0.0,
                 y: 224.0,
                 z: 0.0,
             };
             assert_eq!(inside.IsOutsidePlayfield(8.0, 8.0), 0);
 
             let outsideLeft = EnemyBulletPositionView {
-                x: -10.0,
+                x: -200.0,
                 y: 224.0,
                 z: 0.0,
             };
