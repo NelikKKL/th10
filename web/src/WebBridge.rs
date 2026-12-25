@@ -376,7 +376,7 @@ pub fn web_debug_game() -> String {
                 (*stage).objectVms, (*stage).scriptVms.as_ptr(), (*stage).anm,
             ));
         }
-        let mgr = crate::Enemy::g_EnemyManager;
+        let mgr = crate::Gui::g_EnemyManager;
         if mgr.is_null() {
             out.push_str("enemyMgr=null\n");
         } else {
