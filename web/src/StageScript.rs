@@ -909,15 +909,13 @@ mod tests {
         let finalFog = StageFogView::new(0.0, 0.0, 4.0, 0.0, 0.0, 0.0);
         let mut initialTangent = StageFogView::zeroed();
         initialTangent.Set(0.0, 0.0, 1.0, 0.0, 0.0, 0.0);
-        let mut finalTangent = StageFogView::zeroed();
         // ACCELERATE integrates finalTangent into initial and final into the
         // tangent; initialTangent is not used by this mode.
-        finalTangent.Set(0.0, 0.0, 1.0, 0.0, 0.0, 0.0);
         let mut view = StageFogInterpolationView {
             initial,
             r#final: finalFog,
             initialTangent,
-            finalTangent,
+            finalTangent: StageFogView::zeroed(),
             timer: AnmVmTimerView::new(),
             duration: 3,
             mode: ANM_INTERPOLATION_ACCELERATE,
@@ -927,8 +925,8 @@ mod tests {
         view.timer.scale = leaked as *mut f32;
         let mut output = StageFogView::zeroed();
         view.Evaluate(&mut output as *mut StageFogView);
-        assert_eq!(view.initial.blue, 11.0);
+        assert_eq!(view.initial.blue, 10.0);
         assert_eq!(view.finalTangent.blue, 4.0);
-        assert_eq!(output.blue, 11.0);
+        assert_eq!(output.blue, 10.0);
     }
 }

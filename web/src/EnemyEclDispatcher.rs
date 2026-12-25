@@ -3256,11 +3256,12 @@ mod tests {
         let start = 1000.0f32;
         let result = EnemyWrapAngle(start);
         // i starts at 0 and breaks when the post-incremented old value is 33,
-        // i.e. after the 34th subtraction.
+        // i.e. after the 34th subtraction. Allow for accumulated f32 rounding
+        // from the repeated subtractions (about 6e-4 at magnitude 786).
         let expected = start - 34.0f32 * 6.2831855f32;
-        assert!(approx(result, expected));
+        assert!((result - expected).abs() < 0.01f32);
         let negative = EnemyWrapAngle(-1000.0f32);
-        assert!(approx(negative, -expected));
+        assert!((negative + expected).abs() < 0.01f32);
     }
 
     #[test]
