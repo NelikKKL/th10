@@ -1585,7 +1585,6 @@ pub struct EnemyAnimationModeView {
 // Enemy.cpp globals (ProductData.asm initial contents)
 // ---------------------------------------------------------------------------
 
-pub static mut g_EnemyPositionOffsetDelta: PlayerFloat3 = PlayerFloat3::new();
 pub static mut g_EnemyDamageProcessedFlag: i32 = 0;
 pub static mut g_EnemyCallbackManager: *mut c_void = null_mut();
 pub static mut g_EnemyCallbackCriticalSection: EnemyCriticalSectionView =
@@ -2817,7 +2816,8 @@ pub unsafe fn EnemyRuntimeUpdate(enemy: *mut EnemyRuntimeView) -> i32 {
 
     (*enemy).offsetMotion.AdvanceMotion();
     if ((*enemy).flags & 0x40000u32) != 0 {
-        let delta = g_EnemyPositionOffsetDelta;
+        let publishedDelta = crate::StageCameraDefaults::g_StagePublishedCamera.positionDelta;
+        let delta = PlayerFloat3::from_xyz(publishedDelta.x, publishedDelta.y, publishedDelta.z);
         (*baseMotion).position.x += delta.x;
         (*baseMotion).position.y += delta.y;
         (*baseMotion).position.z += delta.z;

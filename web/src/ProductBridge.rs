@@ -219,8 +219,8 @@ pub unsafe extern "C" fn MainDrawFinalCallback(_arg: *mut c_void) -> i32 {
     if !anm.is_null() {
         (*anm).FlushVertexBuffer();
     }
-    crate::TransitionEffect::g_TransitionShakeX = 0.0f32;
-    crate::TransitionEffect::g_TransitionShakeY = 0.0f32;
+    crate::StageCameraDefaults::g_StagePublishedCamera.value0E8 = 0.0f32;
+    crate::StageCameraDefaults::g_StagePublishedCamera.value0EC = 0.0f32;
     1
 }
 

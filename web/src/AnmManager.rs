@@ -1726,9 +1726,9 @@ impl AnmVmView {
             ANM_VAR_GLOBAL_491D7C_X => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.position.x },
             ANM_VAR_GLOBAL_491D7C_Y => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.position.y },
             ANM_VAR_GLOBAL_491D7C_Z => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.position.z },
-            ANM_VAR_GLOBAL_491DA0_X => unsafe { g_AnmPosition491DA0.x },
-            ANM_VAR_GLOBAL_491DA0_Y => unsafe { g_AnmPosition491DA0.y },
-            ANM_VAR_GLOBAL_491DA0_Z => unsafe { g_AnmPosition491DA0.z },
+            ANM_VAR_GLOBAL_491DA0_X => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.normalizedDirection.x },
+            ANM_VAR_GLOBAL_491DA0_Y => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.normalizedDirection.y },
+            ANM_VAR_GLOBAL_491DA0_Z => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.normalizedDirection.z },
             _ => variable,
         }
     }
@@ -3204,7 +3204,7 @@ impl AnmRenderManagerView {
             }
 
             if (*vm).flag13() != 0 {
-                (*vm).positionOffset += g_AnmPositionOffsetDelta;
+                (*vm).positionOffset += crate::StageCameraDefaults::g_StagePublishedCamera.positionDelta;
             }
 
             if (*vm).positionInterpolation.duration != 0 {
@@ -4444,9 +4444,13 @@ pub static mut g_AnmBackgroundQuadVertices: [AnmRenderVertexNoDiffuseView; 4] =
 
 pub static mut g_AnmViewportOwner: *mut AnmViewportOwnerView = null_mut();
 pub static mut g_AnmZeroVector491C14: AnmFloat3View = AnmFloat3View::new();
-pub static mut g_AnmPosition491DA0: AnmFloat3View = AnmFloat3View::new();
-pub static mut g_AnmPositionOffsetDelta: AnmFloat3View = AnmFloat3View::new();
-pub static mut g_AnmPhotoBlend: AnmPhotoBlendView = AnmPhotoBlendView::new();
+// ProductData.asm aliases (*AnmPhotoBlendPointer()) (0x491D7C + 0xFC) with
+// StagePublishedCamera.fog.
+#[inline]
+pub unsafe fn AnmPhotoBlendPointer() -> *mut AnmPhotoBlendView {
+    core::ptr::addr_of_mut!(crate::StageCameraDefaults::g_StagePublishedCamera.fog)
+        as *mut AnmPhotoBlendView
+}
 
 pub static mut g_AnmFileSystemView: *mut c_void = null_mut();
 pub static mut g_AnmPreloadStopRequested: i8 = 0;
@@ -5732,7 +5736,7 @@ impl AnmRenderManagerView {
             return -1;
         }
         unsafe {
-            let distanceRange = g_AnmPhotoBlend.nearDistance - g_AnmPhotoBlend.farDistance;
+            let distanceRange = (*AnmPhotoBlendPointer()).nearDistance - (*AnmPhotoBlendPointer()).farDistance;
             let mut color = if (*vm).useSecondaryColor() != 0 {
                 (*vm).secondaryColor
             } else {
@@ -5756,20 +5760,20 @@ impl AnmRenderManagerView {
             }
 
             let q = g_AnmQuadVertices.as_mut_ptr();
-            if g_AnmPhotoBlend.nearDistance < distance {
-                distance = (g_AnmPhotoBlend.nearDistance - distance) / distanceRange;
+            if (*AnmPhotoBlendPointer()).nearDistance < distance {
+                distance = ((*AnmPhotoBlendPointer()).nearDistance - distance) / distanceRange;
                 if distance >= 1.0f32 {
                     return -1;
                 }
 
                 let blue = color.blue();
-                let sub = ((blue as i32 - g_AnmPhotoBlend.blue as i32) as f32 * distance) as u8;
+                let sub = ((blue as i32 - (*AnmPhotoBlendPointer()).blue as i32) as f32 * distance) as u8;
                 (*q.add(0)).diffuse.set_blue(blue.wrapping_sub(sub));
                 let green = color.green();
-                let sub = ((green as i32 - g_AnmPhotoBlend.green as i32) as f32 * distance) as u8;
+                let sub = ((green as i32 - (*AnmPhotoBlendPointer()).green as i32) as f32 * distance) as u8;
                 (*q.add(0)).diffuse.set_green(green.wrapping_sub(sub));
                 let red = color.red();
-                let sub = ((red as i32 - g_AnmPhotoBlend.red as i32) as f32 * distance) as u8;
+                let sub = ((red as i32 - (*AnmPhotoBlendPointer()).red as i32) as f32 * distance) as u8;
                 (*q.add(0)).diffuse.set_red(red.wrapping_sub(sub));
                 let alpha = (color.alpha() as f32 * (1.0f32 - distance)) as u8;
                 (*q.add(0)).diffuse.set_alpha(alpha);
@@ -5915,7 +5919,7 @@ impl AnmRenderManagerView {
         self.Project3DQuad(vm);
         unsafe {
             let mut transformedVertices = [AnmFloat4View::new(); 4];
-            let distanceRange = g_AnmPhotoBlend.nearDistance - g_AnmPhotoBlend.farDistance;
+            let distanceRange = (*AnmPhotoBlendPointer()).nearDistance - (*AnmPhotoBlendPointer()).farDistance;
             let color = if (*vm).useSecondaryColor() != 0 {
                 (*vm).secondaryColor
             } else {
@@ -5934,24 +5938,24 @@ impl AnmRenderManagerView {
                     transformed.z - crate::StageCameraDefaults::g_StagePublishedCamera.position.z,
                 );
                 let mut distance = AnmFloat3Length(&cameraDelta);
-                if g_AnmPhotoBlend.nearDistance < distance {
-                    distance = (g_AnmPhotoBlend.nearDistance - distance) / distanceRange;
+                if (*AnmPhotoBlendPointer()).nearDistance < distance {
+                    distance = ((*AnmPhotoBlendPointer()).nearDistance - distance) / distanceRange;
                     if distance >= 1.0f32 {
-                        (*q.add(i)).set_color(g_AnmPhotoBlend.farColor.raw());
+                        (*q.add(i)).set_color((*AnmPhotoBlendPointer()).farColor.raw());
                         (*q.add(i)).diffuse.set_alpha(color.alpha());
                     } else {
                         let blue = color.blue();
-                        let sub = ((blue as f32) - g_AnmPhotoBlend.blue) * distance;
+                        let sub = ((blue as f32) - (*AnmPhotoBlendPointer()).blue) * distance;
                         (*q.add(i)).diffuse.set_blue(blue.wrapping_sub(sub as u8));
 
                         let green = color.green();
-                        let sub = ((green as f32) - g_AnmPhotoBlend.green) * distance;
+                        let sub = ((green as f32) - (*AnmPhotoBlendPointer()).green) * distance;
                         (*q.add(i)).diffuse.set_green(green.wrapping_sub(sub as u8));
 
                         let redAlpha: u16 =
                             (color.red() as u16) | ((color.alpha() as u16) << 8);
                         let red = color.red();
-                        let sub = ((red as f32) - g_AnmPhotoBlend.red) * distance;
+                        let sub = ((red as f32) - (*AnmPhotoBlendPointer()).red) * distance;
                         (*q.add(i))
                             .diffuse
                             .set_red((redAlpha as u8).wrapping_sub(sub as u8));
@@ -10273,12 +10277,12 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         unsafe {
             let savedBg = crate::StageCameraDefaults::g_StagePublishedCamera.position;
-            let savedPos = g_AnmPosition491DA0;
+            let savedPos = crate::StageCameraDefaults::g_StagePublishedCamera.normalizedDirection;
             let savedRng = g_RngView;
             let savedAlt = g_AlternateRngView;
 
             crate::StageCameraDefaults::g_StagePublishedCamera.position = AnmFloat3View::from_xyz(4.0, 5.0, 6.0);
-            g_AnmPosition491DA0 = AnmFloat3View::from_xyz(7.0, 8.0, 9.0);
+            crate::StageCameraDefaults::g_StagePublishedCamera.normalizedDirection = AnmFloat3View::from_xyz(7.0, 8.0, 9.0);
             g_RngView = RngView::new();
             g_RngView.seed = 0x1234;
             g_AlternateRngView = RngView::new();
@@ -10329,7 +10333,7 @@ mod tests {
             assert_eq!(g_RngView.seed, probe.seed);
 
             crate::StageCameraDefaults::g_StagePublishedCamera.position = savedBg;
-            g_AnmPosition491DA0 = savedPos;
+            crate::StageCameraDefaults::g_StagePublishedCamera.normalizedDirection = savedPos;
             g_RngView = savedRng;
             g_AlternateRngView = savedAlt;
         }

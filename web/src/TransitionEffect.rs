@@ -54,8 +54,7 @@ pub static mut g_GameStartupCounter: i32 = 0;
 // TODO(ProductData/Stage): consolidate g_TransitionViewport (0x491CF4, retains
 // minZ/maxZ) and the shake globals (0x491E64/0x491E68) with their real owner.
 pub static mut g_TransitionViewport: AnmViewportView = AnmViewportView::new();
-pub static mut g_TransitionShakeX: f32 = 0.0;
-pub static mut g_TransitionShakeY: f32 = 0.0;
+// ProductData.asm aliases crate::StageCameraDefaults::g_StagePublishedCamera.value0E8/Y with StagePublishedCamera.value0E8/value0EC.
 
 // AnmRenderManagerView::FlushVertexBuffer is implemented in AnmManager.rs.
 
@@ -313,18 +312,18 @@ unsafe extern "C" fn TransitionShakeLinear(argument: *mut c_void) -> i32 {
     let mut half = AdvanceShakeRng() as u32;
     let mut choice = ((half << 16) | half) % 3u32;
     match choice {
-        0 => g_TransitionShakeX = 0.0f32,
-        1 => g_TransitionShakeX = amplitude,
-        2 => g_TransitionShakeX = -amplitude,
+        0 => crate::StageCameraDefaults::g_StagePublishedCamera.value0E8 = 0.0f32,
+        1 => crate::StageCameraDefaults::g_StagePublishedCamera.value0E8 = amplitude,
+        2 => crate::StageCameraDefaults::g_StagePublishedCamera.value0E8 = -amplitude,
         _ => {}
     }
     AdvanceShakeRng();
     half = AdvanceShakeRng() as u32;
     choice = ((half << 16) | half) % 3u32;
     match choice {
-        0 => g_TransitionShakeY = 0.0f32,
-        1 => g_TransitionShakeY = amplitude,
-        2 => g_TransitionShakeY = -amplitude,
+        0 => crate::StageCameraDefaults::g_StagePublishedCamera.value0EC = 0.0f32,
+        1 => crate::StageCameraDefaults::g_StagePublishedCamera.value0EC = amplitude,
+        2 => crate::StageCameraDefaults::g_StagePublishedCamera.value0EC = -amplitude,
         _ => {}
     }
     1
@@ -371,15 +370,15 @@ unsafe extern "C" fn TransitionShakeEnvelope(argument: *mut c_void) -> i32 {
     // before both RNG calls; keep that observable x87 lifetime.
     let amplitude: f32 = (*effect).frames as f32 * envelope;
     match AnmRandomU32InRange(&mut g_RngView, 3) {
-        0 => g_TransitionShakeX = 0.0f32,
-        1 => g_TransitionShakeX = amplitude,
-        2 => g_TransitionShakeX = -amplitude,
+        0 => crate::StageCameraDefaults::g_StagePublishedCamera.value0E8 = 0.0f32,
+        1 => crate::StageCameraDefaults::g_StagePublishedCamera.value0E8 = amplitude,
+        2 => crate::StageCameraDefaults::g_StagePublishedCamera.value0E8 = -amplitude,
         _ => {}
     }
     match AnmRandomU32InRange(&mut g_RngView, 3) {
-        0 => g_TransitionShakeY = 0.0f32,
-        1 => g_TransitionShakeY = amplitude,
-        2 => g_TransitionShakeY = -amplitude,
+        0 => crate::StageCameraDefaults::g_StagePublishedCamera.value0EC = 0.0f32,
+        1 => crate::StageCameraDefaults::g_StagePublishedCamera.value0EC = amplitude,
+        2 => crate::StageCameraDefaults::g_StagePublishedCamera.value0EC = -amplitude,
         _ => {}
     }
     1

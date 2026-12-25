@@ -69,10 +69,7 @@ use crate::StageScript::StageCameraStateView;
 // real initial values belong to the data image loader.
 pub static mut g_EnemyInterpolationOrigin: PlayerFloat3 = PlayerFloat3::new();
 pub static mut g_EnemyInterpolationBasis: EnemyFloat2 = EnemyFloat2::new();
-pub static mut g_EnemyViewMatrix: AnmMatrixView = AnmMatrixView::new();
-pub static mut g_EnemyProjectionMatrix: AnmMatrixView = AnmMatrixView::new();
 pub static mut g_EnemyWorldMatrix: AnmMatrixView = AnmMatrixView::new();
-pub static mut g_EnemyViewport: AnmViewportView = AnmViewportView::new();
 
 pub static mut g_EnemyCancelHalfScale: f32 = 0.0;
 // ProductData.asm 0x474804..0x47481C: the Min/Max names are swapped
@@ -1463,9 +1460,9 @@ impl EnemyRuntimeView {
                         D3DXVec3Project(
                             &mut spawn.position as *mut PlayerFloat3,
                             &world as *const PlayerFloat3,
-                            addr_of!(g_EnemyViewport),
-                            addr_of!(g_EnemyProjectionMatrix),
-                            addr_of!(g_EnemyViewMatrix),
+                            core::ptr::addr_of!(crate::StageCameraDefaults::g_StagePublishedCamera.viewport),
+                            core::ptr::addr_of!(crate::StageCameraDefaults::g_StagePublishedCamera.projectionMatrix),
+                            core::ptr::addr_of!(crate::StageCameraDefaults::g_StagePublishedCamera.viewMatrix),
                             addr_of!(g_EnemyWorldMatrix),
                         );
                         spawn.position.x -= 224.0f32;
