@@ -80,7 +80,7 @@
      [1m[94m|[0m                                                [92m++++++++++++[0m
 
 [1m[33mwarning[0m: `th10-web` (lib test) generated 7 warnings (run `cargo fix --lib -p th10-web --tests` to apply 4 suggestions)
-[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 8.35s
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 9.50s
 [1m[92m     Running[0m unittests src/lib.rs (web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a)
 
 running 419 tests
@@ -103,9 +103,90 @@ test AnmManager::executescript_tests::i_set_variable_then_end ... ok
 test AnmManager::executescript_tests::position_scale_and_wait_ops ... ok
 test AnmManager::executescript_tests::stop_sets_stopped_and_ticks_velocity ... ok
 test AnmManager::tests::add_normalize_angle_wraps_to_signed_pi ... ok
-test AnmManager::tests::add_vm_variants_list_order_and_ids ... 
-thread 'AnmManager::tests::add_vm_variants_list_order_and_ids' (2691) has overflowed its stack
-fatal runtime error: stack overflow, aborting
+test AnmManager::tests::add_vm_variants_list_order_and_ids ... ok
+test AnmManager::tests::allocate_and_remove_vm_pool_and_heap ... ok
+test AnmManager::tests::alpha_interpolation_evaluate_modes ... 
+thread 'AnmManager::tests::alpha_interpolation_evaluate_modes' (2707) panicked at src/AnmManager.rs:10675:9:
+assertion `left == right` failed
+  left: 14
+ right: 20
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test AnmManager::tests::anm_random_u32_in_range_uses_upper_then_lower_word ... ok
+test AnmManager::tests::calculate_anm_interpolation_all_modes ... ok
+test AnmManager::tests::color_interpolation_evaluate_modes ... 
+thread 'AnmManager::tests::color_interpolation_evaluate_modes' (2710) panicked at src/AnmManager.rs:10577:9:
+assertion `left == right` failed
+  left: AnmInt3View { x: 4, y: 4, z: 4 }
+ right: AnmInt3View { x: 11, y: 11, z: 11 }
+FAILED
+test AnmManager::tests::color_view_channels ... ok
+test AnmManager::tests::float2_interpolation_evaluate_modes ... 
+thread 'AnmManager::tests::float2_interpolation_evaluate_modes' (2712) panicked at src/AnmManager.rs:10763:9:
+assertion `left == right` failed
+  left: AnmFloat2View { x: 4.0, y: 4.0 }
+ right: AnmFloat2View { x: 11.0, y: 11.0 }
+FAILED
+test AnmManager::tests::float3_and_float2_arithmetic ... ok
+test AnmManager::tests::float3_from_angle_magnitude ... ok
+test AnmManager::tests::float3_interpolation_evaluate_modes ... 
+thread 'AnmManager::tests::float3_interpolation_evaluate_modes' (2715) panicked at src/AnmManager.rs:10459:9:
+assertion `left == right` failed
+  left: AnmFloat3View { x: 4.0, y: 4.0, z: 4.0 }
+ right: AnmFloat3View { x: 11.0, y: 11.0, z: 11.0 }
+FAILED
+test AnmManager::tests::get_float_and_int_vars ... ok
+test AnmManager::tests::get_float_var_globals_and_rng_sources ... ok
+test AnmManager::tests::int3_operators_and_scale_slot_order ... ok
+test AnmManager::tests::key_struct_sizes_and_offsets ... ok
+test AnmManager::tests::loaded_set_sprite_binds_sprite_and_matrices ... ok
+test AnmManager::tests::manager_marking_and_position_propagation ... ok
+test AnmManager::tests::matrix_set_identity_and_layer_insert_after ... ok
+test AnmManager::tests::player_mark_managed_vm_pending_bridges ... ok
+test AnmManager::tests::raw_instruction_layout_and_cursor ... ok
+test AnmManager::tests::start_interpolation_installers ... ok
+test AnmManager::tests::update_vms_empty_and_deletion_marked ... ok
+test AnmManager::tests::var_pointer_redirection ... ok
+test AnmManager::tests::variable_argument_mask ... ok
+test AnmManager::tests::vertex_alias_accessors ... ok
+test AnmManager::tests::vm_initialize_uses_real_helpers ... ok
+test AnmManager::tests::vm_timer_initialize_and_add ... ok
+test AnmManager::tests::vm_timer_tick_and_set_current ... ok
+test AnmRectangle::tests::draw_colored_rectangle_updates_manager_caches_without_device ... ok
+test AnmRectangle::tests::float_rect_layout ... ok
+test AnmSpecialVmCreate::tests::descriptor_layout_and_first_record ... 
+thread 'AnmSpecialVmCreate::tests::descriptor_layout_and_first_record' (2735) panicked at src/AnmSpecialVmCreate.rs:194:9:
+assertion `left == right` failed
+  left: 32
+ right: 16
+FAILED
+test AnmVmCreate::tests::flag_value_operator_or ... ok
+test AnmVmId::tests::vm_id_constructors_and_equality ... ok
+test AnmVmId::tests::vm_id_layout ... ok
+test AnmVmId::tests::vm_id_postfix_increment_is_wrapping ... ok
+test AnmVmStartScript::tests::start_script_resets_vm_for_invalid_script ... ok
+test AnmVmVertexBuffer::tests::install_copies_vertices_and_position_offset ... ok
+test BulletLifecycle::tests::reset_pool_and_empty_manager_cycle ... ok
+test BulletManager::tests::add_normalize_angle_wraps_into_pi_interval ... ok
+test BulletManager::tests::angle_difference_shortest_signed ... ok
+test BulletManager::tests::anm_float3_from_angle_magnitude ... ok
+test BulletManager::tests::bullet_tables_match_product_data ... ok
+test BulletManager::tests::bullet_views_layout_and_accessors ... ok
+test BulletManager::tests::outside_playfield_views ... ok
+test BulletManager::tests::player_float3_arithmetic_and_polar ... ok
+test BulletPoolCreation::tests::create_bullet_manager_fails_without_render_manager ... ok
+test BulletRuntime::tests::bullet_vector_view_layout_and_arithmetic ... ok
+test BulletRuntime::tests::flag_eight_deactivates_without_running_scripts ... ok
+test BulletTransform::tests::acceleration_direction_bounce_and_homing_records ... ok
+test BulletTransform::tests::jumpe_loop_reaches_none_and_stops ... ok
+test BulletTransform::tests::payload_low_halfword_accessors ... ok
+test BulletTransform::tests::select_transform_angle_sentinels ... ok
+test BulletTransform::tests::simple_transform_ops_advance_program ... ok
+test BulletTransform::tests::transform_layout_matches_native ... ok
+test Chain::tests::chain_draw_run_and_layout ... 
+thread 'Chain::tests::chain_draw_run_and_layout' (2759) panicked at src/Chain.rs:219:20:
+misaligned pointer dereference: address must be a multiple of 0x8 but is 0x7fa224003344
+thread caused non-unwinding panic. aborting.
 [1m[91merror[0m: test failed, to rerun pass `--lib`
 
 Caused by:
