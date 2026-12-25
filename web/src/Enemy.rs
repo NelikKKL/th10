@@ -2546,9 +2546,11 @@ impl EnemyEclResourceView {
         let mut cursor = packageData.wrapping_add(8);
         let mut index: u32 = 0;
         while index < animationCount {
+            // ProductData.asm aliases g_EnemyAnimationOwner with
+            // g_AnmRenderManagerView (both at the same pointer slot).
             let loaded = EnemyLoadAnimationResource(
                 (index.wrapping_add(9)) as i32,
-                g_EnemyAnimationOwner,
+                crate::AnmManager::g_AnmRenderManagerView as *mut EnemyAnimationOwnerView,
                 cursor,
             );
             let manager = crate::Gui::g_EnemyManager;
