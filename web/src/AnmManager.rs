@@ -9650,6 +9650,17 @@ pub unsafe fn AsciiManagerDrawGuiStrings(manager: *mut AsciiManagerView) -> i32 
 mod tests {
     use super::*;
 
+    // AnmRenderManagerView is ~7.3 MB; allocate it directly on the heap so
+    // tests never build a zeroed temporary on the thread stack.
+    fn zeroed_manager_box() -> Box<AnmRenderManagerView> {
+        unsafe {
+            let layout = std::alloc::Layout::new::<AnmRenderManagerView>();
+            let ptr = std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
+            assert!(!ptr.is_null());
+            Box::from_raw(ptr)
+        }
+    }
+
     #[test]
     fn float3_and_float2_arithmetic() {
         let a = AnmFloat3View::from_xyz(1.0, 2.0, 3.0);
@@ -10888,7 +10899,7 @@ mod tests {
         let _guard = g_PlatformTestLock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let manager: Box<AnmRenderManagerView> = zeroed_manager_box();
         let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
         unsafe {
             let vm0 = (*m).AllocateVm();
@@ -10937,7 +10948,7 @@ mod tests {
         let _guard = g_PlatformTestLock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let manager: Box<AnmRenderManagerView> = zeroed_manager_box();
         let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
         unsafe {
             let a = (*m).AllocateVm();
@@ -11011,7 +11022,7 @@ mod tests {
         let _guard = g_PlatformTestLock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let manager: Box<AnmRenderManagerView> = zeroed_manager_box();
         let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
 
         unsafe {
@@ -11059,7 +11070,7 @@ mod tests {
         let _guard = g_PlatformTestLock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let manager: Box<AnmRenderManagerView> = zeroed_manager_box();
         let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
 
         let mut loadedA: AnmLoadedView =
@@ -11129,7 +11140,7 @@ mod tests {
         let _guard = g_PlatformTestLock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let manager: Box<AnmRenderManagerView> = unsafe { Box::new(core::mem::zeroed()) };
+        let manager: Box<AnmRenderManagerView> = zeroed_manager_box();
         let m: *mut AnmRenderManagerView = &*manager as *const _ as *mut _;
         unsafe {
             let saved = g_AnmRenderManagerView;
