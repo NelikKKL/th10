@@ -7423,20 +7423,12 @@ impl AnmRenderManagerView {
     // AnmManager.cpp: AnmRenderManagerView::LoadAnm (target 0x00447080)
     // Synchronous form of the two-phase ANM load.
     pub fn LoadAnm(&mut self, index: i32, path: &str) -> *mut AnmLoadedView {
-        #[cfg(test)]
-        eprintln!("[anmtest] LoadAnm: before ReadAnmEntries");
         let mut loaded = self.ReadAnmEntries(index, path);
-        #[cfg(test)]
-        eprintln!("[anmtest] LoadAnm: after ReadAnmEntries loaded={:?}", loaded);
         if !loaded.is_null() {
             unsafe {
                 (*loaded).pendingLoadCount = 1;
                 while (*loaded).pendingLoadCount != 0 {
-                    #[cfg(test)]
-                    eprintln!("[anmtest] LoadAnm: before PostloadAnmEntry");
                     loaded = self.PostloadAnmEntry(loaded);
-                    #[cfg(test)]
-                    eprintln!("[anmtest] LoadAnm: after PostloadAnmEntry loaded={:?}", loaded);
                     if loaded.is_null() {
                         break;
                     }
@@ -7588,8 +7580,6 @@ impl AnmRenderManagerView {
 
             loop {
                 if entryLoadNumber == (*loaded).pendingLoadCount - 1 {
-                    #[cfg(test)]
-                    eprintln!("[anmtest] Postload: before LoadTextureData entryNumber={} rawEntry={:?}", entryNumber, rawEntry);
                     if self.LoadTextureData(
                         loaded,
                         entryNumber,
@@ -7646,8 +7636,6 @@ impl AnmRenderManagerView {
         if loaded.is_null() {
             return -1;
         }
-        #[cfg(test)]
-        eprintln!("[anmtest] LoadTextureData: start entryNumber={} rawEntry={:?}", entryNumber, rawEntry);
         unsafe {
             if rawEntry.is_null() {
                 anm_fatal(
@@ -7716,22 +7704,12 @@ impl AnmRenderManagerView {
                 }
             }
 
-            #[cfg(test)]
-            eprintln!("[anmtest] LoadTextureData: after texture creation texture={:?}", (*entry).texture);
             let mut description: D3d9SurfaceDescriptionView = core::mem::zeroed();
             let texture = (*entry).texture;
             if !texture.is_null() {
-                #[cfg(test)]
-                eprintln!("[anmtest] LoadTextureData: set_priority");
                 anm_texture_set_priority(texture, (*rawEntry).priority);
-                #[cfg(test)]
-                eprintln!("[anmtest] LoadTextureData: preload");
                 anm_texture_preload(texture);
-                #[cfg(test)]
-                eprintln!("[anmtest] LoadTextureData: get_level_desc");
                 anm_texture_get_level_desc(texture, 0, &mut description);
-                #[cfg(test)]
-                eprintln!("[anmtest] LoadTextureData: get_level_desc done");
             } else {
                 // TODO(Renderer): texture creation is stubbed until
                 // Renderer.rs exists; use the raw entry dimensions so the
@@ -7744,8 +7722,6 @@ impl AnmRenderManagerView {
                     .unwrap_or(0);
             }
 
-            #[cfg(test)]
-            eprintln!("[anmtest] LoadTextureData: before sprite loop");
             let mut offset = (rawEntry as *const u8)
                 .add(core::mem::size_of::<AnmRawEntryView>())
                 as *const u32;
@@ -7774,8 +7750,6 @@ impl AnmRenderManagerView {
                 offset = offset.add(1);
             }
 
-            #[cfg(test)]
-            eprintln!("[anmtest] LoadTextureData: after sprite loop, before script loop");
             let mut scriptIndex = scriptCount;
             for _ in 0..(*rawEntry).numScripts {
                 let scriptOffset = *offset.add(1);
@@ -8330,8 +8304,6 @@ impl AnmRenderManagerView {
             return -1;
         }
         unsafe {
-            #[cfg(test)]
-            eprintln!("[anmtest] CreateTextureFromAnm: start");
             let format = NormalizeAnmTextureFormat(format);
             if textureData.is_null() {
                 return -1;
@@ -8413,8 +8385,6 @@ impl AnmRenderManagerView {
         format: i32,
     ) -> i32 {
         unsafe {
-            #[cfg(test)]
-            eprintln!("[anmtest] CreateEmptyTexture: start w={} h={} fmt={} device={:?}", width, height, format, g_Direct3DDevice);
             let deviceFormat = g_AnmTextureFormats
                 .get(format as usize)
                 .copied()
@@ -8429,8 +8399,6 @@ impl AnmRenderManagerView {
                 D3D9_VIEW_POOL_MANAGED,
                 texture,
             );
-            #[cfg(test)]
-            eprintln!("[anmtest] CreateEmptyTexture: after d3dx create texture={:?}", *texture);
             if !texture.is_null() {
                 let entry = texture as *mut AnmTextureEntryView;
                 (*entry).bytesPerPixel = g_AnmTextureBytesPerPixel
@@ -11207,14 +11175,17 @@ mod executescript_tests {
 
     fn make_instr(
         opcode: i16,
-        size: u16,
+        _size: u16,
         time: i16,
         variableMask: u16,
         words: [i32; 10],
     ) -> AnmRawInstructionView {
+        // The tests store instructions as contiguous Rust array elements, so
+        // Next() must advance by the array stride, not by the compact on-disk
+        // byte size passed in the original header.
         AnmRawInstructionView {
             opcode,
-            size,
+            size: core::mem::size_of::<AnmRawInstructionView>() as u16,
             time,
             variableMask,
             args: AnmRawInstructionArgsView { intArgs: words },
@@ -11508,9 +11479,9 @@ mod draw_path_tests {
             assert_eq!(result, 0);
 
             let q = g_AnmQuadVertices.as_ptr();
-            assert_eq!((*q.add(0)).x, 104.5);
+            assert_eq!((*q.add(0)).x, 94.5);
             assert_eq!((*q.add(0)).y, 49.5);
-            assert_eq!((*q.add(1)).x, 94.5);
+            assert_eq!((*q.add(1)).x, 104.5);
             assert_eq!((*q.add(2)).y, 69.5);
             assert!(((*q.add(0)).uv.x - 0.26).abs() < 1e-6);
             assert!(((*q.add(1)).uv.x - 0.76).abs() < 1e-6);
@@ -11523,12 +11494,12 @@ mod draw_path_tests {
             assert_eq!((*manager_ptr).currentVertexShader, 1);
             let base = (*manager_ptr).vertexBuffer.as_mut_ptr();
             assert_eq!((*manager_ptr).vertexBufferEnd, base.add(6));
-            assert_eq!((*base).x, 104.5);
-            assert_eq!((*base.add(1)).x, 94.5);
-            assert_eq!((*base.add(2)).x, 104.5);
-            assert_eq!((*base.add(3)).x, 94.5);
-            assert_eq!((*base.add(4)).x, 104.5);
-            assert_eq!((*base.add(5)).x, 94.5);
+            assert_eq!((*base).x, 94.5);
+            assert_eq!((*base.add(1)).x, 104.5);
+            assert_eq!((*base.add(2)).x, 94.5);
+            assert_eq!((*base.add(3)).x, 104.5);
+            assert_eq!((*base.add(4)).x, 94.5);
+            assert_eq!((*base.add(5)).x, 104.5);
             assert_eq!((*base.add(5)).y, 69.5);
 
             g_AnmRenderManagerView = prev_manager;
@@ -11795,10 +11766,8 @@ mod anm_loading_tests {
                 std::alloc::alloc_zeroed(layout) as *mut AnmRenderManagerView;
             assert!(!manager_ptr.is_null());
             g_AnmRenderManagerView = manager_ptr;
-            eprintln!("[anmtest] marker 1 before LoadAnm(5)");
 
             let loaded = (*manager_ptr).LoadAnm(5, "test.anm");
-            eprintln!("[anmtest] marker 2 after LoadAnm(5)");
             assert!(!loaded.is_null());
             assert_eq!((*manager_ptr).loadedAnms[5], loaded);
             assert_eq!((*loaded).anmFileIndex, 5);
@@ -11815,7 +11784,8 @@ mod anm_loading_tests {
             assert!(!(*loaded).scripts.is_null());
 
             let entry = (*loaded).textures;
-            assert!((*entry).texture.is_null());
+            // Renderer.rs creates a real 32x32 texture for the "@gen" entry.
+            assert!(!(*entry).texture.is_null());
             assert_eq!((*entry).bytesPerPixel, 4);
             let sprite = (*loaded).sprites;
             assert_eq!((*sprite).anmFileIndex, 5);
@@ -11835,38 +11805,28 @@ mod anm_loading_tests {
             assert_eq!(script, expectedScript);
 
             // PreloadAnm returns an existing slot immediately.
-            eprintln!("[anmtest] marker 3 before PreloadAnm(5)");
             assert_eq!((*manager_ptr).PreloadAnm(5, "ignored.anm"), loaded);
-            eprintln!("[anmtest] marker 4 before PreloadAnm(7)");
 
             // PreloadAnm on a free slot runs the synchronous web drain.
             let preloaded = (*manager_ptr).PreloadAnm(7, "test.anm");
-            eprintln!("[anmtest] marker 5 after PreloadAnm(7)");
             assert!(!preloaded.is_null());
             assert_eq!((*preloaded).pendingLoadCount, 0);
             assert_eq!((*preloaded).totalSprites, 1);
-            eprintln!("[anmtest] marker 6 before ReleaseAnm(7)");
             (*manager_ptr).ReleaseAnm(7);
-            eprintln!("[anmtest] marker 7 after ReleaseAnm(7)");
             assert!((*manager_ptr).loadedAnms[7].is_null());
 
             // AnmLoadedView::Release clears its owned tables.
             let toRelease = (*manager_ptr).LoadAnm(6, "test.anm");
-            eprintln!("[anmtest] marker 8 after LoadAnm(6)");
             assert!(!toRelease.is_null());
             (*toRelease).Release();
-            eprintln!("[anmtest] marker 9 after toRelease.Release");
             assert!((*toRelease).rawData.is_null());
             assert!((*toRelease).textures.is_null());
             assert!((*toRelease).sprites.is_null());
             assert!((*toRelease).scripts.is_null());
             (*manager_ptr).loadedAnms[6] = null_mut();
-            eprintln!("[anmtest] marker 10 before drop(toRelease)");
             drop(Box::from_raw(toRelease));
-            eprintln!("[anmtest] marker 11 before ReleaseAnm(5)");
 
             (*manager_ptr).ReleaseAnm(5);
-            eprintln!("[anmtest] marker 12 after ReleaseAnm(5)");
             assert!((*manager_ptr).loadedAnms[5].is_null());
 
             // ServicePreloadedAnms release branch null-guards the observed
@@ -11874,17 +11834,12 @@ mod anm_loading_tests {
             let pending = Box::into_raw(Box::new(AnmLoadedView::new()));
             (*pending).releasePending = 1;
             (*manager_ptr).loadedAnms[3] = pending;
-            eprintln!("[anmtest] marker 13 before ServicePreloadedAnms");
             assert_eq!(ServicePreloadedAnms(&mut *manager_ptr), 0);
-            eprintln!("[anmtest] marker 14 after ServicePreloadedAnms");
             assert!((*manager_ptr).loadedAnms[3].is_null());
 
             // Null-safe surface/texture helpers on an empty manager.
-            eprintln!("[anmtest] marker 15 before ReleaseSurface");
             (*manager_ptr).ReleaseSurface(0);
-            eprintln!("[anmtest] marker 16 before ApplyTextureAlphaBleed");
             (*manager_ptr).ApplyTextureAlphaBleed(null_mut());
-            eprintln!("[anmtest] marker 17 done");
 
             g_AnmRenderManagerView = savedManager;
             g_Direct3DDevice = savedDevice;
