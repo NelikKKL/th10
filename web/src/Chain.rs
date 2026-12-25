@@ -14,8 +14,9 @@ use crate::Platform::{self, CRITICAL_SECTION};
 // typedef int (__fastcall *ChainCallback)(void *arg);
 pub type ChainCallback = Option<unsafe extern "C" fn(arg: *mut c_void) -> i32>;
 
-// offsetof(ChainElem, self) — the embedded ListNode's base offset.
-const CHAIN_ELEM_NODE_OFFSET: usize = 0x14;
+// offsetof(ChainElem, self) — the embedded ListNode's base offset
+// (0x14 on the original 32-bit target, 0x20 on 64-bit test hosts).
+const CHAIN_ELEM_NODE_OFFSET: usize = core::mem::offset_of!(ChainElem, self_);
 
 #[repr(C)]
 pub struct ChainElem {
@@ -632,11 +633,21 @@ mod tests {
             TEST_CALL_COUNT = 0;
         }
 
-        assert_eq!(core::mem::size_of::<ChainElem>(), 0x24);
-        assert_eq!(core::mem::offset_of!(ChainElem, callback), 0x08);
-        assert_eq!(core::mem::offset_of!(ChainElem, addedCallback), 0x0c);
-        assert_eq!(core::mem::offset_of!(ChainElem, deletedCallback), 0x10);
-        assert_eq!(core::mem::offset_of!(ChainElem, self_), 0x14);
-        assert_eq!(core::mem::size_of::<Chain>(), 0x48);
+        #[cfg(target_pointer_width = "32")]
+        {
+            assert_eq!(core::mem::size_of::<ChainElem>(), 0x24);
+            assert_eq!(core::mem::offset_of!(ChainElem, callback), 0x08);
+            assert_eq!(core::mem::offset_of!(ChainElem, addedCallback), 0x0c);
+            assert_eq!(core::mem::offset_of!(ChainElem, deletedCallback), 0x10);
+            assert_eq!(core::mem::offset_of!(ChainElem, self_), 0x14);
+            assert_eq!(core::mem::size_of::<Chain>(), 0x48);
+        }
+        #[cfg(target_pointer_width = "64")]
+        {
+            assert_eq!(core::mem::offset_of!(ChainElem, callback), 0x08);
+            assert_eq!(core::mem::offset_of!(ChainElem, addedCallback), 0x10);
+            assert_eq!(core::mem::offset_of!(ChainElem, deletedCallback), 0x18);
+            assert_eq!(core::mem::offset_of!(ChainElem, self_), 0x20);
+        }
     }
 }
