@@ -80,7 +80,7 @@
      [1m[94m|[0m                                                [92m++++++++++++[0m
 
 [1m[33mwarning[0m: `th10-web` (lib test) generated 7 warnings (run `cargo fix --lib -p th10-web --tests` to apply 4 suggestions)
-[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 8.68s
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 8.33s
 [1m[92m     Running[0m unittests src/lib.rs (web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a)
 
 running 419 tests
@@ -106,7 +106,7 @@ test AnmManager::tests::add_normalize_angle_wraps_to_signed_pi ... ok
 test AnmManager::tests::add_vm_variants_list_order_and_ids ... ok
 test AnmManager::tests::allocate_and_remove_vm_pool_and_heap ... ok
 test AnmManager::tests::alpha_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::alpha_interpolation_evaluate_modes' (2868) panicked at src/AnmManager.rs:10675:9:
+thread 'AnmManager::tests::alpha_interpolation_evaluate_modes' (2694) panicked at src/AnmManager.rs:10675:9:
 assertion `left == right` failed
   left: 14
  right: 20
@@ -115,14 +115,14 @@ FAILED
 test AnmManager::tests::anm_random_u32_in_range_uses_upper_then_lower_word ... ok
 test AnmManager::tests::calculate_anm_interpolation_all_modes ... ok
 test AnmManager::tests::color_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::color_interpolation_evaluate_modes' (2871) panicked at src/AnmManager.rs:10577:9:
+thread 'AnmManager::tests::color_interpolation_evaluate_modes' (2697) panicked at src/AnmManager.rs:10577:9:
 assertion `left == right` failed
   left: AnmInt3View { x: 4, y: 4, z: 4 }
  right: AnmInt3View { x: 11, y: 11, z: 11 }
 FAILED
 test AnmManager::tests::color_view_channels ... ok
 test AnmManager::tests::float2_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::float2_interpolation_evaluate_modes' (2873) panicked at src/AnmManager.rs:10763:9:
+thread 'AnmManager::tests::float2_interpolation_evaluate_modes' (2699) panicked at src/AnmManager.rs:10763:9:
 assertion `left == right` failed
   left: AnmFloat2View { x: 4.0, y: 4.0 }
  right: AnmFloat2View { x: 11.0, y: 11.0 }
@@ -130,7 +130,7 @@ FAILED
 test AnmManager::tests::float3_and_float2_arithmetic ... ok
 test AnmManager::tests::float3_from_angle_magnitude ... ok
 test AnmManager::tests::float3_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::float3_interpolation_evaluate_modes' (2876) panicked at src/AnmManager.rs:10459:9:
+thread 'AnmManager::tests::float3_interpolation_evaluate_modes' (2702) panicked at src/AnmManager.rs:10459:9:
 assertion `left == right` failed
   left: AnmFloat3View { x: 4.0, y: 4.0, z: 4.0 }
  right: AnmFloat3View { x: 11.0, y: 11.0, z: 11.0 }
@@ -155,7 +155,7 @@ test AnmManager::tests::vm_timer_tick_and_set_current ... ok
 test AnmRectangle::tests::draw_colored_rectangle_updates_manager_caches_without_device ... ok
 test AnmRectangle::tests::float_rect_layout ... ok
 test AnmSpecialVmCreate::tests::descriptor_layout_and_first_record ... 
-thread 'AnmSpecialVmCreate::tests::descriptor_layout_and_first_record' (2896) panicked at src/AnmSpecialVmCreate.rs:194:9:
+thread 'AnmSpecialVmCreate::tests::descriptor_layout_and_first_record' (2722) panicked at src/AnmSpecialVmCreate.rs:194:9:
 assertion `left == right` failed
   left: 32
  right: 16
@@ -196,12 +196,3 @@ test DecomphelpLeafAccessors::tests::simple_accessors_preserve_raw_layout ... ok
 test DecomphelpLeafTypes::tests::abs_matches_conditional_macro ... ok
 test DecomphelpLeafTypes::tests::scalar_alias_sizes_match ... ok
 test EclVm::eclvm_cpp_tests::run_jump_if_false_and_compare ... 
-thread 'EclVm::eclvm_cpp_tests::run_jump_if_false_and_compare' (2932) panicked at src/EclVm.rs:2178:13:
-misaligned pointer dereference: address must be a multiple of 0x8 but is 0x7f6d049fb2b4
-thread caused non-unwinding panic. aborting.
-[1m[91merror[0m: test failed, to rerun pass `--lib`
-
-Caused by:
-  process didn't exit successfully: `/home/runner/work/th10/th10/web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a --test-threads=1 --nocapture` (signal: 6, SIGABRT: process abort signal)
-[1m[91merror[0m: 1 target failed:
-    `--lib`
