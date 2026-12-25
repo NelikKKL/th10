@@ -72,7 +72,9 @@ mod tests {
             let previous = g_AnmRenderManagerView;
 
             let mut manager_uninit = Box::<AnmRenderManagerView>::new_uninit();
-            manager_uninit.as_mut_ptr().write_bytes(0, 1);
+            manager_uninit
+                .as_mut_ptr()
+                .write_bytes(0, core::mem::size_of::<AnmRenderManagerView>());
             let mut manager = manager_uninit.assume_init();
 
             let mut vm: Box<AnmVmView> =
