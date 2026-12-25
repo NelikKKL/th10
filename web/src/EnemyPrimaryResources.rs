@@ -4,8 +4,6 @@
 // The real object/pointer is owned by ProductData.asm / game setup, so the
 // global starts null here (BSS default).
 
-use core::ptr::null_mut;
-
 use crate::AnmManager::AnmLoadedView;
 
 #[repr(C)]
@@ -15,9 +13,10 @@ pub struct EnemyPrimaryResourceOwnerView {
 }
 
 // Shared by EnemyPrimaryResources.hpp and ItemResources.hpp (both headers
-// declare the same C++ extern symbol). This is the single Rust definition;
-// ItemResources re-exports it.
-pub static mut g_EnemyPrimaryResourceOwner: *mut EnemyPrimaryResourceOwnerView = null_mut();
+// declare the same C++ extern symbol) and aliased with g_ScriptViewerBullets /
+// g_GameOwner4776F0 / g_EnemyBulletManager in ProductData.asm (0x4776F0).
+// This is the single Rust definition; ItemResources re-exports it.
+pub use crate::BulletManager::g_ScriptViewerBullets as g_EnemyPrimaryResourceOwner;
 
 #[cfg(test)]
 mod tests {

@@ -96,6 +96,9 @@ pub fn MainConfigureCamera(camera: *mut AnmViewportOwnerView) {
         if !manager.is_null() {
             (*manager).FlushVertexBuffer();
         }
+        // The ANM draw path culls quads against g_AnmViewportOwner->viewport,
+        // so the active camera must follow every screen/gameplay switch.
+        crate::AnmManager::g_AnmViewportOwner = camera;
         let width = (*camera).viewport.width as f32;
         let height = (*camera).viewport.height as f32;
         let half_width = width * 0.5f32;

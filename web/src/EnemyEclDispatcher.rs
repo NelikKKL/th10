@@ -613,7 +613,7 @@ pub fn EnemyCancelBulletRecord(bullet: *mut u8) -> u32 {
             if effectScript >= 0 {
                 let owner = crate::EnemyPrimaryResources::g_EnemyPrimaryResourceOwner;
                 if !owner.is_null() {
-                    let primary = (*owner).primaryEnemyResource;
+                    let primary = (*owner).bulletAnm;
                     if !primary.is_null() {
                         (*primary).CreateVmAtWorldVariant0(
                             effectScript,

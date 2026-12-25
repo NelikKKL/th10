@@ -285,7 +285,7 @@ impl EnemyGameStateView {
         let primary = if resourceOwner.is_null() {
             null_mut()
         } else {
-            (*resourceOwner).primaryEnemyResource
+            (*resourceOwner).bulletAnm
         };
         self.managedVmId = CreatePanelAnimation(primary, 417).value;
 

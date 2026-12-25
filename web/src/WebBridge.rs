@@ -376,6 +376,15 @@ pub fn web_debug_game() -> String {
                 (*stage).objectVms, (*stage).scriptVms.as_ptr(), (*stage).anm,
             ));
         }
+        out.push_str(&format!(
+            "diff enemy={} spawnLayer={} selDiff={} stage={} bullets={:p} activeBullets={}\n",
+            crate::Enemy::g_EnemyDifficulty,
+            crate::Enemy::g_EnemySpawnLayerIndex,
+            crate::GameScoreState::g_GameScoreState.history.selection.difficulty,
+            crate::GameScoreState::g_GameScoreState.selectedStage,
+            crate::BulletManager::g_ScriptViewerBullets,
+            if crate::BulletManager::g_ScriptViewerBullets.is_null() { -1 } else { (*crate::BulletManager::g_ScriptViewerBullets).activeBulletCount },
+        ));
         let mgr = crate::Gui::g_EnemyManager;
         if mgr.is_null() {
             out.push_str("enemyMgr=null\n");
@@ -398,12 +407,13 @@ pub fn web_debug_game() -> String {
                     let tl_next = (*host).threadList.next;
                     let tl_ctx = (*host).threadList.context;
                     out.push_str(&format!(
-                        " e{}={:p} flags={:#x} life={} pos=({:.1},{:.1}) timer={} ci={:p}(op={} t={} sz={}) time={:.1} stackTop={} tlNext={:p} tlCtx={:p} embCtx={:p}\n",
+                        " e{}={:p} flags={:#x} life={} pos=({:.1},{:.1}) timer={} ci={:p}(op={} t={} sz={}) time={:.1} stackTop={} mask={:#x} f1028={:#x} mirror={:p} owned={:p} v1038={} tlNext={:p} tlCtx={:p} embCtx={:p}\n",
                         count, e, (*e).runtime.flags, (*e).runtime.life,
                         (*e).runtime.worldMotion.position.x, (*e).runtime.worldMotion.position.y,
                         (*e).runtime.updateTimer.current,
                         ci, op, ct, csz, ctime,
                         if ctx.is_null() { 0 } else { (*ctx).stack.stackTop },
+                        (*e).spawnLayerMask, (*e).flags1028, (*e).eclContextMirror, (*e).ownedAllocations, (*e).value1038,
                         tl_next, tl_ctx, (*e).activeEclContext,
                     ));
                 }

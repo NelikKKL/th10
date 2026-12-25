@@ -302,7 +302,7 @@ impl ItemManagerView {
                     }
                     if item.vm.activeSpriteIndex as i32 != item.spriteKind + 0x161 {
                         if !resourceOwner.is_null() {
-                            let resource = (*resourceOwner).primaryEnemyResource;
+                            let resource = (*resourceOwner).bulletAnm;
                             if !resource.is_null() {
                                 (*resource)
                                     .SetSprite(&mut item.vm, item.spriteKind + 0x160);
@@ -311,7 +311,7 @@ impl ItemManagerView {
                     }
                 } else if item.vm.activeSpriteIndex as i32 != item.spriteKind + 0x158 {
                     if !resourceOwner.is_null() {
-                        let resource = (*resourceOwner).primaryEnemyResource;
+                        let resource = (*resourceOwner).bulletAnm;
                         if !resource.is_null() {
                             (*resource).SetSprite(&mut item.vm, item.spriteKind + 0x157);
                         }
@@ -375,7 +375,7 @@ impl ItemManagerView {
                 }
                 let resourceOwner = g_EnemyPrimaryResourceOwner;
                 if !resourceOwner.is_null() {
-                    let resource = (*resourceOwner).primaryEnemyResource;
+                    let resource = (*resourceOwner).bulletAnm;
                     if !resource.is_null() {
                         (*resource).CreateVmAtWorldVariant0(0x189, &position);
                     }
@@ -426,7 +426,7 @@ impl ItemManagerView {
                 if (*item).kind == 3 {
                     let resourceOwner = g_EnemyPrimaryResourceOwner;
                     if !resourceOwner.is_null() {
-                        let resource = (*resourceOwner).primaryEnemyResource;
+                        let resource = (*resourceOwner).bulletAnm;
                         if !resource.is_null() {
                             (*resource).CreateVmAtWorldVariant0(0x189, location);
                         }
@@ -438,7 +438,7 @@ impl ItemManagerView {
                 let resource = if resourceOwner.is_null() {
                     null_mut::<AnmLoadedView>()
                 } else {
-                    (*resourceOwner).primaryEnemyResource
+                    (*resourceOwner).bulletAnm
                 };
                 if !resource.is_null() {
                     if kind == 10 {

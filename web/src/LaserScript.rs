@@ -96,7 +96,7 @@ impl EnemyLaserLineView {
                         (*command).arguments[2].integer,
                     ) + (*command).arguments[3].integer;
                     if !g_EnemyPrimaryResourceOwner.is_null() {
-                        let primary = (*g_EnemyPrimaryResourceOwner).primaryEnemyResource;
+                        let primary = (*g_EnemyPrimaryResourceOwner).bulletAnm;
                         let vm = &mut self.primaryVm as *mut AnmVmView;
                         AnmVmStartScript(primary, vm, script);
                     }

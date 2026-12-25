@@ -2613,7 +2613,7 @@ impl EnemyManagerView {
         let primaryOwner = g_EnemyPrimaryResourceOwner;
         if !primaryOwner.is_null() {
             (*manager).effectResources[0] =
-                (*primaryOwner).primaryEnemyResource as *mut c_void;
+                (*primaryOwner).bulletAnm as *mut c_void;
         }
 
         let resource = Box::into_raw(Box::new(EnemyEclResourceView::new()));

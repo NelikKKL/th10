@@ -106,7 +106,7 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
                 item.active = 2;
                 let resourceOwner = g_EnemyPrimaryResourceOwner;
                 if !resourceOwner.is_null() {
-                    let resource = (*resourceOwner).primaryEnemyResource;
+                    let resource = (*resourceOwner).bulletAnm;
                     if !resource.is_null() {
                         AnmVmStartScript(resource, &mut item.vm, item.kind + 0x176);
                     }

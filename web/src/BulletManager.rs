@@ -196,11 +196,12 @@ pub struct BulletUpdateGateView {
 
 pub static mut g_BulletUpdateGate: *mut BulletUpdateGateView = null_mut();
 
-// `extern void *g_EnemyBulletManager;` (ProductData).
-pub static mut g_EnemyBulletManager: *mut c_void = null_mut();
-
 // `extern BulletManagerView *g_ScriptViewerBullets;` (ProductData).
 pub static mut g_ScriptViewerBullets: *mut BulletManagerView = null_mut();
+
+// ProductData.asm places g_EnemyBulletManager, g_EnemyPrimaryResourceOwner,
+// g_GameOwner4776F0 and g_ScriptViewerBullets at the same 4-byte pointer slot.
+pub use self::g_ScriptViewerBullets as g_EnemyBulletManager;
 
 // ProductData rdata_00046CF74 (Shift-JIS, decoded to UTF-8; C string was
 // 0x47..0x0D 0x0A 0x00).

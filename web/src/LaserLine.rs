@@ -228,7 +228,7 @@ impl EnemyLaserLineView {
                     );
                 } else if collision == 2 && (self.age.current % 5) == 0 {
                     if !g_EnemyPrimaryResourceOwner.is_null() {
-                        let resource = (*g_EnemyPrimaryResourceOwner).primaryEnemyResource;
+                        let resource = (*g_EnemyPrimaryResourceOwner).bulletAnm;
                         if !resource.is_null() {
                             (*resource).CreateVmAtWorldVariant0(
                                 434,

@@ -3374,7 +3374,7 @@ impl ScriptViewerBombOwnerView {
 
         let owner = g_EnemyPrimaryResourceOwner;
         if !owner.is_null() {
-            let resource = (*owner).primaryEnemyResource;
+            let resource = (*owner).bulletAnm;
             if !resource.is_null() {
                 let id = (*resource).CreateVmAtWorldVariant0(script, &self.position30);
                 self.vmId2C = id.value as u32;
