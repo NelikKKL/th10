@@ -1298,8 +1298,8 @@ impl EclVmContext {
                             *instructionCursor = ((branch as *mut u8).wrapping_offset(
                                 (*branch).operands.jumpOperands.instructionByteOffset as isize,
                             )) as *mut EclVmInstruction;
+                            continue;
                         }
-                        continue;
                     }
                     ECL_VM_JUMP_IF_FALSE => {
                         let mut condition: i32 = 0;
