@@ -389,8 +389,14 @@ pub fn web_debug_game() -> String {
         if player.is_null() {
             out.push_str("player=null\n");
         } else {
+            let mut activeShots = 0usize;
+            for shot in (*player).shots.iter() {
+                if shot.state != 0 {
+                    activeShots += 1;
+                }
+            }
             out.push_str(&format!(
-                "player={:p} pos=({:.1},{:.1}) state={} power={} input={:#x} guiIn={:#x} guiEdges={:#x} raw={:#x} pressed={:#x} score={} faith={} lives={}\n",
+                "player={:p} pos=({:.1},{:.1}) state={} power={} input={:#x} guiIn={:#x} guiEdges={:#x} raw={:#x} pressed={:#x} score={} faith={} lives={} shots={} runtimeFlags={:#x} livesOverride={}\n",
                 player,
                 (*player).drawPosition.x,
                 (*player).drawPosition.y,
@@ -404,6 +410,20 @@ pub fn web_debug_game() -> String {
                 crate::GameScoreState::g_GameScoreState.score,
                 crate::GameScoreState::g_GameScoreState.faith,
                 crate::GameScoreState::g_GameScoreState.history.selection.unknown030,
+                activeShots,
+                crate::Gui::g_GameRuntimeFlags,
+                crate::GameManager::g_GameLivesOverride,
+            ));
+        }
+        let front = crate::FrontEnd::g_FrontEndControllerView;
+        if !front.is_null() {
+            out.push_str(&format!(
+                "front={:p} screen={} state={} cur={} count={}\n",
+                front,
+                (*front).screen,
+                (*front).screenState,
+                (*front).cursor.current,
+                (*front).cursor.count,
             ));
         }
         let mgr = crate::Gui::g_EnemyManager;

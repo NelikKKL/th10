@@ -1594,7 +1594,6 @@ pub static mut g_EnemyCallbackCriticalSection: EnemyCriticalSectionView =
 pub static mut g_EnemyCallbackLockDepth: u8 = 0;
 pub static mut g_EnemyAnimationOwner: *mut EnemyAnimationOwnerView = null_mut();
 pub static mut g_EnemyEclFilenameBuffer: [u8; 328] = [0; 328];
-pub static mut g_EnemyRank: i32 = 0;
 pub static mut g_EnemyDifficulty: i32 = 1;
 pub static mut g_EnemyAnimationMode: *mut EnemyAnimationModeView = null_mut();
 
@@ -2130,7 +2129,7 @@ impl EnemyFullObjectView {
                         value38A as i32
                     }
                 }
-                ENEMY_ECL_OPERAND_RANK => g_EnemyRank,
+                ENEMY_ECL_OPERAND_RANK => crate::GameScoreState::g_GameScoreState.rank,
                 ENEMY_ECL_OPERAND_DIFFICULTY => g_EnemyDifficulty,
                 ENEMY_ECL_OPERAND_LIFE => self.runtime.life,
                 ENEMY_ECL_OPERAND_DIFFICULTY_IS_0 => (g_EnemyDifficulty == 0) as i32,
@@ -2251,7 +2250,7 @@ impl EnemyFullObjectView {
                 ENEMY_ECL_OPERAND_BASE_VALUE20 => self.runtime.baseMotion.value20,
                 ENEMY_ECL_OPERAND_SPECIAL_ENEMY_X => enemy_special_enemy_x(),
                 ENEMY_ECL_OPERAND_SPECIAL_ENEMY_Y => enemy_special_enemy_y(),
-                ENEMY_ECL_OPERAND_RANK => g_EnemyRank as f32,
+                ENEMY_ECL_OPERAND_RANK => crate::GameScoreState::g_GameScoreState.rank as f32,
                 ENEMY_ECL_OPERAND_DIFFICULTY => g_EnemyDifficulty as f32,
                 ENEMY_ECL_OPERAND_ONE => 1.0f32,
                 ENEMY_ECL_OPERAND_ANGLE_TO_PLAYER_OFFSET => EnemyAngleFromPlayer(
@@ -3778,7 +3777,7 @@ mod enemy_cpp_tests {
             assert_eq!(enemy.ReadIntOperand(ENEMY_ECL_OPERAND_FLAG_10000), 1);
             assert_eq!(enemy.ReadIntOperand(ENEMY_ECL_OPERAND_UPDATE_TIMER), 9);
             assert_eq!(enemy.ReadIntOperand(ENEMY_ECL_OPERAND_ONE), 1);
-            assert_eq!(enemy.ReadIntOperand(ENEMY_ECL_OPERAND_RANK), g_EnemyRank);
+            assert_eq!(enemy.ReadIntOperand(ENEMY_ECL_OPERAND_RANK), crate::GameScoreState::g_GameScoreState.rank);
             assert_eq!(
                 enemy.ReadFloatOperand(ENEMY_ECL_OPERAND_LIFE),
                 77.0
