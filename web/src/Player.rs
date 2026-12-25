@@ -816,14 +816,16 @@ pub static mut g_PlayerPower: i16 = 0;
 pub static mut g_GameScore: i32 = 0;
 pub static mut g_PlayerCharacter: i32 = 0;
 pub static mut g_PlayerShotType: i32 = 0;
-pub static mut g_PlayerOptionPositionBase: [i32; 5] = [0; 5];
+pub static mut g_PlayerOptionPositionBase: [i32; 9] = [0, 0, 1, 3, 6, 10, 11, 13, 16];
 pub static mut g_PlayerOptionCoordinateScale: f32 = 0.0;
 pub static mut g_PlayerSharedOptionData: *mut PlayerOptionDataView = null_mut();
-pub static mut g_PlayerShotDataFilenames: [&'static str; 6] = [""; 6];
-pub static mut g_PlayerOptionValue04ByCharacter: [f32; 2] = [0.0; 2];
-pub static mut g_PlayerOptionValue08ByCharacter: [f32; 2] = [0.0; 2];
-pub static mut g_PlayerOptionValue0CByCharacter: [f32; 2] = [0.0; 2];
-pub static mut g_PlayerExtent2ByCharacter: [f32; 2] = [0.0; 2];
+pub static mut g_PlayerShotDataFilenames: [&'static str; 6] = [
+    "pl00a.sht", "pl00b.sht", "pl00c.sht", "pl01a.sht", "pl01b.sht", "pl01c.sht",
+];
+pub static mut g_PlayerOptionValue04ByCharacter: [f32; 2] = [2.0, 3.5];
+pub static mut g_PlayerOptionValue08ByCharacter: [f32; 2] = [5.0, 7.0];
+pub static mut g_PlayerOptionValue0CByCharacter: [f32; 2] = [40.0, 48.0];
+pub static mut g_PlayerExtent2ByCharacter: [f32; 2] = [100.0, 118.0];
 
 pub static mut g_PlayerLifecycleFlags: u32 = 0;
 pub static mut g_PlayerCallbackLockDepth: u8 = 0;
@@ -1531,8 +1533,40 @@ unsafe fn AddPlayerPositionExtent(
     }
 }
 
+unsafe extern "C" fn player_shot_acquire_target_cb(
+    player: *mut Player,
+    shot: *mut PlayerShotRuntimeView,
+    frame: i32,
+) {
+    let _ = crate::PlayerShotTracking::PlayerShotAcquireTarget(player, shot, frame);
+}
+
+unsafe extern "C" fn player_shot_track_enemy_cb(
+    player: *mut Player,
+    shot: *mut PlayerShotRuntimeView,
+) {
+    let _ = crate::PlayerShotTracking::PlayerShotTrackEnemy(player as *mut c_void, shot);
+}
+
+unsafe extern "C" fn player_shot_set_option_origin_cb(
+    player: *mut Player,
+    shot: *mut PlayerShotRuntimeView,
+) {
+    let _ = crate::PlayerShotTracking::PlayerShotSetOptionOrigin(player, shot);
+}
+
+// ProductData.asm: g_PlayerShotSpawnCallbacks / g_PlayerShotUpdateCallbacks
+// hold relocated callback indices (0=null, 1=AcquireTarget/"TrackEnemy",
+// 2=SetOptionOrigin).
+unsafe fn InitPlayerShotCallbacks() {
+    g_PlayerShotSpawnCallbacks[1] = player_shot_acquire_target_cb as usize as *mut c_void;
+    g_PlayerShotUpdateCallbacks[1] = Some(player_shot_track_enemy_cb);
+    g_PlayerShotUpdateCallbacks[2] = Some(player_shot_set_option_origin_cb);
+}
+
 // Player.cpp: PlayerInitialize (target 0x4247F0..0x424D8A)
 pub unsafe fn PlayerInitialize(player: *mut Player) -> i32 {
+    InitPlayerShotCallbacks();
     let character = g_GameScoreState.history.statisticsGroupA;
     let shotType = g_GameScoreState.history.statisticsGroupB;
     let animationFilename = if character == 0 { "pl00.anm" } else { "pl01.anm" };

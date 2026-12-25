@@ -385,6 +385,9 @@ pub unsafe extern "C" fn InputDeviceInitThread() -> i32 {
     };
     flags ^= (flags ^ pad_bit) & 0x400u32;
     g_InputSupervisorFlags = flags;
+    // DirectInput is unavailable on the web; PollInputFrame falls back to the
+    // Win32 keyboard-state path when flag 0x200 is clear.
+    crate::InputPolling::g_InputEnabled = 1;
     flags as i32
 }
 
