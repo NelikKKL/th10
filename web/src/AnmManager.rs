@@ -1723,9 +1723,9 @@ impl AnmVmView {
             ANM_VAR_POSITION_X => self.position.x,
             ANM_VAR_POSITION_Y => self.position.y,
             ANM_VAR_POSITION_Z => self.position.z,
-            ANM_VAR_GLOBAL_491D7C_X => unsafe { g_AnmBackgroundCameraPosition.x },
-            ANM_VAR_GLOBAL_491D7C_Y => unsafe { g_AnmBackgroundCameraPosition.y },
-            ANM_VAR_GLOBAL_491D7C_Z => unsafe { g_AnmBackgroundCameraPosition.z },
+            ANM_VAR_GLOBAL_491D7C_X => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.position.x },
+            ANM_VAR_GLOBAL_491D7C_Y => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.position.y },
+            ANM_VAR_GLOBAL_491D7C_Z => unsafe { crate::StageCameraDefaults::g_StagePublishedCamera.position.z },
             ANM_VAR_GLOBAL_491DA0_X => unsafe { g_AnmPosition491DA0.x },
             ANM_VAR_GLOBAL_491DA0_Y => unsafe { g_AnmPosition491DA0.y },
             ANM_VAR_GLOBAL_491DA0_Z => unsafe { g_AnmPosition491DA0.z },
@@ -4443,7 +4443,6 @@ pub static mut g_AnmBackgroundQuadVertices: [AnmRenderVertexNoDiffuseView; 4] =
     [AnmRenderVertexNoDiffuseView::new(); 4];
 
 pub static mut g_AnmViewportOwner: *mut AnmViewportOwnerView = null_mut();
-pub static mut g_AnmBackgroundCameraPosition: AnmFloat3View = AnmFloat3View::new();
 pub static mut g_AnmZeroVector491C14: AnmFloat3View = AnmFloat3View::new();
 pub static mut g_AnmPosition491DA0: AnmFloat3View = AnmFloat3View::new();
 pub static mut g_AnmPositionOffsetDelta: AnmFloat3View = AnmFloat3View::new();
@@ -5741,7 +5740,7 @@ impl AnmRenderManagerView {
             };
             let cameraDelta = (*vm).position + (*vm).positionOffset
                 + (*vm).alternatePosition
-                - g_AnmBackgroundCameraPosition;
+                - crate::StageCameraDefaults::g_StagePublishedCamera.position;
             let mut distance = AnmFloat3Length(&cameraDelta);
 
             if self.useMixColor != 0 {
@@ -5930,9 +5929,9 @@ impl AnmRenderManagerView {
                 let transformed = d3dx_vec4_transform(&v4, &self.cachedWorldMatrix);
                 transformedVertices[i] = transformed;
                 let cameraDelta = AnmFloat3View::from_xyz(
-                    transformed.x - g_AnmBackgroundCameraPosition.x,
-                    transformed.y - g_AnmBackgroundCameraPosition.y,
-                    transformed.z - g_AnmBackgroundCameraPosition.z,
+                    transformed.x - crate::StageCameraDefaults::g_StagePublishedCamera.position.x,
+                    transformed.y - crate::StageCameraDefaults::g_StagePublishedCamera.position.y,
+                    transformed.z - crate::StageCameraDefaults::g_StagePublishedCamera.position.z,
                 );
                 let mut distance = AnmFloat3Length(&cameraDelta);
                 if g_AnmPhotoBlend.nearDistance < distance {
@@ -10273,12 +10272,12 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         unsafe {
-            let savedBg = g_AnmBackgroundCameraPosition;
+            let savedBg = crate::StageCameraDefaults::g_StagePublishedCamera.position;
             let savedPos = g_AnmPosition491DA0;
             let savedRng = g_RngView;
             let savedAlt = g_AlternateRngView;
 
-            g_AnmBackgroundCameraPosition = AnmFloat3View::from_xyz(4.0, 5.0, 6.0);
+            crate::StageCameraDefaults::g_StagePublishedCamera.position = AnmFloat3View::from_xyz(4.0, 5.0, 6.0);
             g_AnmPosition491DA0 = AnmFloat3View::from_xyz(7.0, 8.0, 9.0);
             g_RngView = RngView::new();
             g_RngView.seed = 0x1234;
@@ -10329,7 +10328,7 @@ mod tests {
             );
             assert_eq!(g_RngView.seed, probe.seed);
 
-            g_AnmBackgroundCameraPosition = savedBg;
+            crate::StageCameraDefaults::g_StagePublishedCamera.position = savedBg;
             g_AnmPosition491DA0 = savedPos;
             g_RngView = savedRng;
             g_AlternateRngView = savedAlt;

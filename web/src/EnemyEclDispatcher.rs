@@ -67,7 +67,6 @@ use crate::StageScript::StageCameraStateView;
 // TODO(ProductData): these globals live in the original ProductData.asm image.
 // Placeholder storage with the native shapes so the dispatcher links; the
 // real initial values belong to the data image loader.
-pub static mut g_EnemyGlobalPositionOffset: PlayerFloat3 = PlayerFloat3::new();
 pub static mut g_EnemyInterpolationOrigin: PlayerFloat3 = PlayerFloat3::new();
 pub static mut g_EnemyInterpolationBasis: EnemyFloat2 = EnemyFloat2::new();
 pub static mut g_EnemyViewMatrix: AnmMatrixView = AnmMatrixView::new();
@@ -1540,7 +1539,8 @@ impl EnemyRuntimeView {
                         .wrapping_add(4u32)) as i32)
                         / 4;
                     let mut spawn = EnemySpawnRequestView::default();
-                    let globalOffset = g_EnemyGlobalPositionOffset;
+                    let publishedPos = crate::StageCameraDefaults::g_StagePublishedCamera.position;
+        let globalOffset = PlayerFloat3::from_xyz(publishedPos.x, publishedPos.y, publishedPos.z);
                     spawn.position.x = (*this).ReadRawFloatArgument(
                         1,
                         (*EnemySpawnScalarWordAt(instruction, first_numeric_word)).real,

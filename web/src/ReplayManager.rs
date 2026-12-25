@@ -336,7 +336,6 @@ pub static mut g_ReplayCurrentStage: i32 = 0;
 pub static mut g_ReplayDifficulty: i32 = 1;
 pub static mut g_ReplayStageSeed: u16 = 0;
 pub static mut g_ReplayStageSeedCounter: i32 = 0;
-pub static mut g_ReplayStageFlags: u32 = 0;
 pub static mut g_ReplayStageValue00C: u32 = 0;
 pub static mut g_ReplayStageValue010: u16 = 0;
 pub static mut g_ReplayStageValue014: u32 = 0;
@@ -747,7 +746,7 @@ impl ReplayManager {
             ReplayClearStageFrameData(this, selectedStage);
             (*this).currentFrameLink = ReplayAllocateFrameData(this, selectedStage);
 
-            if g_ReplayStageFlags == 0 {
+            if crate::Gui::g_GameNewSession == 0 {
                 (*stageHeader).unknown00C = g_GameScoreState.score as u32;
                 (*stageHeader).unknown010 = g_GameScoreState.power as u16;
                 (*stageHeader).unknown014 = g_GameScoreState.faith as u32;

@@ -933,7 +933,7 @@ impl FpsCounterView {
     // Main.cpp: FpsCounterView::DrawFpsCounter
     pub unsafe fn DrawFpsCounter(&mut self) -> i32 {
         self.CalculateFps();
-        if g_FpsDisplayMode != 14 {
+        if crate::Gui::g_GameTransitionState != 14 {
             let asciiManager = crate::AnmManager::g_AsciiManagerView;
             let fps = self.currentFps;
             if !asciiManager.is_null() {
@@ -960,7 +960,6 @@ impl FpsCounterView {
 }
 
 // ProductData.asm globals declared extern in Main.cpp.
-pub static mut g_FpsDisplayMode: i32 = 0;
 
 // ---------------------------------------------------------------------------
 // Win32 / DirectX / COM local shims (web has no real Win32)

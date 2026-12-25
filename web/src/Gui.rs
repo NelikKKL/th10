@@ -2220,7 +2220,7 @@ pub use self::g_GameRuntimeFlags as g_GuiGameFlags;
 pub use crate::Player::g_PlayerInputBits as g_GuiInputCurrent;
 pub static mut g_GuiInputEdges: u32 = 0;
 pub static mut g_GuiSupervisorFlags: u32 = 0;
-pub static mut g_GuiGlobalMode: i32 = 0;
+pub use self::g_GameTransitionState as g_GuiGlobalMode;
 pub static mut g_GuiNormalExtendScores: [i32; 5] = [0; 5];
 pub static mut g_GuiExtraExtendScores: [i32; 3] = [0; 3];
 pub static mut g_GuiPersistentData: *mut u8 = null_mut();
