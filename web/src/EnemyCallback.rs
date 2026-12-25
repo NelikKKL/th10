@@ -107,8 +107,8 @@ pub struct GameAdditionalChainView {
 }
 
 // ProductData.asm globals (BSS defaults).
-pub static mut g_EnemyTimeoutValue: i32 = 0;
-pub static mut g_GameOwner4776F4: *mut GameAdditionalChainView = null_mut();
+
+pub use crate::EnemyGameState::g_EnemyGameState as g_GameOwner4776F4;
 
 // ---------------------------------------------------------------------------
 // EnemyCallback.cpp body
@@ -192,9 +192,9 @@ pub unsafe fn EnemyResolveRuntimeCallback(owner: *mut EnemyFullObjectView) -> *c
             (*owner).runtime.flags = runtimeFlags.to_word();
             _ReadWriteBarrier();
 
-            g_EnemyTimeoutValue = (g_EnemyTimeoutValue as u32).wrapping_sub(3000u32) as i32;
-            if g_EnemyTimeoutValue < 5000 {
-                g_EnemyTimeoutValue = 5000;
+            crate::GameScoreState::g_GameScoreState.faith = (crate::GameScoreState::g_GameScoreState.faith as u32).wrapping_sub(3000u32) as i32;
+            if crate::GameScoreState::g_GameScoreState.faith < 5000 {
+                crate::GameScoreState::g_GameScoreState.faith = 5000;
             }
 
             let player = g_GameOwner4776F4 as *mut EnemyCallbackPlayerStateView;
@@ -339,7 +339,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         unsafe {
-            let prev_timeout = g_EnemyTimeoutValue;
+            let prev_timeout = crate::GameScoreState::g_GameScoreState.faith;
             let prev_owner = g_GameOwner4776F4;
             let prev_gui = g_GuiView;
 
@@ -361,9 +361,9 @@ mod tests {
             gui_uninit.as_mut_ptr().write_bytes(0, 1);
             let mut gui = gui_uninit.assume_init();
             g_GameOwner4776F4 = &mut *player as *mut EnemyCallbackPlayerStateView
-                as *mut GameAdditionalChainView;
+                as *mut crate::EnemyGameState::EnemyGameStateView;
             g_GuiView = &mut *gui;
-            g_EnemyTimeoutValue = 10000;
+            crate::GameScoreState::g_GameScoreState.faith = 10000;
 
             static TIMER_NAME: [u8; 6] = *b"timer\0";
             let mut owner = zeroed_owner();
@@ -391,7 +391,7 @@ mod tests {
             assert_eq!(owner.runtime.updateTimer.subframe, 0.0);
             assert_eq!(owner.runtime.updateTimer.flags & 1, 1);
             assert_eq!(owner.runtime.flags & 0x10000, 0x10000);
-            assert_eq!(g_EnemyTimeoutValue, 7000);
+            assert_eq!(crate::GameScoreState::g_GameScoreState.faith, 7000);
             assert_eq!(player.state3790, 0);
             assert_eq!(player.flags378C, 0xffff_fff5);
             assert_eq!(player.flags0AD4, 0xffff_fffd);
@@ -403,17 +403,17 @@ mod tests {
             assert_eq!(player.flags2488, 0xffff_fffd);
 
             // Timeout floor clamps to 5000.
-            g_EnemyTimeoutValue = 6000;
+            crate::GameScoreState::g_GameScoreState.faith = 6000;
             owner.runtime.callbackThresholds[0].lifeThreshold = 25;
             owner.runtime.callbackThresholds[0].timerThreshold = 180;
             owner.runtime.updateTimer.current = 180;
             owner.runtime.life = 100;
             let result = EnemyResolveRuntimeCallback(&mut *owner);
             assert_eq!(result, TIMER_NAME.as_ptr());
-            assert_eq!(g_EnemyTimeoutValue, 5000);
+            assert_eq!(crate::GameScoreState::g_GameScoreState.faith, 5000);
 
             // Timer not reached: spell seconds update, callback not dispatched.
-            g_EnemyTimeoutValue = 9000;
+            crate::GameScoreState::g_GameScoreState.faith = 9000;
             owner.runtime.callbackThresholds[0].lifeThreshold = 25;
             owner.runtime.callbackThresholds[0].timerThreshold = 240;
             owner.runtime.updateTimer.current = 180;
@@ -426,7 +426,7 @@ mod tests {
             assert_eq!(owner.runtime.life, 100);
             assert_eq!(owner.runtime.callbackThresholds[0].lifeThreshold, 25);
             assert_eq!(owner.runtime.flags & 0x10000, 0);
-            assert_eq!(g_EnemyTimeoutValue, 9000);
+            assert_eq!(crate::GameScoreState::g_GameScoreState.faith, 9000);
 
             // Seconds clamp at 99.
             owner.runtime.callbackThresholds[0].timerThreshold = 100000;
@@ -441,7 +441,7 @@ mod tests {
             player.state3790 = 7;
             player.flags378C = 0xffff_fff7;
             player.flags0AD4 = 0xffff_ffff;
-            g_EnemyTimeoutValue = 9000;
+            crate::GameScoreState::g_GameScoreState.faith = 9000;
             owner.runtime.callbackThresholds[0].lifeThreshold = 25;
             owner.runtime.callbackThresholds[0].timerThreshold = 180;
             owner.runtime.updateTimer.current = 180;
@@ -451,7 +451,7 @@ mod tests {
             assert_eq!(player.flags378C, 0xffff_fff7);
             assert_eq!(player.flags0AD4, 0xffff_ffff);
 
-            g_EnemyTimeoutValue = prev_timeout;
+            crate::GameScoreState::g_GameScoreState.faith = prev_timeout;
             g_GameOwner4776F4 = prev_owner;
             g_GuiView = prev_gui;
         }

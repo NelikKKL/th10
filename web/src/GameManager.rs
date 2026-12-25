@@ -39,7 +39,7 @@ use crate::GameStageDescriptor::current_stage_update;
 use crate::Gui::{
     g_EnemyLaserManager, g_EnemyManager, g_GameFrameCounter0, g_GameFrameCounter1,
     g_GameOwner477830, g_GameRuntimeFlags, g_GameStatisticsRows, g_GameTransitionState,
-    g_GuiView, g_PlayerLivesDisplayCount, GameResetGui, GuiView,
+    g_GuiView, GameResetGui, GuiView,
 };
 use crate::Hint::{
     CleanupHintOwner, CreateHintOwner, g_GameOwner477814, HintOwnerView,
@@ -78,8 +78,6 @@ pub static mut g_GameWorkerState: ScriptViewerWorkerView = ScriptViewerWorkerVie
 pub static mut g_GameSoundState: [u8; 32] = [0; 32];
 pub static mut g_GameConfigurationFlags: u32 = 0;
 pub static mut g_GameConfigurationFlags491D78: u32 = 0;
-pub static mut g_GameInputBits: u32 = 0;
-pub static mut g_GameStatisticsIndex1: i32 = 0;
 // ProductData.asm aliases g_GameStageState / g_GameStartupState.score with
 // g_GameScoreState at 0x474C40; share the GameScoreState owner.
 pub use crate::GameScoreState::g_GameScoreState as g_GameStageState;
@@ -386,7 +384,7 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
 
     (*core::ptr::addr_of_mut!(g_GameWorkerState)).Stop();
     if (g_GameRuntimeFlags & 0x20) != 0 {
-        if (g_GameInputBits & 0x160b) != 0 || ((*manager).m_Flags & 0x70) != 0 {
+        if (crate::InputState::g_FrontEndInput.current & 0x160b) != 0 || ((*manager).m_Flags & 0x70) != 0 {
             g_GameTransitionState = if (g_GameConfigurationFlags & 0x1000) != 0 {
                 2
             } else {
@@ -418,8 +416,8 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
 
     let replay = g_ReplayManager;
     if !replay.is_null() && (*replay).mode != REPLAY_MANAGER_PLAYBACK {
-        let recordIndex = (g_GameStatisticsIndex1 as u32)
-            .wrapping_add((crate::Player::g_GameStatisticsIndex0 as u32).wrapping_mul(3));
+        let recordIndex = (crate::GameScoreState::g_GameScoreState.history.statisticsGroupB as u32)
+            .wrapping_add((crate::GameScoreState::g_GameScoreState.history.statisticsGroupA as u32).wrapping_mul(3));
         let rows = g_GameStatisticsRows;
         if !rows.is_null() && (recordIndex as usize) < (*rows).records.len() {
             let frames = &mut (*rows).records[recordIndex as usize].activeFrames;
@@ -758,7 +756,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
 
     let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
     if (*supervisor).newGameSession != 0 {
-        if (*score).selectedStage == 7 {
+        if crate::ReplayHeaderStamp::g_GameStartupMode == 7 {
             (*score).history.selection.difficulty = 4;
         }
         // 0x474C74: g_GameScoreState.history.selection.difficulty aliases
@@ -789,20 +787,20 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
                 (*record).StageStartupValue(startingStage) as i32,
             );
         }
-        if ((*startup).runtimeFlags & 8) == 0 {
+        if (g_GameRuntimeFlags & 8) == 0 {
             unknown44_write_i32(score, 12, 0);
         }
         (*score).score = 0;
         (*score).SetFaith(50000);
-        if ((*startup).runtimeFlags & 0x10) == 0 {
-            g_PlayerLivesDisplayCount = 2;
+        if (g_GameRuntimeFlags & 0x10) == 0 {
+            crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = 2;
         } else if g_GameLivesOverride == 0 {
-            g_PlayerLivesDisplayCount = 9;
+            crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = 9;
         } else {
-            g_PlayerLivesDisplayCount = g_GameLivesOverride.wrapping_sub(1);
+            crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = g_GameLivesOverride.wrapping_sub(1);
         }
-        (*score).power = if (*score).selectedStage != 1 { 80 } else { 0 };
-        (*startup).runtimeFlags &= !4u32;
+        (*score).power = if crate::ReplayHeaderStamp::g_GameStartupMode != 1 { 80 } else { 0 };
+        g_GameRuntimeFlags &= !4u32;
         if (*manager).initializationMode == 0 && !statistics.is_null() {
             let sessionStarts =
                 &mut (*statistics).records[group as usize].sessionStarts;
@@ -811,7 +809,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
             }
         }
         (*startup).rankResetCounter = 0;
-        (*score).rank = if (((*startup).runtimeFlags as u8) & 8) != 0 {
+        (*score).rank = if ((g_GameRuntimeFlags as u8) & 8) != 0 {
             -512
         } else {
             0
@@ -849,7 +847,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
 
     let mut creationResult: *mut c_void = null_mut();
     let mut failed = false;
-    if ((*startup).runtimeFlags & 2) == 0 {
+    if (g_GameRuntimeFlags & 2) == 0 {
         let replay = ReplayManager::Create(
             (*manager).initializationMode,
             default_replay_path_str(),
@@ -898,7 +896,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
         return game_manager_initialize_failed(manager);
     }
 
-    if ((*startup).runtimeFlags & 9) == 0 {
+    if (g_GameRuntimeFlags & 9) == 0 {
         let enemy_path = if !stage_update.is_null() {
             (*stage_update).enemyPathStr().unwrap_or("").to_string()
         } else {
@@ -920,7 +918,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
         return game_manager_initialize_failed(manager);
     }
 
-    if ((*startup).runtimeFlags & 0x20) == 0 {
+    if (g_GameRuntimeFlags & 0x20) == 0 {
         GamePrepareDummyMusic();
         if !stage_update.is_null() {
             FrontEndLoadMusic(0, (*stage_update).musicPathStr(0).unwrap_or(""));
@@ -946,7 +944,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
 
     GameStartSoundState(core::ptr::addr_of_mut!(g_MainSupervisorView) as *mut u8);
     (*manager).m_Flags &= !4u32;
-    (*startup).runtimeFlags &= !0xbu32;
+    g_GameRuntimeFlags &= !0xbu32;
     (*supervisor).modeWorker.running = 0;
     (*supervisor).modeWorker.stopRequested = 1;
     crate::TransitionEffect::g_GameStartupCounter = 0;
@@ -968,7 +966,7 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
         crate::GameStatistics::GameFinalizeStatistics42B1E0(statistics);
     }
     let startup = core::ptr::addr_of_mut!(g_GameStartupState);
-    (*startup).runtimeFlags &= !3u32;
+    g_GameRuntimeFlags &= !3u32;
     g_PlayerTimerScale = 1.0f32;
     let replayModeFlag: u8 = 2;
     let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
@@ -989,15 +987,15 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
                 }
             }
         }
-        if (*score).nextStage == (*score).selectedStage {
-            (*startup).runtimeFlags |= 1u32;
+        if crate::FrontEnd::g_FrontEndSelectedStageMirror == crate::ReplayHeaderStamp::g_GameStartupMode {
+            g_GameRuntimeFlags |= 1u32;
         }
     } else if nextMode == 11 {
         let ascii = g_AsciiManagerView;
         if !ascii.is_null() {
             (*ascii).EnsureSelectionVm(224.0f32, 416.0f32);
         }
-        (*startup).runtimeFlags |= replayModeFlag as u32;
+        g_GameRuntimeFlags |= replayModeFlag as u32;
     } else if nextMode == 4 {
         let ascii = g_AsciiManagerView;
         if !ascii.is_null() {
@@ -1013,14 +1011,14 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
         if !ascii.is_null() {
             (*ascii).EnsureSelectionVm(480.0f32, 392.0f32);
         }
-        if (*score).nextStage != (*score).selectedStage {
+        if crate::FrontEnd::g_FrontEndSelectedStageMirror != crate::ReplayHeaderStamp::g_GameStartupMode {
             leaf::Fn00418A90(core::ptr::addr_of_mut!(g_GameStageState) as *mut u8);
-            (*startup).runtimeFlags |= 8u32;
+            g_GameRuntimeFlags |= 8u32;
         }
-        (*startup).runtimeFlags |= 1u32;
+        g_GameRuntimeFlags |= 1u32;
     }
 
-    if ((*startup).runtimeFlags & (replayModeFlag as u32)) == 0 {
+    if (g_GameRuntimeFlags & (replayModeFlag as u32)) == 0 {
         if nextMode != 14 && nextMode != 15 {
             let replay = g_ReplayManager;
             if !replay.is_null() {
@@ -1127,7 +1125,7 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
         }
     }
 
-    if ((*startup).runtimeFlags & 9u32) == 0 {
+    if (g_GameRuntimeFlags & 9u32) == 0 {
         let enemy = g_EnemyManager;
         if !enemy.is_null() {
             drop(Box::from_raw(enemy));
@@ -1180,14 +1178,14 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
             (*supervisor).criticalSectionLockCounts[0].wrapping_sub(1);
     }
     g_GameManager = null_mut();
-    if ((*startup).runtimeFlags & 0x22u32) == 0 {
+    if (g_GameRuntimeFlags & 0x22u32) == 0 {
         if (g_GameConfigurationFlags491D78 & 0x10u32) != 0 {
             FrontEndQueueSoundCommand("dummy", 4, 0);
         } else {
             FrontEndQueueSoundCommand("dummy", 3, 0);
         }
     }
-    let finalFlags = (*startup).runtimeFlags;
+    let finalFlags = g_GameRuntimeFlags;
     crate::TransitionEffect::g_GameStartupCounter = 1;
     g_StageScriptGlobal4923A8 = if (finalFlags & 1u32) != 0 {
         0

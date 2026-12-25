@@ -65,7 +65,7 @@ pub unsafe fn GameRestoreReplayState(replay: *mut ReplayManager) {
     if replay.is_null() {
         return;
     }
-    let selectedStage = g_GameScoreState.selectedStage;
+    let selectedStage = crate::ReplayHeaderStamp::g_GameStartupMode;
     if (*replay).mode == REPLAY_MANAGER_RECORD {
         let header = Box::into_raw(Box::new(ReplayStageDataHeader::new()));
         (*replay).stageHeaders[selectedStage as usize] = header;
@@ -94,7 +94,7 @@ pub unsafe fn GameRestoreReplayState(replay: *mut ReplayManager) {
         ReplaySetTimerCurrent(score, (*header).unknown018 as i32);
         // *reinterpret_cast<int *>(g_GameScoreState.unknown28 + 8) = unknown01C;
         // unknown28 + 8 is the first 4-byte word of history.selection.
-        (*score).history.selection.unknown030 = (*header).unknown01C.to_ne_bytes();
+        (*score).history.selection.unknown030 = (*header).unknown01C as i32;
         (*score).rank = (*header).unknown020 as i32;
         // *reinterpret_cast<int *>(g_GameScoreState.unknown44 + 12) = unknown1B4;
         let unknown44 = addr_of_mut!((*score).unknown44) as *mut u8;
@@ -164,12 +164,12 @@ mod tests {
     fn game_restore_replay_state_record_allocates_header() {
         let _guard = lock();
         unsafe {
-            let prev_selected = g_GameScoreState.selectedStage;
+            let prev_selected = crate::ReplayHeaderStamp::g_GameStartupMode;
             let prev_seed = g_RngView.seed;
             let prev_gen = g_RngView.generationCount;
             let prev_new_session = g_MainSupervisorView.newGameSession;
 
-            g_GameScoreState.selectedStage = 3;
+            crate::ReplayHeaderStamp::g_GameStartupMode = 3;
             g_RngView.seed = 0x4321;
             g_RngView.generationCount = 7;
             g_MainSupervisorView.newGameSession = 1;
@@ -184,7 +184,7 @@ mod tests {
             assert_eq!(g_RngView.generationCount, 0);
             assert_eq!((*header).unknownFlag1C0(), 1);
 
-            g_GameScoreState.selectedStage = prev_selected;
+            crate::ReplayHeaderStamp::g_GameStartupMode = prev_selected;
             g_RngView.seed = prev_seed;
             g_RngView.generationCount = prev_gen;
             g_MainSupervisorView.newGameSession = prev_new_session;
@@ -196,7 +196,7 @@ mod tests {
     fn game_restore_replay_state_playback_restores_score_and_rng() {
         let _guard = lock();
         unsafe {
-            let prev_selected = g_GameScoreState.selectedStage;
+            let prev_selected = crate::ReplayHeaderStamp::g_GameStartupMode;
             let prev_score = g_GameScoreState.score;
             let prev_power = g_GameScoreState.power;
             let prev_faith = g_GameScoreState.faith;
@@ -222,7 +222,7 @@ mod tests {
 
             let mut replay = ReplayManager::zeroed();
             replay.mode = REPLAY_MANAGER_PLAYBACK;
-            g_GameScoreState.selectedStage = 2;
+            crate::ReplayHeaderStamp::g_GameStartupMode = 2;
             let state = &mut replay.stageStates[2] as *mut ReplayStageState;
             (*state).header = &mut header as *mut ReplayStageDataHeader;
             (*state).recordStart = 0x1000usize as *mut u8;
@@ -242,7 +242,7 @@ mod tests {
             assert_eq!(g_GameScoreState.power, 55);
             assert_eq!(g_GameScoreState.faith, 123);
             assert_eq!(g_GameScoreState.timer.current, 777);
-            assert_eq!(g_GameScoreState.history.selection.unknown030, 0x0a0b_0c0d_i32.to_ne_bytes());
+            assert_eq!(g_GameScoreState.history.selection.unknown030, 0x0a0b_0c0d_i32);
             assert_eq!(g_GameScoreState.rank, 42);
             let unknown44 = addr_of_mut!(g_GameScoreState.unknown44) as *mut u8;
             let stored = core::ptr::read_unaligned(unknown44.add(12) as *const i32);
@@ -250,7 +250,7 @@ mod tests {
             assert_eq!(g_ReplayStageValue1B8, 0x1234_5678);
 
             // Restore globals for other tests.
-            g_GameScoreState.selectedStage = prev_selected;
+            crate::ReplayHeaderStamp::g_GameStartupMode = prev_selected;
             g_GameScoreState.score = prev_score;
             g_GameScoreState.power = prev_power;
             g_GameScoreState.faith = prev_faith;

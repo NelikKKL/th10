@@ -413,7 +413,7 @@ impl ItemManagerView {
                 (*item).velocity.FromAngleMagnitude(angle, magnitude);
                 ItemResetSpawnMotion(item);
 
-                let power = crate::Player::g_PlayerPower;
+                let power = crate::GameScoreState::g_GameScoreState.power;
                 if power >= 100 {
                     match kind {
                         10 | 11 => kind = 5,

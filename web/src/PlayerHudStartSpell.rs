@@ -340,7 +340,7 @@ impl EnemyGameStateView {
         } else {
             (*enemyManager).stageAnimationAnm()
         };
-        match (*scoreState).selectedStage {
+        match crate::ReplayHeaderStamp::g_GameStartupMode {
             1 => {
                 AnmVmStartScript(stageAnm, &mut self.stageVms[0], 12);
                 AnmVmStartScript(stageAnm, &mut self.stageVms[1], 11);
@@ -376,7 +376,7 @@ impl EnemyGameStateView {
                 CreateStageAnimation(stageAnm, 36);
             }
             7 => {
-                if crate::EnemyGameState::g_EnemyChapterState.chapter < 24 {
+                if (*crate::EnemyGameState::g_EnemyChapterState()).chapter < 24 {
                     AnmVmStartScript(stageAnm, &mut self.stageVms[0], 38);
                     CreateStageAnimation(stageAnm, 40);
                 } else {

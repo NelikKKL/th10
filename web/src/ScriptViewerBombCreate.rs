@@ -11,7 +11,6 @@ use crate::AnmManager::{g_AnmRenderManagerView, AnmFloat3View, AnmVmView};
 use crate::AnmVmId::AnmVmIdView;
 use crate::Chain::{g_Chain, Chain, ChainElem};
 use crate::EnemyGameState::g_EnemyGameState;
-use crate::Player::g_GameStatisticsIndex0;
 use crate::ScriptViewerOwners::{ScriptViewerBombOwnerView, g_ScriptViewerBomb};
 
 // DecomphelpLeafAccessors.cpp: th10::leaf::Fn00405850 (0x405850: mov eax,1; ret).
@@ -112,7 +111,7 @@ unsafe fn ScriptViewerBombStep(bomb: *mut ScriptViewerBombOwnerView) {
                     || (*state).spellId == 109);
             if specialSpell {
                 (*bomb).position30.y -= 0.5f32;
-            } else if g_GameStatisticsIndex0 == 0 {
+            } else if crate::GameScoreState::g_GameScoreState.history.statisticsGroupA == 0 {
                 (*bomb).position30.y -= 1.0f32;
             } else {
                 (*bomb).position30.y -= 1.3f32;

@@ -21,7 +21,7 @@
 //   - `ResultMenuPendingThree` / `ResultMenuOpenGameOver`, `ReleaseAnm`,
 //     `EnemyEffectWaitManager::ApplyPatternCancel` are local todo!() stubs.
 //   - Globals declared `extern` by Player.cpp and owned by ProductData
-//     (`g_PlayerPower`, `g_PlayerInputBits`, `g_PlayerDrawGate*`,
+//     (`crate::GameScoreState::g_GameScoreState.power`, `g_PlayerInputBits`, `g_PlayerDrawGate*`,
 //     `g_PlayerUpdateGate*`, callback tables, playfield bounds, ...) are
 //     defined here as placeholder statics; see the list at the bottom of this
 //     header block.
@@ -51,7 +51,7 @@ use crate::GameErrorContext::g_GameErrorContext;
 use crate::GameManager::g_GameManager;
 use crate::GameScoreState::{g_GameScoreState, g_PlayerTimerScale, GameScoreStateView};
 use crate::Gui::{
-    g_EnemyLaserManager, g_GameOwner477830, g_GuiView, g_PlayerLivesDisplayCount,
+    g_EnemyLaserManager, g_GameOwner477830, g_GuiView,
     EnemyEffectWaitManager, EnemyEffectWaitNode, GuiSetLivesDisplayCount,
     GuiSetLivesDisplayCountMember,
 };
@@ -587,10 +587,10 @@ impl PlayerUpdateGate28 {
             }
         } else if (flags378C & 1u32) != 0 {
             if self.mode == 1 {
-                damage = if g_GameStatisticsIndex0 != 0 { 23 } else { 26 };
+                damage = if crate::GameScoreState::g_GameScoreState.history.statisticsGroupA != 0 { 23 } else { 26 };
             }
         } else if gate10 != 0 && self.mode == 0 {
-            damage = if g_GameStatisticsIndex0 == 0 { 20 } else { 16 };
+            damage = if crate::GameScoreState::g_GameScoreState.history.statisticsGroupA == 0 { 20 } else { 16 };
         }
         damage
     }
@@ -805,17 +805,12 @@ pub static mut g_PlayerDrawGate54: *mut PlayerDrawGate54 = null_mut();
 pub static mut g_PlayerDrawGate10: *mut PlayerDrawGate10 = null_mut();
 pub static mut g_PlayerDrawGate9EB8: *mut PlayerDrawGate9EB8 = null_mut();
 pub static mut g_PlayerDrawGate4: *mut PlayerDrawGate4 = null_mut();
-pub static mut g_PlayerAuxiliaryDrawSpan: i32 = 0;
+
 pub static mut g_PlayerInputBits: u32 = 0;
-pub static mut g_PlayerRuntimeGateValue: i32 = 0;
 pub static mut g_PlayerPeriodicCounter: i32 = 0;
 pub static mut g_PlayerUpdateGate28: *mut PlayerUpdateGate28 = null_mut();
 pub static mut g_PlayerUpdateGate10: *mut PlayerUpdateGate10 = null_mut();
 
-pub static mut g_PlayerPower: i16 = 0;
-pub static mut g_GameScore: i32 = 0;
-pub static mut g_PlayerCharacter: i32 = 0;
-pub static mut g_PlayerShotType: i32 = 0;
 pub static mut g_PlayerOptionPositionBase: [i32; 9] = [0, 0, 1, 3, 6, 10, 11, 13, 16];
 pub static mut g_PlayerOptionCoordinateScale: f32 = 0.0;
 pub static mut g_PlayerSharedOptionData: *mut PlayerOptionDataView = null_mut();
@@ -827,11 +822,10 @@ pub static mut g_PlayerOptionValue08ByCharacter: [f32; 2] = [5.0, 7.0];
 pub static mut g_PlayerOptionValue0CByCharacter: [f32; 2] = [40.0, 48.0];
 pub static mut g_PlayerExtent2ByCharacter: [f32; 2] = [100.0, 118.0];
 
-pub static mut g_PlayerLifecycleFlags: u32 = 0;
+pub use crate::Gui::g_GameRuntimeFlags as g_PlayerLifecycleFlags;
 pub static mut g_PlayerCallbackLockDepth: u8 = 0;
 pub static mut g_PlayerCallbackCriticalSection: CRITICAL_SECTION = CRITICAL_SECTION::new();
 
-pub static mut g_GameStatisticsIndex0: i32 = 0;
 
 // Unknown table lengths in ProductData; 128 entries cover every observed index.
 pub static mut g_PlayerShotSpawnCallbacks: [*mut c_void; 128] = [null_mut(); 128];
@@ -1269,8 +1263,8 @@ pub unsafe fn PlayerHandleCollisionHit(player: *mut Player) {
 // Player.cpp: PlayerTransitionToState2 (target 0x4269D0)
 pub unsafe fn PlayerTransitionToState2(player: *mut Player) {
     let faithLoss = ((g_GameScoreState.faith - 5000) / 3) * 10;
-    let lives = g_PlayerLivesDisplayCount - 1;
-    g_PlayerLivesDisplayCount = lives;
+    let lives = crate::GameScoreState::g_GameScoreState.history.selection.unknown030 - 1;
+    crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = lives;
     player_score_decay_faith(addr_of_mut!(g_GameScoreState), faithLoss);
     if lives >= 0 && !g_GuiView.is_null() {
         GuiSetLivesDisplayCount(g_GuiView, lives);
@@ -1436,7 +1430,7 @@ pub unsafe fn PlayerResetRuntimeState(player: *mut Player) {
     (*player).modeVmId = 0;
     (*player).modeVmId = 0;
     if !g_GuiView.is_null() {
-        GuiSetLivesDisplayCountMember(g_GuiView, g_PlayerLivesDisplayCount);
+        GuiSetLivesDisplayCountMember(g_GuiView, crate::GameScoreState::g_GameScoreState.history.selection.unknown030);
     }
 }
 
@@ -1739,8 +1733,8 @@ pub unsafe fn PlayerUpdateMovementAndOptions(player: *mut Player) -> i32 {
         && (*player).updateTimer2.current >= 4
     {
         (*player).optionMode = ((heldInput >> 2) & 1) as i32;
-        let character = g_PlayerCharacter;
-        let shotType = g_PlayerShotType;
+        let character = crate::GameScoreState::g_GameScoreState.history.statisticsGroupA;
+        let shotType = crate::GameScoreState::g_GameScoreState.history.statisticsGroupB;
         if character * 3 + shotType == 5 {
             if (directionInput & 4) != 0 {
                 (*player).optionTransitionFrames = 0;
@@ -2108,7 +2102,7 @@ impl Player {
 
 // Player.cpp: PlayerEmitShotRows (target 0x428160)
 pub unsafe fn PlayerEmitShotRows(player: *mut Player, frame: i32) -> i32 {
-    let mut index = ((g_PlayerPower as u16) as i32) / 20;
+    let mut index = ((crate::GameScoreState::g_GameScoreState.power as u16) as i32) / 20;
     if index >= 5 {
         index = 4;
     }
@@ -2495,11 +2489,11 @@ impl DamageTargetView {
         }
 
         if damage != 0 {
-            let nextScoreBits = (g_GameScore as u32)
+            let nextScoreBits = (crate::GameScoreState::g_GameScoreState.score as u32)
                 .wrapping_add(((damage / 10 + 10) / 10) as u32);
-            g_GameScore = nextScoreBits as i32;
-            if g_GameScore >= 1000000000 {
-                g_GameScore = 999999999;
+            crate::GameScoreState::g_GameScoreState.score = nextScoreBits as i32;
+            if crate::GameScoreState::g_GameScoreState.score >= 1000000000 {
+                crate::GameScoreState::g_GameScoreState.score = 999999999;
             }
         }
 
@@ -2693,15 +2687,15 @@ pub unsafe fn PlayerUpdateCallbackBody(player: *mut Player) -> i32 {
                 let bomb = g_ScriptViewerBomb as *mut ScriptViewerBombOwnerView;
                 if !bomb.is_null()
                     && (*bomb).mode28 == 0
-                    && (((g_PlayerPower as i32) / 20) as i16) != 0
+                    && (((crate::GameScoreState::g_GameScoreState.power as i32) / 20) as i16) != 0
                     && (g_PlayerInputBits & 2u32) != 0
                 {
                     (*as_anm_timer(&mut (*player).updateTimer1)).SetCurrent(0x3c);
                     (*as_anm_timer(&mut (*player).highlightTimer)).SetCurrent(200);
                     (*bomb).StartPowerTransition();
-                    g_PlayerPower = g_PlayerPower.wrapping_sub(20);
+                    crate::GameScoreState::g_GameScoreState.power = crate::GameScoreState::g_GameScoreState.power.wrapping_sub(20);
                     RebuildPlayerOptions(player);
-                    let power = g_PlayerPower as i32;
+                    let power = crate::GameScoreState::g_GameScoreState.power as i32;
                     if !g_ItemPowerDisplayOwner.is_null() {
                         (*g_ItemPowerDisplayOwner).UpdatePowerDisplay(
                             power / 20,
@@ -2730,14 +2724,14 @@ pub unsafe fn PlayerUpdateCallbackBody(player: *mut Player) -> i32 {
             && (*g_PlayerDrawGate9EB8).value9EB8 == 0
             && !bomb.is_null()
             && (*bomb).mode28 == 0
-            && (((g_PlayerPower as i32) / 20) as i16) != 0
+            && (((crate::GameScoreState::g_GameScoreState.power as i32) / 20) as i16) != 0
             && (g_PlayerInputBits & 2u32) != 0
         {
             (*as_anm_timer(&mut (*player).highlightTimer)).SetCurrent(0x10e);
             (*bomb).StartPowerTransition();
-            g_PlayerPower = g_PlayerPower.wrapping_sub(20);
+            crate::GameScoreState::g_GameScoreState.power = crate::GameScoreState::g_GameScoreState.power.wrapping_sub(20);
             RebuildPlayerOptions(player);
-            let power = g_PlayerPower as i32;
+            let power = crate::GameScoreState::g_GameScoreState.power as i32;
             if !g_ItemPowerDisplayOwner.is_null() {
                 (*g_ItemPowerDisplayOwner)
                     .UpdatePowerDisplay(power / 20, ((power % 20) * 100) / 20);
@@ -2754,11 +2748,11 @@ pub unsafe fn PlayerUpdateCallbackBody(player: *mut Player) -> i32 {
 
     if runState2 {
         if (*player).updateTimer1.current == 3 {
-            g_PlayerPower = g_PlayerPower.wrapping_sub(64);
-            if g_PlayerPower < 0 {
-                g_PlayerPower = 0;
+            crate::GameScoreState::g_GameScoreState.power = crate::GameScoreState::g_GameScoreState.power.wrapping_sub(64);
+            if crate::GameScoreState::g_GameScoreState.power < 0 {
+                crate::GameScoreState::g_GameScoreState.power = 0;
             }
-            let power = g_PlayerPower as i32;
+            let power = crate::GameScoreState::g_GameScoreState.power as i32;
             if !g_ItemPowerDisplayOwner.is_null() {
                 (*g_ItemPowerDisplayOwner)
                     .UpdatePowerDisplay(power / 20, ((power % 20) * 100) / 20);
@@ -2784,7 +2778,7 @@ pub unsafe fn PlayerUpdateCallbackBody(player: *mut Player) -> i32 {
         }
 
         if (*player).updateTimer1.current >= 30 {
-            if g_PlayerRuntimeGateValue < 0 {
+            if crate::GameScoreState::g_GameScoreState.history.selection.unknown030 < 0 {
                 let gate10Value = if g_PlayerUpdateGate10.is_null() {
                     0
                 } else {
@@ -2931,10 +2925,10 @@ pub unsafe fn PlayerDrawCallbackBody(player: *mut Player) -> i32 {
             && (*gate9eb8).value9EB8 == 0
             && !gate4.is_null()
             && (*gate4).value4 == 0
-            && g_PlayerAuxiliaryDrawSpan != 0
+            && crate::GameScoreState::g_GameScoreState.timer.current != 0
         {
             let mut bounds = AnmFloatRectView::new();
-            let span = g_PlayerAuxiliaryDrawSpan;
+            let span = crate::GameScoreState::g_GameScoreState.timer.current;
             bounds.left = PlayerFloor((*player).drawPosition.x + 225.0f32 - 16.0f32) as f32;
             bounds.right = bounds.left + span as f32 * 0.29230770468711853f32;
             bounds.top = PlayerFloor((*player).drawPosition.y + 17.0f32 - 24.0f32) as f32;
@@ -3609,13 +3603,13 @@ mod tests {
         unsafe {
             let prevGameState = g_EnemyGameState;
             let prevGate10 = g_PlayerDrawGate10;
-            let prevIndex0 = g_GameStatisticsIndex0;
+            let prevIndex0 = crate::GameScoreState::g_GameScoreState.history.statisticsGroupA;
 
             let mut enemyState: EnemyGameStateView = MaybeUninit::zeroed().assume_init();
             let mut gate10: PlayerDrawGate10 = MaybeUninit::zeroed().assume_init();
             g_EnemyGameState = &mut enemyState as *mut EnemyGameStateView;
             g_PlayerDrawGate10 = &mut gate10 as *mut PlayerDrawGate10;
-            g_GameStatisticsIndex0 = 0;
+            crate::GameScoreState::g_GameScoreState.history.statisticsGroupA = 0;
 
             let mut gate: PlayerUpdateGate28 = MaybeUninit::zeroed().assume_init();
             gate.value28 = 1;
@@ -3632,22 +3626,22 @@ mod tests {
             gate.mode = 1;
             assert_eq!(gate.GetDamageAtPosition(&inside), 38);
             assert_eq!(gate.GetDamageAtPosition(&outside), 26);
-            g_GameStatisticsIndex0 = 1;
+            crate::GameScoreState::g_GameScoreState.history.statisticsGroupA = 1;
             assert_eq!(gate.GetDamageAtPosition(&outside), 23);
 
             enemyState.flags378C = 0;
-            g_GameStatisticsIndex0 = 0;
+            crate::GameScoreState::g_GameScoreState.history.statisticsGroupA = 0;
             gate.mode = 0;
             assert_eq!(gate.GetDamageAtPosition(&outside), 0);
             gate10.value10 = 1;
             assert_eq!(gate.GetDamageAtPosition(&outside), 20);
-            g_GameStatisticsIndex0 = 1;
+            crate::GameScoreState::g_GameScoreState.history.statisticsGroupA = 1;
             assert_eq!(gate.GetDamageAtPosition(&outside), 16);
             assert_eq!(gate.GetDamageAtPosition(&inside), 38);
 
             g_EnemyGameState = prevGameState;
             g_PlayerDrawGate10 = prevGate10;
-            g_GameStatisticsIndex0 = prevIndex0;
+            crate::GameScoreState::g_GameScoreState.history.statisticsGroupA = prevIndex0;
         }
     }
 

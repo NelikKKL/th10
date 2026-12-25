@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 
 use crate::AnmManager::{g_AnmRenderManagerView, AnmVmView};
-use crate::Gui::{g_EnemyManager, g_GuiState4C58, GuiView};
+use crate::Gui::{g_EnemyManager, GuiView};
 
 pub use crate::AnmRectangle::{AnmFloatRectView, DrawColoredRectangle};
 
@@ -40,11 +40,11 @@ impl GuiView {
 
         let mut rectangle = AnmFloatRectView::new();
         let mut color: u32;
-        if g_GuiState4C58 != 0 {
+        if crate::GameScoreState::g_GameScoreState.timer.current != 0 {
             color = ((*gui).displayVms5[0].primaryColor.alpha() as u32) << 24;
             rectangle.left = 51.0f32;
             rectangle.top = 461.0f32;
-            rectangle.right = g_GuiState4C58 as f32;
+            rectangle.right = crate::GameScoreState::g_GameScoreState.timer.current as f32;
             rectangle.right *= 0.29230770468711853f32;
             rectangle.bottom = 463.0f32;
             rectangle.right += 51.0f32;

@@ -25,7 +25,7 @@ impl GameScoreTimerView {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct GameScoreHistorySelection {
-    pub unknown030: [u8; 4],
+    pub unknown030: i32,
     pub difficulty: i32,
     pub unknown038: [u8; 4],
 }
@@ -33,8 +33,9 @@ pub struct GameScoreHistorySelection {
 impl GameScoreHistorySelection {
     pub const fn new() -> Self {
         Self {
-            unknown030: [0; 4],
-            difficulty: 0,
+            unknown030: 0,
+            // ProductData.asm initial dword at 0x474C74 is 1 (Normal).
+            difficulty: 1,
             unknown038: [0; 4],
         }
     }
@@ -77,6 +78,15 @@ pub struct GameScoreStateView {
 }
 
 impl GameScoreStateView {
+    // GuiScore.cpp / GuiScoreView::Add is the same 8-byte view over this
+    // structure (unknown00/score at +0x00/+0x04).
+    pub fn Add(&mut self, amount: i32) {
+        self.score = self.score.wrapping_add(amount / 10);
+        if self.score >= 1_000_000_000 {
+            self.score = 999_999_999;
+        }
+    }
+
     pub const fn new() -> Self {
         Self {
             unknown00: 0,

@@ -130,7 +130,13 @@ impl EnemyChapterStateView {
     }
 }
 
-pub static mut g_EnemyChapterState: EnemyChapterStateView = EnemyChapterStateView::new();
+// ProductData.asm places g_EnemyChapterState over g_GameScoreState
+// (0x474C40); the two 0x5C-byte layouts overlap field-for-field.
+#[inline]
+pub unsafe fn g_EnemyChapterState() -> *mut EnemyChapterStateView {
+    core::ptr::addr_of_mut!(crate::GameScoreState::g_GameScoreState)
+        as *mut EnemyChapterStateView
+}
 
 pub static mut g_EnemyGameState: *mut EnemyGameStateView = null_mut();
 

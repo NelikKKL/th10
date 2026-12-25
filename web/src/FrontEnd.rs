@@ -36,8 +36,8 @@ use crate::InputPolling::{
 use crate::InputState::{g_FrontEndInput, FrontEndInputView};
 use crate::Main::{g_MainSoundOwner, g_MainSupervisorView, MainSupervisorView};
 use crate::ReplayManager::{
-    g_ReplayCharacter, g_ReplayCharacterNames, g_ReplayDifficulty, g_ReplayDifficultyNames,
-    g_ReplayManager, g_ReplayShotType, ReplayDataHeader, ReplayManager,
+    g_ReplayCharacterNames, g_ReplayDifficulty, g_ReplayDifficultyNames, g_ReplayManager,
+    ReplayDataHeader, ReplayManager,
 };
 use crate::ReplayTimingSource::g_ReplayTimingSource;
 use crate::ResultMenu::{ResultMenuView, ResultMenuVmIdStorage};
@@ -546,8 +546,7 @@ pub struct ScoreEntryProfileView {
 
 pub static mut g_FrontEndControllerView: *mut FrontEndControllerView = null_mut();
 
-pub static mut g_ResultMenuHeldInputWord: u32 = 0;
-pub static mut g_FrontEndFlags: u32 = 0;
+pub use crate::Gui::g_GameRuntimeFlags as g_FrontEndFlags;
 pub static mut g_FrontEndDemoFrames: i32 = 0;
 pub static mut g_FrontEndDemoIndex: i32 = 0;
 pub static g_FrontEndDemoPaths: [&[u8]; 4] = [
@@ -1013,22 +1012,22 @@ unsafe fn demo_set_saved_difficulty(value: i32) {
     core::ptr::write_unaligned(ptr, value);
 }
 unsafe fn demo_selected_stage() -> i32 {
-    crate::GameScoreState::g_GameScoreState.selectedStage
+    crate::ReplayHeaderStamp::g_GameStartupMode
 }
 unsafe fn demo_set_selected_stage(value: i32) {
-    crate::GameScoreState::g_GameScoreState.selectedStage = value;
+    crate::ReplayHeaderStamp::g_GameStartupMode = value;
 }
 unsafe fn demo_initial_stage() -> i32 {
-    crate::GameScoreState::g_GameScoreState.nextStage
+    crate::FrontEnd::g_FrontEndSelectedStageMirror
 }
 unsafe fn demo_set_initial_stage(value: i32) {
-    crate::GameScoreState::g_GameScoreState.nextStage = value;
+    crate::FrontEnd::g_FrontEndSelectedStageMirror = value;
 }
 unsafe fn demo_flags() -> u32 {
-    crate::GameScoreState::g_GameStartupState.runtimeFlags
+    g_GameRuntimeFlags
 }
 unsafe fn demo_set_flags(value: u32) {
-    crate::GameScoreState::g_GameStartupState.runtimeFlags = value;
+    g_GameRuntimeFlags = value;
 }
 
 // ---------------------------------------------------------------------------
@@ -2697,7 +2696,7 @@ unsafe fn handle_key_config_input(controller: *mut FrontEndControllerView) {
     {
         load_key_config_bindings(controller);
     } else {
-        if (g_ResultMenuHeldInputWord & FRONT_END_INPUT_CONFIRM as u32) == 0 {
+        if ((g_FrontEndInput.pressed as u32) & FRONT_END_INPUT_CONFIRM as u32) == 0 {
             return;
         }
         match (*cursor).current {
@@ -2948,7 +2947,7 @@ impl FrontEndControllerView {
                     }
                     (*controller).cursor.Push();
                     (*controller).cursor.count = 2;
-                    (*controller).cursor.SetCurrent(g_ReplayCharacter);
+                    (*controller).cursor.SetCurrent(crate::GameScoreState::g_GameScoreState.history.statisticsGroupA);
                 }
             }
             FRONT_END_SELECTION_CLOSING => {
@@ -3075,14 +3074,14 @@ impl FrontEndControllerView {
                     DeleteVm(controller, 0x63);
                     (*controller).SetScreenTarget(FRONT_END_SCREEN_SHOT_TYPE);
                     let selected = (*controller).cursor.current;
-                    let previous = g_ReplayCharacter;
-                    g_ReplayCharacter = selected;
+                    let previous = crate::GameScoreState::g_GameScoreState.history.statisticsGroupA;
+                    crate::GameScoreState::g_GameScoreState.history.statisticsGroupA = selected;
                     (*controller).cursor.Push();
                     (*controller).cursor.count = 3;
                     if previous != selected {
                         (*controller).cursor.Select(0);
                     } else {
-                        (*controller).cursor.SetCurrent(g_ReplayShotType);
+                        (*controller).cursor.SetCurrent(crate::GameScoreState::g_GameScoreState.history.statisticsGroupB);
                     }
                 }
             }
@@ -3091,7 +3090,7 @@ impl FrontEndControllerView {
                     DeleteVm(controller, 0x7d);
                     DeleteVm(controller, 0x63);
                     (*controller).SetScreenTarget(FRONT_END_SCREEN_DIFFICULTY);
-                    g_ReplayCharacter = (*controller).cursor.current;
+                    crate::GameScoreState::g_GameScoreState.history.statisticsGroupA = (*controller).cursor.current;
                     (*controller).cursor.Pop();
                 }
             }
@@ -3236,7 +3235,7 @@ impl FrontEndControllerView {
             }
             FRONT_END_SELECTION_CONFIRMED => {
                 if (*controller).stateTimer.current == 10 {
-                    if (crate::GameScoreState::g_GameStartupState.runtimeFlags & 0x10) == 0 {
+                    if (g_GameRuntimeFlags & 0x10) == 0 {
                         let ascii = g_AsciiManagerView;
                         if !ascii.is_null() {
                             (*ascii).EnsureSelectionVm(480.0f32, 392.0f32);
@@ -3258,21 +3257,21 @@ impl FrontEndControllerView {
                         .history
                         .statisticsGroupB = (*controller).cursor.current;
                     (*controller).cursor.Push();
-                    if (crate::GameScoreState::g_GameStartupState.runtimeFlags & 0x10) == 0 {
+                    if (g_GameRuntimeFlags & 0x10) == 0 {
                         (*controller).SetScreenTarget(FRONT_END_SCREEN_START_GAME);
                         if g_ReplayDifficulty < 4 {
                             g_FrontEndSelectedStageRecord =
                                 crate::GameStageDescriptor::stage_route_record_ptr(1)
                                     as *mut c_void;
-                            crate::GameScoreState::g_GameScoreState.selectedStage = 1;
-                            crate::GameScoreState::g_GameScoreState.nextStage = 1;
+                            crate::ReplayHeaderStamp::g_GameStartupMode = 1;
+                            crate::FrontEnd::g_FrontEndSelectedStageMirror = 1;
                         } else {
                             g_FrontEndSelectedStageRecord =
                                 crate::GameStageDescriptor::stage_route_record_ptr(
                                     crate::GameStageDescriptor::FRONT_END_DEFAULT_SCORE_FORMAT_RECORD,
                                 ) as *mut c_void;
-                            crate::GameScoreState::g_GameScoreState.selectedStage = 7;
-                            crate::GameScoreState::g_GameScoreState.nextStage = 7;
+                            crate::ReplayHeaderStamp::g_GameStartupMode = 7;
+                            crate::FrontEnd::g_FrontEndSelectedStageMirror = 7;
                         }
                         g_MainSupervisorView.nextGameMode = 7;
                         GameQueueScaledSoundCommand(6.0f32);
@@ -3322,7 +3321,7 @@ impl FrontEndControllerView {
                     g_FrontEndStageCursor,
                 );
                 (*controller).CreateVm(0x6a);
-                let characterSlot = g_ReplayCharacter + 0x6b;
+                let characterSlot = crate::GameScoreState::g_GameScoreState.history.statisticsGroupA + 0x6b;
                 (*controller).CreateVm(characterSlot);
                 (*controller).SetScreenStateTarget(FRONT_END_SELECTION_OPENING);
                 if (*controller).stateTimer.current > 10 {
@@ -3357,8 +3356,8 @@ impl FrontEndControllerView {
                     g_FrontEndStageCursor = (*cursor).current;
                 } else if (pressed & FRONT_END_INPUT_CONFIRM as u32) != 0 {
                     let profileBase = front_end_profile_ptr() as *mut FrontEndPracticeShotView;
-                    let character = g_ReplayCharacter;
-                    let shot = g_ReplayShotType;
+                    let character = crate::GameScoreState::g_GameScoreState.history.statisticsGroupA;
+                    let shot = crate::GameScoreState::g_GameScoreState.history.statisticsGroupB;
                     let difficulty = g_ReplayDifficulty;
                     let stage = (*cursor).current;
                     let available = if character >= 0
@@ -3443,7 +3442,7 @@ impl FrontEndControllerView {
             FRONT_END_SELECTION_CLOSING => {
                 if (*controller).stateTimer.current >= 6 {
                     DeleteVm(controller, 0x6a);
-                    DeleteVm(controller, 0x6b + g_ReplayCharacter);
+                    DeleteVm(controller, 0x6b + crate::GameScoreState::g_GameScoreState.history.statisticsGroupA);
                     (*controller).SetScreenTarget(FRONT_END_SCREEN_SHOT_TYPE);
                     (*controller).cursor.Pop();
                 }
@@ -3769,8 +3768,8 @@ impl FrontEndControllerView {
                     g_FrontEndSelectedStageRecord =
                         crate::GameStageDescriptor::stage_route_record_ptr(stage as usize)
                             as *mut c_void;
-                    crate::GameScoreState::g_GameScoreState.selectedStage = stage;
-                    crate::GameScoreState::g_GameScoreState.nextStage = stage;
+                    crate::ReplayHeaderStamp::g_GameStartupMode = stage;
+                    crate::FrontEnd::g_FrontEndSelectedStageMirror = stage;
                     GameQueueScaledSoundCommand(6.0f32);
                     g_MainSupervisorView.nextGameMode = 12;
 
@@ -4524,8 +4523,8 @@ unsafe fn get_practice_profile_shots() -> *mut ScoreEntryShotView {
 }
 
 unsafe fn get_current_score_entry_table() -> *mut FrontEndScoreTableView {
-    let c = g_ReplayCharacter;
-    let s = g_ReplayShotType;
+    let c = crate::GameScoreState::g_GameScoreState.history.statisticsGroupA;
+    let s = crate::GameScoreState::g_GameScoreState.history.statisticsGroupB;
     if c < 0 || c >= 2 || s < 0 || s >= 3 {
         return null_mut();
     }
@@ -4656,8 +4655,8 @@ impl FrontEndControllerView {
 
                 (*controller).CreateVm(0x68);
                 (*controller).SetScreenStateTarget(FRONT_END_SCORE_ENTRY_OPENING);
-                (*controller).CreateVm(0x98 + g_ReplayCharacter);
-                (*controller).CreateVm(0x9a + g_ReplayCharacter * 3 + g_ReplayShotType);
+                (*controller).CreateVm(0x98 + crate::GameScoreState::g_GameScoreState.history.statisticsGroupA);
+                (*controller).CreateVm(0x9a + crate::GameScoreState::g_GameScoreState.history.statisticsGroupA * 3 + crate::GameScoreState::g_GameScoreState.history.statisticsGroupB);
                 (*controller).CreateVm(0xa0 + g_ReplayDifficulty);
 
                 let insertedRow = insert_completed_run_score();
@@ -4809,9 +4808,9 @@ impl FrontEndControllerView {
             FRONT_END_SCORE_ENTRY_CLOSING => {
                 if (*controller).stateTimer.current >= 6 {
                     DeleteVm(controller, 0x68);
-                    let character = g_ReplayCharacter;
+                    let character = crate::GameScoreState::g_GameScoreState.history.statisticsGroupA;
                     DeleteVm(controller, 0x98 + character);
-                    DeleteVm(controller, 0x9a + character * 3 + g_ReplayShotType);
+                    DeleteVm(controller, 0x9a + character * 3 + crate::GameScoreState::g_GameScoreState.history.statisticsGroupB);
                     DeleteVm(controller, 0xa0 + g_ReplayDifficulty);
                     (*controller).SetScreenTarget(FRONT_END_SCREEN_REPLAY_SAVE);
                 }
@@ -4954,8 +4953,8 @@ impl FrontEndControllerView {
                     crate::GameStageDescriptor::stage_route_record_ptr(
                         crate::GameStageDescriptor::FRONT_END_SCORE_ENTRY_FORMAT_RECORD,
                     ) as *mut c_void;
-                crate::GameScoreState::g_GameScoreState.selectedStage = 8;
-                crate::GameScoreState::g_GameScoreState.nextStage = 8;
+                crate::ReplayHeaderStamp::g_GameStartupMode = 8;
+                crate::FrontEnd::g_FrontEndSelectedStageMirror = 8;
                 for replayNumber in 1..=25 {
                     let path = format!("th10_{:02}.rpy", replayNumber);
                     (*controller).replayFiles[(replayNumber - 1) as usize] =
@@ -5875,7 +5874,7 @@ pub unsafe fn ResultMenuPrepareScore(menu: *mut ResultMenuView) {
         g_FrontEndSelectedStageMirror = 8;
     }
     let row = FrontEndInsertScore(get_front_end_score_table(
-        g_ReplayShotType + g_ReplayCharacter * 3,
+        crate::GameScoreState::g_GameScoreState.history.statisticsGroupB + crate::GameScoreState::g_GameScoreState.history.statisticsGroupA * 3,
     ));
     if g_FrontEndSelectedStage == 7 && (*menu).completed != 0 {
         g_FrontEndScoreFormatTable = crate::GameStageDescriptor::stage_route_record_ptr(
@@ -5948,9 +5947,9 @@ pub unsafe fn ResultMenuUpdateResult(menu: *mut ResultMenuView) {
             }
             ResultMenuSynchronizeScore(g_GuiView);
             if (g_GameRuntimeFlags & 0x10) != 0 {
-                let shotWord = (g_ReplayCharacter as u32)
+                let shotWord = (crate::GameScoreState::g_GameScoreState.history.statisticsGroupA as u32)
                     .wrapping_mul(3u32)
-                    .wrapping_add(g_ReplayShotType as u32);
+                    .wrapping_add(crate::GameScoreState::g_GameScoreState.history.statisticsGroupB as u32);
                 let stageWord = (g_FrontEndSelectedStage as u32)
                     .wrapping_add((g_ReplayDifficulty as u32).wrapping_mul(6u32));
                 let profile = front_end_profile_ptr();
@@ -6337,9 +6336,9 @@ pub unsafe fn ResultMenuUpdateResult(menu: *mut ResultMenuView) {
                             (*menu).name[idx as usize] = b' ';
                         }
                     } else if key == length - 1 {
-                        let shotWord = (g_ReplayCharacter as u32)
+                        let shotWord = (crate::GameScoreState::g_GameScoreState.history.statisticsGroupA as u32)
                             .wrapping_mul(3u32)
-                            .wrapping_add(g_ReplayShotType as u32);
+                            .wrapping_add(crate::GameScoreState::g_GameScoreState.history.statisticsGroupB as u32);
                         let slotWord = ((*menu).cursor.current as u32)
                             .wrapping_add((g_ReplayDifficulty as u32).wrapping_mul(10u32));
                         let dst = front_end_profile_ptr().add(
@@ -6504,7 +6503,7 @@ pub unsafe fn ResultMenuDrawNameEntry(menu: *mut ResultMenuView, mut position: A
 
 unsafe fn get_result_rows_score_table() -> *mut FrontEndScoreTableView {
     let shotType = demo_shot_type();
-    let c = g_ReplayCharacter;
+    let c = crate::GameScoreState::g_GameScoreState.history.statisticsGroupA;
     let s = shotType;
     if c < 0 || c >= 2 || s < 0 || s >= 3 {
         return null_mut();
@@ -6899,7 +6898,7 @@ pub unsafe fn ResultMenuUpdatePause(menu: *mut ResultMenuView) {
                     .SetInterrupt(((*cursor).current + 7) as i16);
                 result_menu_sound(FRONT_END_SOUND_MOVE);
             }
-            if (g_ResultMenuHeldInputWord & FRONT_END_INPUT_CONFIRM as u32) != 0 {
+            if ((g_FrontEndInput.pressed as u32) & FRONT_END_INPUT_CONFIRM as u32) != 0 {
                 result_menu_sound(FRONT_END_SOUND_SELECT);
                 match (*cursor).current {
                     2 => {
@@ -6932,7 +6931,7 @@ pub unsafe fn ResultMenuUpdatePause(menu: *mut ResultMenuView) {
                 }
                 (*menu).timer.SetCurrent(0);
             }
-            if (g_ResultMenuHeldInputWord & 0x4000) != 0 {
+            if ((g_FrontEndInput.pressed as u32) & 0x4000) != 0 {
                 result_menu_sound(FRONT_END_SOUND_SELECT);
                 let mut child = result_menu_find_script_storage(
                     &mut (*menu).mainVm as *mut ResultMenuVmIdStorage,
@@ -6944,7 +6943,7 @@ pub unsafe fn ResultMenuUpdatePause(menu: *mut ResultMenuView) {
                 (*cursor).Select(2);
                 EnemyMarkPendingInterrupt(&mut (*menu).secondaryVm.value);
             }
-            if (g_ResultMenuHeldInputWord & 0x200) != 0 {
+            if ((g_FrontEndInput.pressed as u32) & 0x200) != 0 {
                 result_menu_sound(FRONT_END_SOUND_SELECT);
                 let mut child = result_menu_find_script_storage(
                     &mut (*menu).mainVm as *mut ResultMenuVmIdStorage,
@@ -6955,7 +6954,7 @@ pub unsafe fn ResultMenuUpdatePause(menu: *mut ResultMenuView) {
                 (*menu).timer.SetCurrent(0);
                 (*cursor).Select(1);
             }
-            if (g_ResultMenuHeldInputWord & 8) != 0 {
+            if ((g_FrontEndInput.pressed as u32) & 8) != 0 {
                 (*cursor).Select(0);
                 EnemyMarkPendingInterrupt(&mut (*menu).secondaryVm.value);
                 EnemyMarkPendingInterrupt(&mut (*menu).mainVm.value);
@@ -7000,7 +6999,7 @@ pub unsafe fn ResultMenuUpdatePause(menu: *mut ResultMenuView) {
                     .SetInterrupt(((*cursor).current + 15) as i16);
                 result_menu_sound(FRONT_END_SOUND_MOVE);
             }
-            if (g_ResultMenuHeldInputWord & FRONT_END_INPUT_CONFIRM as u32) != 0 {
+            if ((g_FrontEndInput.pressed as u32) & FRONT_END_INPUT_CONFIRM as u32) != 0 {
                 result_menu_sound(FRONT_END_SOUND_SELECT);
                 match (*cursor).current {
                     1 => {
@@ -7023,7 +7022,7 @@ pub unsafe fn ResultMenuUpdatePause(menu: *mut ResultMenuView) {
                 }
                 (*menu).timer.SetCurrent(0);
             }
-            if (g_ResultMenuHeldInputWord & 8) != 0 {
+            if ((g_FrontEndInput.pressed as u32) & 8) != 0 {
                 (*cursor).Select(0);
                 EnemyMarkPendingInterrupt(&mut (*menu).secondaryVm.value);
                 EnemyMarkPendingInterrupt(&mut (*menu).mainVm.value);

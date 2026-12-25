@@ -1587,7 +1587,7 @@ pub struct EnemyAnimationModeView {
 
 pub static mut g_EnemyPositionOffsetDelta: PlayerFloat3 = PlayerFloat3::new();
 pub static mut g_EnemyDamageProcessedFlag: i32 = 0;
-pub static mut g_EnemySpawnLayerIndex: i32 = 0;
+pub static mut g_EnemySpawnLayerIndex: i32 = 1;
 pub static mut g_EnemyCallbackManager: *mut c_void = null_mut();
 pub static mut g_EnemyCallbackCriticalSection: EnemyCriticalSectionView =
     EnemyCriticalSectionView::new();
@@ -1595,7 +1595,7 @@ pub static mut g_EnemyCallbackLockDepth: u8 = 0;
 pub static mut g_EnemyAnimationOwner: *mut EnemyAnimationOwnerView = null_mut();
 pub static mut g_EnemyEclFilenameBuffer: [u8; 328] = [0; 328];
 pub static mut g_EnemyRank: i32 = 0;
-pub static mut g_EnemyDifficulty: i32 = 0;
+pub static mut g_EnemyDifficulty: i32 = 1;
 pub static mut g_EnemyAnimationMode: *mut EnemyAnimationModeView = null_mut();
 
 // Shift-JIS "\x83\x66\x81\x5b\x83\x5e\x82\xaa\x89\xf3\x82\xea\x82\xc4\x82\xa2\x82\xdc\x82\xb7\x0d\x0a"
@@ -2683,8 +2683,7 @@ impl Drop for EnemyManagerView {
             }
             (*this).scriptDatabase = null_mut();
 
-            let startup = core::ptr::addr_of!(crate::GameScoreState::g_GameStartupState);
-            if ((*startup).runtimeFlags & 9u32) == 0 {
+            if (crate::Gui::g_GameRuntimeFlags & 9u32) == 0 {
                 let anm = g_AnmRenderManagerView;
                 if !anm.is_null() {
                     for index in 0..4 {

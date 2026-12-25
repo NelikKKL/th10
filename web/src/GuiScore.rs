@@ -23,7 +23,9 @@ impl GuiScoreView {
     }
 }
 
-pub static mut g_GuiScore: GuiScoreView = GuiScoreView::new();
+// ProductData.asm aliases g_GuiScore with g_GameScoreState (0x474C40); the
+// leading two words are unknown00 and score.
+pub use crate::GameScoreState::g_GameScoreState as g_GuiScore;
 
 #[cfg(test)]
 mod tests {

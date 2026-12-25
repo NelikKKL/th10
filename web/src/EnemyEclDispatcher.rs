@@ -2519,7 +2519,7 @@ impl EnemyRuntimeView {
                 }
                 ECL_SHOOTER_SPEED_RANK3 => {
                     let index = ReadDispatcherInt(this, 0);
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let p = EnemyPatternFieldsAt(this, index);
                     if rank >= 0x200 {
                         (*p).speedA = (*this).ReadFloatArgument(5);
@@ -2537,7 +2537,7 @@ impl EnemyRuntimeView {
                 }
                 ECL_SHOOTER_SPEED_RANK5 => {
                     let index = ReadDispatcherInt(this, 0);
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let p = EnemyPatternFieldsAt(this, index);
                     if rank >= 600 {
                         (*p).speedA = (*this).ReadFloatArgument(9);
@@ -2570,7 +2570,7 @@ impl EnemyRuntimeView {
                     let high_1 = (*this).ReadFloatArgument(3);
                     let high_2 = (*this).ReadFloatArgument(4);
                     let p = EnemyPatternFieldsAt(this, index);
-                    let rankValue = g_EnemyChapterState.rank as f32 + g_EnemyRankMidpoint;
+                    let rankValue = (*g_EnemyChapterState()).rank as f32 + g_EnemyRankMidpoint;
                     (*p).speedA = rankValue * (high_1 - low_1) / 2048.0f32 + low_1;
                     (*p).speedB =
                         rankValue * OperandRange(low_2, high_2) / 2048.0f32 + low_2;
@@ -2578,7 +2578,7 @@ impl EnemyRuntimeView {
                 }
                 ECL_SHOOTER_COUNT_RANK3 => {
                     let index = ReadDispatcherInt(this, 0);
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let p = EnemyPatternFieldsAt(this, index);
                     if rank >= 0x200 {
                         (*p).countA = ReadDispatcherInt(this, 5) as u16;
@@ -2596,7 +2596,7 @@ impl EnemyRuntimeView {
                 }
                 ECL_SHOOTER_COUNT_RANK5 => {
                     let index = ReadDispatcherInt(this, 0);
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let p = EnemyPatternFieldsAt(this, index);
                     if rank >= 600 {
                         (*p).countA = ReadDispatcherInt(this, 9) as u16;
@@ -2629,7 +2629,7 @@ impl EnemyRuntimeView {
                     let high_1 = ReadDispatcherInt(this, 3);
                     let high_2 = ReadDispatcherInt(this, 4);
                     let p = EnemyPatternFieldsAt(this, index);
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     (*p).countA = ((high_1.wrapping_sub(low_1))
                         .wrapping_mul(rank.wrapping_add(1024))
                         / 2048
@@ -3063,13 +3063,13 @@ impl EnemyRuntimeView {
                 ECL_SCORE_SET_MODE => {
                     let chapter = (*this).ReadIntArgument(0);
                     EnemySetChapter(
-                        addr_of_mut!(g_EnemyChapterState),
+                        g_EnemyChapterState(),
                         chapter,
                     );
                     return 0;
                 }
                 ECL_RANK_SELECT_F3 => {
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let value = if rank >= 0x200 {
                         (*this).ReadFloatArgument(2)
                     } else {
@@ -3079,7 +3079,7 @@ impl EnemyRuntimeView {
                     return 0;
                 }
                 ECL_RANK_SELECT_F5 => {
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let value = if rank >= 600 {
                         (*this).ReadFloatArgument(4)
                     } else if rank >= 200 {
@@ -3097,7 +3097,7 @@ impl EnemyRuntimeView {
                 ECL_RANK_LERP_F => {
                     let low = (*this).ReadFloatArgument(1);
                     let high = (*this).ReadFloatArgument(2);
-                    let value = ((g_EnemyChapterState.rank as f32 + g_EnemyRankMidpoint)
+                    let value = (((*g_EnemyChapterState()).rank as f32 + g_EnemyRankMidpoint)
                         * OperandRange(low, high))
                         / 2048.0f32
                         + low;
@@ -3105,7 +3105,7 @@ impl EnemyRuntimeView {
                     return 0;
                 }
                 ECL_RANK_SELECT_I3 => {
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let value = if rank >= 0x200 {
                         (*this).ReadIntArgument(2)
                     } else {
@@ -3115,7 +3115,7 @@ impl EnemyRuntimeView {
                     return 0;
                 }
                 ECL_RANK_SELECT_I5 => {
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let value = if rank >= 600 {
                         (*this).ReadIntArgument(4)
                     } else if rank >= 200 {
@@ -3133,7 +3133,7 @@ impl EnemyRuntimeView {
                 ECL_RANK_LERP_I => {
                     let low = (*this).ReadIntArgument(1);
                     let high = (*this).ReadIntArgument(2);
-                    let rank = g_EnemyChapterState.rank;
+                    let rank = (*g_EnemyChapterState()).rank;
                     let value = high
                         .wrapping_sub(low)
                         .wrapping_mul(rank.wrapping_add(1024))

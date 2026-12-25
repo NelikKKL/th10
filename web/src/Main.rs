@@ -558,7 +558,6 @@ pub static mut g_MainSupervisorView: MainSupervisorView = MainSupervisorView::ze
 pub static mut g_MainAllocationRegistry: *mut MainAllocationRegistryView = null_mut();
 pub static mut g_MainSoundOwner: [u8; 0x52d0] = [0; 0x52d0];
 pub static mut g_MainExclusiveMutex: HANDLE = 0;
-pub static mut g_MainInputEdges: u16 = 0;
 pub static mut g_MainExecutableChecksum: u32 = 0;
 pub static mut g_MainExecutableSize: u32 = 0;
 
@@ -2609,7 +2608,7 @@ impl GameWindowView {
         }
 
         MainServiceAnmScreenshots(crate::AnmManager::g_AnmRenderManagerView);
-        if (g_MainInputEdges & 0x0800) != 0 {
+        if (crate::InputState::g_FrontEndInput.pressed & 0x0800) != 0 {
             _mkdir("snapshot");
             let mut screenshot_index = 0i32;
             let mut screenshot_path = String::new();

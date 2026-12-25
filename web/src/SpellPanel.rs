@@ -175,7 +175,7 @@ impl EnemyGameStateView {
 
         // Selection slots share the established state base and are resampled below.
         let recordIndex = unsafe {
-            let chapter = &crate::EnemyGameState::g_EnemyChapterState;
+            let chapter = &*crate::EnemyGameState::g_EnemyChapterState();
             chapter.statisticsGroupB + chapter.statisticsGroupA * 3
         };
         let stats = unsafe { g_GameStatisticsRows };

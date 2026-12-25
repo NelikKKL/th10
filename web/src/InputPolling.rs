@@ -312,6 +312,11 @@ pub fn SyncBindingSetToFrontEndInput(bindingIndex: i32) {
         front.frameMask034 = binding.frameMask034;
         front.unknown036 = binding.unknown036;
         front.repeatCounters = binding.repeatCounters;
+        // ProductData aliases: g_PlayerInputBits / g_GuiInputCurrent hold
+        // the merged held button bits; g_GuiInputEdges holds pressed edges.
+        crate::Player::g_PlayerInputBits = binding.current as u32;
+        crate::Gui::g_GuiInputCurrent = binding.current as u32;
+        crate::Gui::g_GuiInputEdges = binding.pressed as u32;
     }
 }
 

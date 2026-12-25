@@ -868,7 +868,7 @@ impl GuiView {
             }
 
             // The target latches the counter before executing the first panel VM.
-            let mut value = g_GuiCounter4C4C;
+            let mut value = crate::GameScoreState::g_GameScoreState.faith;
             let mut divisor: i32 = 10000;
             AnmRenderManagerView::ExecuteScript(
                 &mut (*gui).displayVms5[0] as *mut AnmVmView,
@@ -1671,8 +1671,8 @@ unsafe fn GuiMessageCompleteStage(
             (*g_GuiView).guiFlags |= 0x20;
         }
         (*guiScore).Add(((*scoreState).faith as u32).wrapping_mul(1000) as i32);
-        let power = g_GuiPower as i32 as u32;
-        let powerLevel = g_GuiPowerLevel as u32;
+        let power = crate::GameScoreState::g_GameScoreState.power as i32 as u32;
+        let powerLevel = crate::GameScoreState::g_GameScoreState.history.selection.unknown030 as u32;
         match difficulty {
             0 => {
                 (*guiScore).Add(powerLevel.wrapping_mul(20_000_000) as i32);
@@ -1718,9 +1718,9 @@ unsafe fn GuiMessageCompleteStage(
             (*g_GuiView).guiFlags |= 0x20;
         }
         (*guiScore).Add(((*scoreState).faith as u32).wrapping_mul(1000) as i32);
-        (*guiScore).Add((g_GuiPowerLevel as u32).wrapping_mul(40_000_000) as i32);
+        (*guiScore).Add((crate::GameScoreState::g_GameScoreState.history.selection.unknown030 as u32).wrapping_mul(40_000_000) as i32);
         (*guiScore).Add(
-            (g_GuiPower as i32 as u32).wrapping_mul(400_000) as i32,
+            (crate::GameScoreState::g_GameScoreState.power as i32 as u32).wrapping_mul(400_000) as i32,
         );
         if replayMode != 1 {
             GameCompleteStageTransition(g_GameOwner477830 as *mut c_void);
@@ -1760,11 +1760,11 @@ unsafe fn GuiMessageCompleteStage(
 // from g_ScriptViewerRouteDescriptor instead.
 unsafe fn GuiPublishNextStageRoute() {
     let state = &mut crate::GameScoreState::g_GameScoreState;
-    if state.selectedStage < 7 {
-        state.selectedStage = state.selectedStage.wrapping_add(1);
+    if crate::ReplayHeaderStamp::g_GameStartupMode < 7 {
+        crate::ReplayHeaderStamp::g_GameStartupMode = crate::ReplayHeaderStamp::g_GameStartupMode.wrapping_add(1);
     }
     let record = crate::GameStageDescriptor::stage_route_record_ptr(
-        state.selectedStage as usize,
+        crate::ReplayHeaderStamp::g_GameStartupMode as usize,
     );
     g_ScriptViewerStageRoute = record as *mut c_void;
 }
@@ -2008,8 +2008,8 @@ pub unsafe fn GameResetGui(gui: *mut GuiView) {
     }
 
     // The target does not clamp the life count to the nine-element array.
-    ResetLifeIcons(gui, g_PlayerLivesDisplayCount);
-    let power = g_GuiPower as i32;
+    ResetLifeIcons(gui, crate::GameScoreState::g_GameScoreState.history.selection.unknown030);
+    let power = crate::GameScoreState::g_GameScoreState.power as i32;
     let fraction = (power % 20) * 100 / 20;
     let front = (*gui).frontAnm;
     if !front.is_null() {
@@ -2066,7 +2066,7 @@ pub unsafe fn GameResetGui(gui: *mut GuiView) {
 
 // Complete GUI resource/message cleanup owner (target 0x00414370).
 pub unsafe fn GuiCleanupResources(gui: *mut GuiView) {
-    if (crate::GameScoreState::g_GameStartupState.runtimeFlags & 9u32) == 0 {
+    if (g_GameRuntimeFlags & 9u32) == 0 {
         let manager = g_AnmRenderManagerView;
         if !manager.is_null() {
             let slot = &mut (*manager).loadedAnms[28] as *mut *mut AnmLoadedView;
@@ -2089,7 +2089,7 @@ pub unsafe fn GuiCleanupResources(gui: *mut GuiView) {
         GuiMessageVmView::delete_message(message);
         (*gui).message = null_mut();
     }
-    if (crate::GameScoreState::g_GameStartupState.runtimeFlags & 9u32) == 0 {
+    if (g_GameRuntimeFlags & 9u32) == 0 {
         if !(*gui).messageFile.is_null() {
             GuiFreeMessageFile((*gui).messageFile);
             (*gui).messageFile = null_mut();
@@ -2203,13 +2203,10 @@ pub static mut g_GuiView: *mut GuiView = null_mut();
 // Gui.cpp extern globals
 // ---------------------------------------------------------------------------
 
-pub static mut g_GuiState4C58: i32 = 0;
+
 pub static mut g_GuiHighScore: i32 = 0;
-pub static mut g_GuiPower: i16 = 0;
-pub static mut g_GuiCounter4C4C: i32 = 0;
 pub static mut g_GuiCharacter: i32 = 0;
 pub static mut g_GuiShotType: i32 = 0;
-pub static mut g_GuiPowerLevel: i32 = 0;
 // ProductData.asm aliases g_GuiDifficulty / g_GameStartingStage / g_ReplayDifficulty
 // (and g_EnemyDifficulty) at 0x474C74; share the ReplayManager owner here.
 pub use crate::ReplayManager::g_ReplayDifficulty as g_GuiDifficulty;
@@ -2222,7 +2219,7 @@ pub static mut g_GuiMessageStateAux: i32 = 0;
 pub static mut g_GuiValue4C90: i32 = 0;
 pub static mut g_GuiValue4C94: i32 = 0;
 pub static mut g_GuiValue4C9C: i32 = 0;
-pub static mut g_GuiGameFlags: u32 = 0;
+pub use self::g_GameRuntimeFlags as g_GuiGameFlags;
 pub static mut g_GuiInputCurrent: u32 = 0;
 pub static mut g_GuiInputEdges: u32 = 0;
 pub static mut g_GuiSupervisorFlags: u32 = 0;
@@ -2233,7 +2230,7 @@ pub static mut g_GuiPersistentData: *mut u8 = null_mut();
 pub static mut g_GuiRetainedMessageFile491BE8: *mut c_void = null_mut();
 pub static mut g_ScriptViewerStageRoute: *mut c_void = null_mut();
 pub static mut g_GuiResetSession: *mut GuiResetSessionView = null_mut();
-pub static mut g_GuiGameOwner: *mut GuiGameOwnerView = null_mut();
+pub use crate::EnemyGameState::g_EnemyGameState as g_GuiGameOwner;
 
 // GameManager-side globals referenced by the ported GUI code.
 pub static mut g_GameFrameRestorePending: i32 = 0;
@@ -2245,7 +2242,6 @@ pub static mut g_GameStartupValue474C90: i32 = 0;
 pub static mut g_GameNewSession: i32 = 0;
 pub static mut g_GameTransitionState: i32 = 0;
 pub static mut g_GameRuntimeFlags: u32 = 0;
-pub static mut g_PlayerLivesDisplayCount: i32 = 0;
 
 // ---------------------------------------------------------------------------
 // Minimal local views of not-yet-ported external types (consolidated modules
@@ -2716,8 +2712,8 @@ mod tests {
         unsafe {
             let previousManager = g_AnmRenderManagerView;
             let previousAscii = g_AsciiManagerView;
-            let previousLives = g_PlayerLivesDisplayCount;
-            let previousPower = g_GuiPower;
+            let previousLives = crate::GameScoreState::g_GameScoreState.history.selection.unknown030;
+            let previousPower = crate::GameScoreState::g_GameScoreState.power;
             let previousTransition = g_GameTransitionState;
             let previousRuntimeFlags = g_GameRuntimeFlags;
             let previousStartupMode = g_GameStartupMode;
@@ -2727,8 +2723,8 @@ mod tests {
 
             g_AnmRenderManagerView = null_mut();
             g_AsciiManagerView = null_mut();
-            g_PlayerLivesDisplayCount = 3;
-            g_GuiPower = 45;
+            crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = 3;
+            crate::GameScoreState::g_GameScoreState.power = 45;
             g_GameTransitionState = 0;
             g_GameRuntimeFlags = 0;
             g_GameStartupMode = 0;
@@ -2750,8 +2746,8 @@ mod tests {
 
             g_AnmRenderManagerView = previousManager;
             g_AsciiManagerView = previousAscii;
-            g_PlayerLivesDisplayCount = previousLives;
-            g_GuiPower = previousPower;
+            crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = previousLives;
+            crate::GameScoreState::g_GameScoreState.power = previousPower;
             g_GameTransitionState = previousTransition;
             g_GameRuntimeFlags = previousRuntimeFlags;
             g_GameStartupMode = previousStartupMode;

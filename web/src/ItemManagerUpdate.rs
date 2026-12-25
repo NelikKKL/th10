@@ -92,7 +92,6 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
     (*manager).animatedItemCount = 0;
 
     let scoreState = core::ptr::addr_of_mut!(crate::GameScoreState::g_GameScoreState);
-    let startupState = core::ptr::addr_of_mut!(crate::GameScoreState::g_GameStartupState);
 
     for index in 0..0x896usize {
         let item = &mut *items.add(index);
@@ -253,14 +252,14 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
                                 convertPowerItems = 1;
                             }
                             (*scoreState).AddRank(12);
-                            (*startupState).score.ExtendFaithTimer(60);
+                            (*scoreState).ExtendFaithTimer(60);
                         } else {
                             ItemEmitValuePopup(
                                 &item.worldPosition as *const AnmFloat3View,
                                 (*scoreState).power as i32 / 2,
                                 0xffff4040,
                             );
-                            (*startupState).score.ExtendFaithTimer(60);
+                            (*scoreState).ExtendFaithTimer(60);
                         }
                     }
                     2 => {
@@ -316,12 +315,12 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
                             0xff00ff00,
                         );
                         (*scoreState).AddFaith(amount);
-                        (*startupState).score.ExtendFaithTimer(120);
+                        (*scoreState).ExtendFaithTimer(120);
                     }
                     8 => {
                         (*scoreState).AddFaith(10);
-                        (*startupState).score.ExtendFaithTimer(3);
-                        let guiScore = core::ptr::addr_of_mut!((*startupState).score)
+                        (*scoreState).ExtendFaithTimer(3);
+                        let guiScore = core::ptr::addr_of_mut!((*scoreState))
                             as *mut GameScoreStateView
                             as *mut GuiScoreView;
                         (*guiScore).Add(10);
@@ -333,7 +332,7 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
                             0xff00ff00,
                         );
                         (*scoreState).AddFaith(100);
-                        (*startupState).score.ExtendFaithTimer(60);
+                        (*scoreState).ExtendFaithTimer(60);
                     }
                     4 | 11 => {
                         let changed = (*scoreState).AddPower(20);
@@ -362,7 +361,7 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
                             );
                         }
                         // largePowerTimer:
-                        (*startupState).score.ExtendFaithTimer(20);
+                        (*scoreState).ExtendFaithTimer(20);
                     }
                     7 => {
                         (*scoreState).AddLives(1);
@@ -374,7 +373,7 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
                 if addScore {
                     (*scoreState).AddRank(rankDelta);
                     (*core::ptr::addr_of_mut!(crate::GuiScore::g_GuiScore)).Add(pickupScore);
-                    (*startupState).score.ExtendFaithTimer(100);
+                    (*scoreState).ExtendFaithTimer(100);
                 }
 
                 item.active = 0;

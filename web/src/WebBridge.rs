@@ -381,10 +381,31 @@ pub fn web_debug_game() -> String {
             crate::Enemy::g_EnemyDifficulty,
             crate::Enemy::g_EnemySpawnLayerIndex,
             crate::GameScoreState::g_GameScoreState.history.selection.difficulty,
-            crate::GameScoreState::g_GameScoreState.selectedStage,
+            crate::ReplayHeaderStamp::g_GameStartupMode,
             crate::BulletManager::g_ScriptViewerBullets,
             if crate::BulletManager::g_ScriptViewerBullets.is_null() { -1 } else { (*crate::BulletManager::g_ScriptViewerBullets).activeBulletCount },
         ));
+        let player = crate::BulletManager::g_Player as *mut crate::Player::Player;
+        if player.is_null() {
+            out.push_str("player=null\n");
+        } else {
+            out.push_str(&format!(
+                "player={:p} pos=({:.1},{:.1}) state={} power={} input={:#x} guiIn={:#x} guiEdges={:#x} raw={:#x} pressed={:#x} score={} faith={} lives={}\n",
+                player,
+                (*player).drawPosition.x,
+                (*player).drawPosition.y,
+                (*player).runtimeState,
+                crate::GameScoreState::g_GameScoreState.power,
+                crate::Player::g_PlayerInputBits,
+                crate::Gui::g_GuiInputCurrent,
+                crate::Gui::g_GuiInputEdges,
+                crate::InputState::g_FrontEndInput.raw(),
+                crate::InputState::g_FrontEndInput.pressed,
+                crate::GameScoreState::g_GameScoreState.score,
+                crate::GameScoreState::g_GameScoreState.faith,
+                crate::GameScoreState::g_GameScoreState.history.selection.unknown030,
+            ));
+        }
         let mgr = crate::Gui::g_EnemyManager;
         if mgr.is_null() {
             out.push_str("enemyMgr=null\n");
