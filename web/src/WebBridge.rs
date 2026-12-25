@@ -396,7 +396,7 @@ pub fn web_debug_game() -> String {
                 }
             }
             out.push_str(&format!(
-                "player={:p} pos=({:.1},{:.1}) state={} power={} input={:#x} guiIn={:#x} guiEdges={:#x} raw={:#x} pressed={:#x} score={} faith={} lives={} shots={} runtimeFlags={:#x} livesOverride={} bomb={:p} gui={:p}\n",
+                "player={:p} pos=({:.1},{:.1}) state={} power={} input={:#x} guiIn={:#x} guiEdges={:#x} raw={:#x} pressed={:#x} score={} faith={} lives={} shots={} runtimeFlags={:#x} livesOverride={} bomb={:p} gui={:p} msg={:p}\n",
                 player,
                 (*player).drawPosition.x,
                 (*player).drawPosition.y,
@@ -415,6 +415,11 @@ pub fn web_debug_game() -> String {
                 crate::GameManager::g_GameLivesOverride,
                 crate::Player::g_ScriptViewerBomb,
                 crate::Gui::g_GuiView,
+                if crate::Gui::g_GuiView.is_null() {
+                    core::ptr::null_mut()
+                } else {
+                    (*crate::Gui::g_GuiView).message
+                },
             ));
         }
         let front = crate::FrontEnd::g_FrontEndControllerView;

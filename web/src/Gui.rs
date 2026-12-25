@@ -2221,8 +2221,10 @@ pub use crate::Player::g_PlayerInputBits as g_GuiInputCurrent;
 pub static mut g_GuiInputEdges: u32 = 0;
 pub static mut g_GuiSupervisorFlags: u32 = 0;
 pub use self::g_GameTransitionState as g_GuiGlobalMode;
-pub static mut g_GuiNormalExtendScores: [i32; 5] = [0; 5];
-pub static mut g_GuiExtraExtendScores: [i32; 3] = [0; 3];
+// ProductData.asm 0x46D... (native little-endian dwords).
+pub static mut g_GuiNormalExtendScores: [i32; 5] =
+    [2_000_000, 4_000_000, 8_000_000, 15_000_000, 1_000_000_000];
+pub static mut g_GuiExtraExtendScores: [i32; 3] = [3_000_000, 10_000_000, 1_000_000_000];
 pub static mut g_GuiPersistentData: *mut u8 = null_mut();
 pub static mut g_GuiRetainedMessageFile491BE8: *mut c_void = null_mut();
 pub static mut g_ScriptViewerStageRoute: *mut c_void = null_mut();
