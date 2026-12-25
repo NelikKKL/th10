@@ -156,3 +156,134 @@ pub fn web_error_log() -> String {
         String::from_utf8_lossy(&context.m_Buffer).into_owned()
     }
 }
+
+// Temporary runtime diagnostics for the in-browser bring-up.
+#[wasm_bindgen]
+pub fn web_debug_render() -> String {
+    unsafe {
+        let r = &*core::ptr::addr_of!(crate::Renderer::g_Renderer);
+        let mut nonblack = 0usize;
+        let mut opaque = 0usize;
+        for p in r.pixels.chunks_exact(4) {
+            if (p[0] | p[1] | p[2]) != 0 {
+                nonblack += 1;
+            }
+            if p[3] != 0 {
+                opaque += 1;
+            }
+        }
+        let rs = &r.render_state;
+        let st = &r.stages[0];
+        let mut out = format!(
+            "renderer pixels={} nonblack={} opaque={} device={:p} fvf={:#x} bound_tex={:p} last_verts={} vp={}x{}+{}+{} \
+             rs[zen={} zwr={} zfunc={} blend={} src={} dst={} cull={} atest={} aref={} afunc={} cwrite={} fog={}/{}] \
+             tss[op={} a1={} a2={} aop={} aa1={} aa2={}]",
+            r.pixels.len(),
+            nonblack,
+            opaque,
+            r.device,
+            r.fvf,
+            r.bound_texture,
+            r.scratch_verts.len(),
+            r.viewport.width,
+            r.viewport.height,
+            r.viewport.x,
+            r.viewport.y,
+            rs.zenable,
+            rs.zwriteenable,
+            rs.zfunc,
+            rs.alphablendenable,
+            rs.srcblend,
+            rs.destblend,
+            rs.cullmode,
+            rs.alphatestenable,
+            rs.alpharef,
+            rs.alphafunc,
+            rs.colorwriteenable,
+            rs.fogenable,
+            rs.fogvertexmode,
+            st.colorop,
+            st.colorarg1,
+            st.colorarg2,
+            st.alphaop,
+            st.alphaarg1,
+            st.alphaarg2,
+        );
+        let anm = crate::AnmManager::g_AnmRenderManagerView;
+        if anm.is_null() {
+            out.push_str(" anm=null");
+        } else {
+            let mut loaded = 0usize;
+            let mut sprites = 0i32;
+            for i in 0..33usize {
+                let p = (*anm).loadedAnms[i];
+                if !p.is_null() {
+                    loaded += 1;
+                    sprites += (*p).totalSprites;
+                }
+            }
+            out.push_str(&format!(
+                " anm={:p} loaded={} totalSprites={} spritesToDraw={} flushes={} vms={}",
+                anm,
+                loaded,
+                sprites,
+                (*anm).spritesToDraw,
+                (*anm).flushesThisFrame,
+                (*anm).vmsProcessedThisFrame,
+            ));
+            for slot in [0usize, 2, 25, 26] {
+                let p = (*anm).loadedAnms[slot];
+                if p.is_null() {
+                    continue;
+                }
+                out.push_str(&format!(
+                    " slot{}[entries={} sprites={} tex0={:?}]",
+                    slot,
+                    (*p).totalEntries,
+                    (*p).totalSprites,
+                    (*p).textures
+                ));
+                if !(*p).textures.is_null() && (*p).totalEntries > 0 {
+                    let tex = (*(*p).textures).texture;
+                    if tex.is_null() {
+                        out.push_str(" tex0=null");
+                    } else {
+                        let rt = tex as *const crate::Renderer::RendererTexture;
+                        let data = &(*rt).surface.data;
+                        let mut nz = 0usize;
+                        let stride = data.len() / 97 + 1;
+                        let mut i = 0usize;
+                        while i < data.len() {
+                            if data[i] != 0 {
+                                nz += 1;
+                            }
+                            i += stride;
+                        }
+                        out.push_str(&format!(
+                            " tex0={}x{} fmt={} bytes={} nz={} first={:?}",
+                            (*rt).width,
+                            (*rt).height,
+                            (*rt).format,
+                            data.len(),
+                            nz,
+                            &data[..data.len().min(8)],
+                        ));
+                    }
+                }
+            }
+        }
+        let front = crate::FrontEnd::g_FrontEndControllerView;
+        if front.is_null() {
+            out.push_str(" front=null");
+        } else {
+            out.push_str(&format!(
+                " front={:p} frontAnm={:p} titleAnm={:p} screen={}",
+                front,
+                (*front).frontAnm,
+                (*front).titleAnm,
+                (*front).screenState,
+            ));
+        }
+        out
+    }
+}
