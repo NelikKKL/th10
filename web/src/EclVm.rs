@@ -195,7 +195,8 @@ impl Clone for EclVmInstructionOperandsView {
     }
 }
 
-#[repr(C)]
+#[cfg_attr(not(target_pointer_width = "32"), repr(C, packed(4)))]
+#[cfg_attr(target_pointer_width = "32", repr(C))]
 #[derive(Clone, Copy)]
 pub struct EclVmInstruction {
     pub time: i32,
