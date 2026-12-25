@@ -182,7 +182,7 @@ pub union EclVmInstructionOperandsView {
     pub operands: [u8; 8],
     pub integerOperands: [i32; 2],
     pub floatOperands: [f32; 2],
-    pub scalarOperands: [EclVmScalar; 2],
+    pub scalarOperands: [EclVmScalar; 1],
     pub jumpOperands: EclVmJumpOperandsView,
     pub spawnThreadOperands: EclVmSpawnThreadInlinePrefixView,
     pub callOperands: EclVmCallInlinePrefixView,
@@ -195,8 +195,7 @@ impl Clone for EclVmInstructionOperandsView {
     }
 }
 
-#[cfg_attr(not(target_pointer_width = "32"), repr(C, packed(4)))]
-#[cfg_attr(target_pointer_width = "32", repr(C))]
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EclVmInstruction {
     pub time: i32,
@@ -2120,7 +2119,8 @@ mod eclvm_cpp_tests {
     fn run_pushes_and_adds_ints() {
         unsafe {
             // Program: PUSH_INT 7; PUSH_INT 5; ADD_INT; TERMINATE
-            let mut code = [0u8; 0x80];
+            let stride = core::mem::size_of::<EclVmInstruction>();
+            let mut code = [0u8; 0x100];
             let base = code.as_mut_ptr();
             let make = |offset: usize, opcode: i16, size: u16, arg: i32, argOffset4: bool| {
                 let instr = base.add(offset) as *mut EclVmInstruction;
@@ -2135,10 +2135,10 @@ mod eclvm_cpp_tests {
                     *word.add(1) = arg;
                 }
             };
-            make(0, ECL_VM_PUSH_INT, 8, 7, false);
-            make(8, ECL_VM_PUSH_INT, 8, 5, false);
-            make(16, ECL_VM_ADD_INT, 4, 0, false);
-            make(20, ECL_VM_TERMINATE, 4, 0, false);
+            make(0, ECL_VM_PUSH_INT, stride as u16, 7, false);
+            make(stride, ECL_VM_PUSH_INT, stride as u16, 5, false);
+            make(2 * stride, ECL_VM_ADD_INT, stride as u16, 0, false);
+            make(3 * stride, ECL_VM_TERMINATE, stride as u16, 0, false);
 
             let mut context: EclVmContext = core::mem::zeroed();
             context.instruction = base as *mut EclVmInstruction;
@@ -2158,9 +2158,9 @@ mod eclvm_cpp_tests {
     #[test]
     fn run_jump_if_false_and_compare() {
         unsafe {
-            // PUSH_INT 3; PUSH_INT 4; LESS_INT; JUMP_IF_FALSE +16; PUSH_INT 1; TERMINATE
-            //                                                        ^ jump target at offset 36
-            let mut code = [0u8; 0x80];
+            // PUSH_INT 3; PUSH_INT 4; LESS_INT; JUMP_IF_FALSE +2*stride; PUSH_INT 1; TERMINATE
+            let stride = core::mem::size_of::<EclVmInstruction>();
+            let mut code = [0u8; 0x100];
             let base = code.as_mut_ptr();
             let make = |offset: usize, opcode: i16, size: u16, arg: i32| {
                 let instr = base.add(offset) as *mut EclVmInstruction;
@@ -2171,20 +2171,21 @@ mod eclvm_cpp_tests {
                 (*instr).difficultyMask = 0xff;
                 *(ecl_operand_base(instr) as *mut i32) = arg;
             };
-            make(0, ECL_VM_PUSH_INT, 8, 3);
-            make(8, ECL_VM_PUSH_INT, 8, 4);
-            make(16, ECL_VM_LESS_INT, 4, 0);
-            // JUMP_IF_FALSE at 20: operands are {instructionByteOffset, targetTime}.
-            let jump = base.add(20) as *mut EclVmInstruction;
+            make(0, ECL_VM_PUSH_INT, stride as u16, 3);
+            make(stride, ECL_VM_PUSH_INT, stride as u16, 4);
+            make(2 * stride, ECL_VM_LESS_INT, stride as u16, 0);
+            // JUMP_IF_FALSE at 3*stride: operands are {instructionByteOffset, targetTime}.
+            let jump = base.add(3 * stride) as *mut EclVmInstruction;
             (*jump).time = 0;
             (*jump).opcode = ECL_VM_JUMP_IF_FALSE;
-            (*jump).size = 12;
+            (*jump).size = stride as u16;
+            (*jump).operandFlags = 0;
             (*jump).difficultyMask = 0xff;
             let jumpOps = ecl_operand_base(jump) as *mut i32;
-            *jumpOps = 16; // skip the next PUSH_INT (8 bytes at 32? -> offset 32+8?)
+            *jumpOps = (2 * stride) as i32; // skip PUSH_INT 1 and land on TERMINATE
             *jumpOps.add(1) = 0;
-            make(32, ECL_VM_PUSH_INT, 8, 1);
-            make(40, ECL_VM_TERMINATE, 4, 0);
+            make(4 * stride, ECL_VM_PUSH_INT, stride as u16, 1);
+            make(5 * stride, ECL_VM_TERMINATE, stride as u16, 0);
 
             let mut context: EclVmContext = core::mem::zeroed();
             context.instruction = base as *mut EclVmInstruction;
