@@ -80,7 +80,7 @@
      [1m[94m|[0m                                                [92m++++++++++++[0m
 
 [1m[33mwarning[0m: `th10-web` (lib test) generated 7 warnings (run `cargo fix --lib -p th10-web --tests` to apply 4 suggestions)
-[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 8.54s
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 10.32s
 [1m[92m     Running[0m unittests src/lib.rs (web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a)
 
 running 419 tests
@@ -106,7 +106,7 @@ test AnmManager::tests::add_normalize_angle_wraps_to_signed_pi ... ok
 test AnmManager::tests::add_vm_variants_list_order_and_ids ... ok
 test AnmManager::tests::allocate_and_remove_vm_pool_and_heap ... ok
 test AnmManager::tests::alpha_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::alpha_interpolation_evaluate_modes' (2867) panicked at src/AnmManager.rs:10675:9:
+thread 'AnmManager::tests::alpha_interpolation_evaluate_modes' (2705) panicked at src/AnmManager.rs:10675:9:
 assertion `left == right` failed
   left: 14
  right: 20
@@ -115,14 +115,14 @@ FAILED
 test AnmManager::tests::anm_random_u32_in_range_uses_upper_then_lower_word ... ok
 test AnmManager::tests::calculate_anm_interpolation_all_modes ... ok
 test AnmManager::tests::color_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::color_interpolation_evaluate_modes' (2870) panicked at src/AnmManager.rs:10577:9:
+thread 'AnmManager::tests::color_interpolation_evaluate_modes' (2708) panicked at src/AnmManager.rs:10577:9:
 assertion `left == right` failed
   left: AnmInt3View { x: 4, y: 4, z: 4 }
  right: AnmInt3View { x: 11, y: 11, z: 11 }
 FAILED
 test AnmManager::tests::color_view_channels ... ok
 test AnmManager::tests::float2_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::float2_interpolation_evaluate_modes' (2872) panicked at src/AnmManager.rs:10763:9:
+thread 'AnmManager::tests::float2_interpolation_evaluate_modes' (2710) panicked at src/AnmManager.rs:10763:9:
 assertion `left == right` failed
   left: AnmFloat2View { x: 4.0, y: 4.0 }
  right: AnmFloat2View { x: 11.0, y: 11.0 }
@@ -130,7 +130,7 @@ FAILED
 test AnmManager::tests::float3_and_float2_arithmetic ... ok
 test AnmManager::tests::float3_from_angle_magnitude ... ok
 test AnmManager::tests::float3_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::float3_interpolation_evaluate_modes' (2875) panicked at src/AnmManager.rs:10459:9:
+thread 'AnmManager::tests::float3_interpolation_evaluate_modes' (2713) panicked at src/AnmManager.rs:10459:9:
 assertion `left == right` failed
   left: AnmFloat3View { x: 4.0, y: 4.0, z: 4.0 }
  right: AnmFloat3View { x: 11.0, y: 11.0, z: 11.0 }
@@ -155,7 +155,7 @@ test AnmManager::tests::vm_timer_tick_and_set_current ... ok
 test AnmRectangle::tests::draw_colored_rectangle_updates_manager_caches_without_device ... ok
 test AnmRectangle::tests::float_rect_layout ... ok
 test AnmSpecialVmCreate::tests::descriptor_layout_and_first_record ... 
-thread 'AnmSpecialVmCreate::tests::descriptor_layout_and_first_record' (2895) panicked at src/AnmSpecialVmCreate.rs:194:9:
+thread 'AnmSpecialVmCreate::tests::descriptor_layout_and_first_record' (2733) panicked at src/AnmSpecialVmCreate.rs:194:9:
 assertion `left == right` failed
   left: 32
  right: 16
@@ -198,13 +198,13 @@ test DecomphelpLeafTypes::tests::scalar_alias_sizes_match ... ok
 test EclVm::eclvm_cpp_tests::run_jump_if_false_and_compare ... ok
 test EclVm::eclvm_cpp_tests::run_pushes_and_adds_ints ... ok
 test EclVm::eclvm_cpp_tests::script_database_add_and_find_subroutine ... 
-thread 'EclVm::eclvm_cpp_tests::script_database_add_and_find_subroutine' (2933) panicked at src/EclVm.rs:2101:13:
+thread 'EclVm::eclvm_cpp_tests::script_database_add_and_find_subroutine' (2771) panicked at src/EclVm.rs:2101:13:
 assertion `left == right` failed
-  left: 0x7fc53049b5e8
- right: 0x7fc53049b5f0
+  left: 0x7fd60449b5e8
+ right: 0x7fd60449b5f0
 FAILED
 test EclVm::eclvm_cpp_tests::stack_enter_leave_frame_saves_base ... 
-thread 'EclVm::eclvm_cpp_tests::stack_enter_leave_frame_saves_base' (2934) panicked at src/EclVm.rs:2058:13:
+thread 'EclVm::eclvm_cpp_tests::stack_enter_leave_frame_saves_base' (2772) panicked at src/EclVm.rs:2058:13:
 assertion `left == right` failed
   left: 8
  right: 0
@@ -219,10 +219,10 @@ test Ending::tests::animation_command_layout ... ok
 test Ending::tests::constructor_publishes_ending_view ... ok
 test Ending::tests::record_helpers_read_time_and_ints ... ok
 test Ending::tests::script_start_uses_header_offset ... 
-thread 'Ending::tests::script_start_uses_header_offset' (2944) panicked at src/Ending.rs:1046:13:
+thread 'Ending::tests::script_start_uses_header_offset' (2782) panicked at src/Ending.rs:1046:13:
 assertion `left == right` failed
-  left: 140485020607636
- right: 140485020607652
+  left: 140557273785492
+ right: 140557273785508
 FAILED
 test Ending::tests::update_selects_next_mode_from_supervisor_flag ... ok
 test Ending::tests::update_skip_counter_modulo_twelve ... ok
@@ -251,336 +251,9 @@ test Enemy::tests::pointer_free_offsets_match_native ... ok
 test Enemy::tests::runtime_timer_inline_methods ... ok
 test Enemy::tests::runtime_view_constructor_and_item_drop_alias ... ok
 test Enemy::tests::small_value_types_layout_and_operators ... ok
-test EnemyCallback::tests::life_callback_branch ... ok
-test EnemyCallback::tests::overlay_layouts_and_flag_word_bits ... ok
-test EnemyCallback::tests::timeout_callback_and_player_flags ... ok
-test EnemyCancel::tests::cancel_manager_offsets ... ok
-test EnemyEclDispatcher::tests::bullet_position_outside_playfield ... 
-thread 'EnemyEclDispatcher::tests::bullet_position_outside_playfield' (2976) panicked at src/EnemyEclDispatcher.rs:3279:13:
-assertion `left == right` failed
-  left: 1
- right: 0
-FAILED
-test EnemyEclDispatcher::tests::drop_counts_core_clears_counts_and_opaque_word ... ok
-test EnemyEclDispatcher::tests::drop_vector_from_angle_radii ... ok
-test EnemyEclDispatcher::tests::enemy_wrap_angle_iteration_guard_breaks ... 
-thread 'EnemyEclDispatcher::tests::enemy_wrap_angle_iteration_guard_breaks' (2979) panicked at src/EnemyEclDispatcher.rs:3256:9:
-assertion failed: approx(result, expected)
-FAILED
-test EnemyEclDispatcher::tests::enemy_wrap_angle_wraps_into_signed_pi ... ok
-test EnemyEclDispatcher::tests::initialize_interpolation_timers_match_target ... ok
-test EnemyEclDispatcher::tests::set_chapter_only_resets_timer_on_change ... ok
-test EnemyEclDispatcher::tests::sound_queue_cue_writes_first_free_slot ... ok
-test EnemyGameState::tests::enemy_chapter_state_offsets ... ok
-test EnemyGameState::tests::invalidate_spell_bonus_requires_timer_and_keeps_slot_two ... ok
-test EnemyGameState::tests::panel_vm_id_slots_access_aliases_storage ... ok
-test EnemyGameStateLifecycle::tests::constructor_zeroes_and_sets_flags ... ok
-test EnemyGameStateLifecycle::tests::create_registers_tasks_and_destructor_unregisters ... ok
-test EnemyLaser::tests::command_layout_matches_header ... ok
-test EnemyLaser::tests::initialize_laser_config_clears_request_and_sets_growth ... ok
-test EnemyLaser::tests::request_layout_matches_header ... ok
-test EnemyLaser::tests::spawn_rejects_when_full_and_counts_unknown_types ... ok
-test EnemyLaser::tests::trim_vector_operators ... ok
-test EnemyLaser::tests::vector_helpers ... ok
-test EnemyLaserManager::tests::cleanup_with_empty_manager_unlinks_and_clears_global ... ok
-test EnemyLaserPatternCancel::tests::apply_pattern_cancel_updates_center_for_empty_list ... ok
-test EnemyLaserUpdateList::tests::empty_manager_helpers ... ok
-test EnemyLaserUpdateList::tests::laser_frame_flag_layout ... ok
-test EnemyLaserUpdateList::tests::update_and_draw_callbacks_gate_on_flags ... ok
-test EnemyPrimaryResources::tests::primary_resource_owner_offset ... ok
-test EnemySoundQueue::tests::sound_queue_layout ... ok
-test FileSystem::tests::decrypt_encrypt_roundtrip ... ok
-test FileSystemPathSuffix::tests::archive_entry_suffix_after_first_slash ... ok
-test FrontEnd::tests::cursor_and_mapping_layout ... ok
-test FrontEnd::tests::cursor_move_wraps_and_skips_disabled ... ok
-test FrontEnd::tests::cursor_push_pop_roundtrip ... ok
-test FrontEnd::tests::cursor_set_current_matches_native_bits ... ok
-test FrontEnd::tests::format_helpers_align_numbers ... ok
-test FrontEnd::tests::has_any_clear_scans_six_bytes ... ok
-test FrontEnd::tests::input_is_repeated_checks_pressed_and_repeated ... ok
-test FrontEnd::tests::insert_score_orders_and_rejects_low_scores ... ok
-test FrontEnd::tests::localtime_converts_epoch_and_2000 ... ok
-test FrontEnd::tests::music_parser_copies_lines_and_skips_crlf ... ok
-test FrontEnd::tests::replay_header_format_matches_target_spacing ... 
-thread 'FrontEnd::tests::replay_header_format_matches_target_spacing' (3014) panicked at src/FrontEnd.rs:7282:9:
-assertion `left == right` failed
-  left: "No.01 NAME     70/01/01 00:00 RemiuA \0 Easy   \0 tst 50.0%"
- right: "No.01 NAME     70/01/01 00:00 RemiuA  Easy    tst 50.0%"
-FAILED
-test FrontEnd::tests::result_menu_find_script_null_manager_is_safe ... ok
-test FrontEnd::tests::unlock_practice_records_marks_progress ... 
-thread 'FrontEnd::tests::unlock_practice_records_marks_progress' (3016) panicked at src/FrontEnd.rs:7181:31:
-index out of bounds: the len is 120976 but the index is 120976
-FAILED
-test GameConfiguration::tests::configuration_defaults ... ok
-test GameKeyboardReset::tests::clear_keyboard_high_bits_preserves_low_bits ... ok
-test GameManager::tests::game_advance_frame_word_wraps_like_i386_add ... ok
-test GameManager::tests::game_cleanup_owner40af00_unregisters_and_clears_global ... ok
-test GameManager::tests::game_manager_update_pending_init_returns_with_flag80 ... ok
-test GameManager::tests::game_reset_animation_slots_sets_transition ... ok
-test GameManager::tests::game_update_faith_decay_faith_branch ... ok
-test GameManager::tests::game_update_faith_decay_timer_branch ... ok
-test GameManager::tests::leaf_fn00418a90_increments_and_caps_at_nine ... ok
-test GameManager::tests::mark_game_chains_sets_flags_and_skips_nulls ... ok
-test GameManagerLifecycle::tests::game_manager_constructor_zeroes_storage ... 
-thread 'GameManagerLifecycle::tests::game_manager_constructor_zeroes_storage' (3027) panicked at src/GameManagerLifecycle.rs:114:9:
-assertion `left == right` failed
-  left: 0
- right: 1048579
-FAILED
-test GameManagerLifecycle::tests::game_manager_create_publishes_global_without_threads ... ok
-test GameObjectReset::tests::clear_linked_objects_on_empty_list_is_noop ... ok
-test GameObjectReset::tests::clear_linked_objects_walks_and_updates_sentinel_links ... ok
-test GameStageDescriptor::tests::every_stage_record_has_nonempty_paths ... ok
-test GameStageDescriptor::tests::route_table_matches_product_data ... ok
-test GameStageDescriptor::tests::stage_route_record_ptr_checks_bounds ... ok
-test GameStartupRuntime::tests::runtime_globals_default_to_zero ... ok
-test GameStartupVersion::tests::startup_version_filename_matches_format ... ok
-test GameStatistics::tests::header_and_tail_payload_layout ... ok
-test GameStatistics::tests::rank_score_slot_layout ... ok
-test GameStatisticsRankCount::tests::rank_kind_counts_match_table ... ok
-test Gui::tests::boss_gauge_value_layout ... ok
-test Gui::tests::construct_at_sets_owner_flag_and_global ... ok
-test Gui::tests::game_reset_gui_null_safe_path_sets_life_icons ... ok
-test Gui::tests::lives_display_count_sets_and_clears_flag_two ... ok
-test Gui::tests::load_data_fails_cleanly_without_manager ... ok
-test Gui::tests::message_destructor_clears_ids_with_null_manager ... ok
-test Gui::tests::message_instruction_helpers ... ok
-test Gui::tests::message_sprite_operand_and_side_positions ... ok
-test Gui::tests::message_vm_id_storage_overlay ... ok
-test Gui::tests::opcode_enum_and_flag_bits ... ok
-test Gui::tests::reset_life_icons_matches_lives_display_count ... ok
-test Gui::tests::run_handles_skippable_and_end_opcodes ... ok
-test Gui::tests::run_wait_returns_zero_while_timer_active ... ok
-test Gui::tests::stage_clear_count_uses_persistent_profile_offset ... ok
-test GuiMessageLeaves::tests::fn00417010_decodes_xor_stream ... ok
-test GuiMessageLeaves::tests::fn004175e0_increments_stage_and_publishes_route ... ok
-test GuiScore::tests::gui_score_add_and_clamp ... ok
-test GuiScoreDisplay::tests::add_lives_caps_at_nine_without_extend_notice ... ok
-test Hint::tests::add_automatic_entry_and_caution_counts ... ok
-test Hint::tests::consume_entries_updates_count_position_and_unlinks ... ok
-test Hint::tests::export_automatic_hints_writes_cp932_header_and_entry ... ok
-test Hint::tests::hint_entry_constructor_and_color_channels ... ok
-test Hint::tests::hint_link_append_and_clear ... ok
-test Hint::tests::hint_name_tables_have_expected_counts ... ok
-test Hint::tests::hint_owner_constructor_initializes_sentinels ... ok
-test Hint::tests::initialize_registers_chain_and_cleanup_unregisters ... ok
-test Hint::tests::localtime_utc_components ... ok
-test Hint::tests::update_without_vms_increments_counters ... ok
-test HintLoad::tests::lookup_value_and_number_parsing ... ok
-test HintLoad::tests::read_line_trims_comment_and_advances_cursor ... ok
-test HintLoad::tests::split_line_keeps_value_on_colonless_directive ... ok
-test HintLoad::tests::trim_whitespace_and_comments ... ok
-test InputDirectInputDeviceEnum::tests::pad_enum_callback_with_null_global_stops_scan ... ok
-test InputDirectInputInit::tests::direct_input_stub_fails_and_keeps_null ... ok
-test InputDirectInputInit::tests::input_device_init_thread_with_zeroed_globals ... ok
-test InputDirectInputRange::tests::axis_range_layout_and_unfiltered_type ... ok
-test InputPolling::tests::input_polling_empty_press_release_and_repeat ... ok
-test InputWinmmJoystickCapabilities::tests::winmm_joystick_reports_not_detected ... ok
-test ItemManager::tests::game_score_faith_and_rank_clamp ... ok
-test ItemManager::tests::item_vector_angle_magnitude_matches_polar_projection ... ok
-test ItemManager::tests::item_vector_size ... ok
-test ItemResources::tests::item_primary_resource_owner_layout ... ok
-test LaserInitialize::tests::decelerated_speed_formula ... ok
-test LaserLine::tests::rotate_contact_position_matches_target_math ... ok
-test LaserLinePoint::tests::point_beyond_tip_or_side_returns_zero ... ok
-test LaserLinePoint::tests::point_inside_beam_returns_two ... ok
-test LaserScript::tests::command_400_decrements_argument_and_sets_fallback_speed ... ok
-test LaserScript::tests::commands_set_state_jump_and_increment ... ok
-test LaserScript::tests::commands_stop_on_zero_and_respect_active_flag ... ok
-test LaserType1::tests::type1_scale_component_sets_flag ... ok
-test LegacyWindowsVersion::tests::detect_legacy_windows_version_reports_nt10 ... ok
-test Lzss::tests::lzss_roundtrip ... ok
-test Main::tests::allocation_registry_ctor_and_dtor ... ok
-test Main::tests::calc_executable_checksum_on_prepared_vfs ... ok
-test Main::tests::configuration_dialog_proc_command_201 ... ok
-test Main::tests::create_and_delete_fps_counter ... ok
-test Main::tests::main_cpp_constants_and_local_view_layouts ... ok
-test Main::tests::main_header_view_sizes ... ok
-test Main::tests::main_initialize_system_parameters_sets_qpc_shim ... ok
-test Main::tests::render_result_values ... ok
-test Main::tests::resolve_shortcut_stub_and_running_instance_check ... ok
-test Main::tests::set_fog_enabled_noop_when_cache_matches ... ok
-test Main::tests::set_next_game_mode_sets_mode_or_restarts ... ok
-test Main::tests::set_screen_color_with_null_device_updates_viewport ... ok
-test Main::tests::timestamp_helpers_with_qpc_shim ... ok
-test Main::tests::window_proc_handles_messages ... ok
-test MainConfiguration::tests::invalid_config_resets_defaults ... ok
-test MainConfiguration::tests::missing_config_resets_defaults_and_writes_back ... ok
-test MainConfiguration::tests::valid_config_is_loaded ... ok
-test MainDebugRecords::tests::match_debug_record_debug_name_returns_zero ... ok
-test MainDebugRecords::tests::match_debug_record_empty_and_unterminated_buffers ... ok
-test MainDebugRecords::tests::match_debug_record_finds_lines_and_ints ... ok
-test MainDebugRecords::tests::match_debug_record_null_buffer_returns_zero ... ok
-test MainLifecycle::tests::release_mode_owners_with_null_globals_is_noop ... ok
-test MainLifecycle::tests::supervisor_constructor_memset_and_flags ... ok
-test MainViewport::tests::configure_gameplay_viewport_sets_camera_and_matrices ... ok
-test MainViewport::tests::stage_disable_fog_cache_clear_returns_zero ... ok
-test MainViewport::tests::stage_disable_fog_clears_cache_with_null_device ... ok
-test Midi::tests::fade_tick_scales_channel_volume_and_stops ... ok
-test Midi::tests::load_track_file_parses_header_and_track ... ok
-test Midi::tests::loop_markers_save_and_restore_cursors ... ok
-test Midi::tests::process_event_updates_channel_state_and_meta_end ... ok
-test Midi::tests::read_variable_length_values ... ok
-test Midi::tests::swap_helpers_reverse_bytes ... ok
-test Midi::tests::tick_schedules_events_and_tempo_meta ... ok
-test Player::tests::float3_arithmetic_and_bounds ... ok
-test Player::tests::player_angle_to_point ... ok
-test Player::tests::position_pair_arithmetic ... ok
-test Player::tests::shot_bounds_playfield_test ... ok
-test Player::tests::spawn_effect_row_allocates_first_free_slot ... ok
-test Player::tests::timer_view_inline_methods ... 
-thread 'Player::tests::timer_view_inline_methods' (3129) panicked at src/Player.rs:3489:9:
-assertion `left == right` failed
-  left: 1.0
- right: 0.5
-FAILED
-test Player::tests::update_gate28_damage_paths ... ok
-test PlayerCollision::tests::collision_position_layout ... ok
-test ProcessLaunch::tests::launch_process_reports_failure_on_web ... ok
-test ProductBridge::tests::cancel_vm_create_resets_and_returns_slot ... ok
-test ProductBridge::tests::main_draw_late_callback_returns_leaf_value ... ok
-test ProductBridge::tests::resolve_cancel_vm_without_manager_returns_zero ... ok
-test ProductBridge::tests::spawn_cancel_effect_without_item_manager_is_noop ... ok
-test RandomMath::tests::rng_advances_deterministically ... ok
-test Renderer::tests::alpha_test_and_zbuffer ... ok
-test Renderer::tests::blend_alpha_and_additive ... ok
-test Renderer::tests::clear_rect_and_scissor ... ok
-test Renderer::tests::interface_device_and_clear ... ok
-test Renderer::tests::present_and_viewport_clip ... ok
-test Renderer::tests::surface_memory_copy_dds_bmp_and_formats ... ok
-test Renderer::tests::texture_formats_a4r4g4b4_and_a1r5g5b5 ... ok
-test Renderer::tests::texture_transform_3d ... ok
-test Renderer::tests::textured_quad_point_filter_and_uv ... ok
-test Renderer::tests::transform_3d_and_texture_stage_tfactor ... ok
-test Renderer::tests::untextured_triangle_xyzrhw ... ok
-test Renderer::tests::vertex_buffer_and_draw_primitive ... ok
-test Renderer::tests::vtable_layout_matches_views ... ok
-test ReplayChain::tests::bitfield_accessors ... 
-thread 'ReplayChain::tests::bitfield_accessors' (3151) panicked at src/ReplayChain.rs:159:9:
-assertion `left == right` failed
-  left: 20
- right: 21
-FAILED
-test ReplayChain::tests::constructor_sets_fields_and_self_link ... ok
-test ReplayChain::tests::new_constructor_zeroes_all_fields ... ok
-test ReplayHeaderStamp::tests::null_targets_are_safe ... ok
-test ReplayHeaderStamp::tests::stamp_on_zeroed_local_manager ... ok
-test ReplayHeaderStamp::tests::stamp_selector_zero_uses_signed_startup_mode_bits ... ok
-test ReplayManager::tests::control_playback_frames_conditions ... ok
-test ReplayManager::tests::replay_constructors_and_names ... ok
-test ReplayManager::tests::replay_header_layout_matches_native ... ok
-test ReplayManager::tests::replay_local_types_layout ... ok
-test ReplayManager::tests::replay_localtime_components ... ok
-test ReplayManager::tests::save_and_load_replay_roundtrip ... ok
-test ReplayManager::tests::stage_header_bitfield_accessors ... ok
-test ReplayStageHelpers::tests::allocate_and_clear_stage_frame_data ... ok
-test ReplayStageHelpers::tests::allocate_append_then_clear ... ok
-test ReplayStageHelpers::tests::append_record_reports_full_at_3600 ... ok
-test ReplayStageHelpers::tests::append_record_writes_and_advances_cursor ... ok
-test ReplayStageHelpers::tests::construct_frame_data_initializes_cursors_and_self_link ... ok
-test ReplayStageRestore::tests::game_restore_replay_state_playback_restores_score_and_rng ... ok
-test ReplayStageRestore::tests::game_restore_replay_state_record_allocates_header ... ok
-test ReplayStageRestore::tests::restore_stage_position_copies_fixed_and_float_coords ... ok
-test ReplayStageRestore::tests::stage_header_constructor_is_zeroed ... ok
-test ReplayTimingSource::tests::replay_timing_source_layout ... ok
-test ResultMenu::tests::pending_three_is_null_safe_without_manager ... ok
-test ResultMenu::tests::vm_id_storage_overlay ... ok
-test ResultMenuLifecycle::tests::constructor_sets_flag_and_publishes_owner ... ok
-test ResultMenuLifecycle::tests::initialize_registers_callbacks_and_cleanup_unregisters ... ok
-test ResultMenuLifecycle::tests::mark_tasks_sets_pending_removal_on_both ... ok
-test ScriptViewer::tests::clear_script_names_on_zeroed_view ... ok
-test ScriptViewer::tests::cursor_helpers_clamp_and_remember ... ok
-test ScriptViewer::tests::register_tasks_uses_prios_and_flags ... ok
-test ScriptViewer::tests::suspend_and_resume_toggle_owner_task_flags ... ok
-test ScriptViewer::tests::view_constructor_zeroes_and_sets_flag_and_global ... ok
-test ScriptViewerBombCreate::tests::bomb_constructor_and_missing_vm_update ... ok
-test ScriptViewerBombCreate::tests::bomb_create_registers_tasks_at_native_priorities ... ok
-test ScriptViewerPopupCreate::tests::emit_value_popup_digits_zero_negative_and_wrap ... ok
-test ScriptViewerPopupCreate::tests::popup_update_fades_and_expires_records ... ok
-test ScriptViewerWorker::tests::constructor_zeroes_thread_state ... ok
-test ScriptViewerWorker::tests::start_records_entry_without_thread ... ok
-test Sound::tests::find_wave_chunk_locates_fmt_and_data ... ok
-test Sound::tests::load_sound_sample_parses_wav_and_creates_buffer ... ok
-test Sound::tests::load_sound_sample_rejects_non_riff ... ok
-test Sound::tests::parse_bgm_format_table_roundtrip ... ok
-test Sound::tests::process_queues_preload_step_waits_when_option_set ... ok
-test Sound::tests::process_queues_set_volume_removes_command_and_returns_next ... ok
-test Sound::tests::process_queues_sfx_queue_mixes_pan_and_plays_duplicate ... 
-thread 'Sound::tests::process_queues_sfx_queue_mixes_pan_and_plays_duplicate' (3196) panicked at src/Sound.rs:2885:13:
-assertion `left == right` failed
-  left: 0
- right: 15
-FAILED
-test Sound::tests::queue_command_fills_31_slots_and_drops_when_full ... ok
-test Sound::tests::service_bgm_fades_advances_and_stops ... ok
-test Sound::tests::sound_player_view_layout ... ok
-test Sound::tests::sound_queue_overlay_matches_enemy_view ... ok
-test SoundFormat::tests::bgm_format_layout ... ok
-test SptTest::tests::clear_script_names_on_zeroed_structure ... ok
-test SptTest::tests::construct_at_publishes_global_and_sets_flag ... ok
-test SptTest::tests::script_viewer_cursor_constructor_and_move ... ok
-test SptTest::tests::select_entry_clamps_against_count ... ok
-test SptTest::tests::spt_test_view_zeroed_and_constructor ... ok
-test StageAnimationSlots::tests::prepare_animation_slots_marks_chains_and_reindexes_primitives ... ok
-test StageCameraDefaults::tests::camera_state_view_layout ... ok
-test StageCameraDefaults::tests::reset_published_cameras_sets_both_views ... ok
-test StageDraw::tests::bounds_culled_distance_and_screen_tests ... ok
-test StageDraw::tests::look_at_and_perspective_match_mainviewport ... ok
-test StageDraw::tests::math_helpers_match_d3dx ... ok
-test StageDraw::tests::project_array_maps_identity_to_viewport ... ok
-test StageLifecycle::tests::constructor_mirrors_memset_and_lifecycle_flag ... ok
-test StageLifecycle::tests::destructor_clears_primary_and_secondary_aliases ... ok
-test StageLifecycle::tests::error_strings_keep_shift_jis_bytes ... ok
-test StageLifecycle::tests::publish_file_path_matches_strcat_into_global_buffer ... ok
-test StageScript::tests::fog_arithmetic_repacks_color ... ok
-test StageScript::tests::fog_interpolation_accelerate_advances_tangents ... 
-thread 'StageScript::tests::fog_interpolation_accelerate_advances_tangents' (3219) panicked at src/StageScript.rs:926:9:
-assertion `left == right` failed
-  left: 10.0
- right: 11.0
-FAILED
-test StageScript::tests::fog_interpolation_add_accumulates_and_returns_initial ... ok
-test StageScript::tests::fog_interpolation_linear_and_completion ... ok
-test StageScript::tests::fog_set_packs_truncating_bytes ... ok
-test StageScript::tests::stage_view_fixed_sizes_and_offsets ... ok
-test Startup::tests::constructor_sets_flag_and_publishes_global ... ok
-test Startup::tests::error_strings_match_decoded_source ... ok
-test Startup::tests::new_constructor_zeroes_with_flag ... ok
-test StartupNullableDelete::tests::non_null_worker_is_freed ... ok
-test StartupNullableDelete::tests::null_worker_is_noop ... ok
-test SupervisorModes::tests::delete_null_owners_is_noop ... ok
-test SupervisorModes::tests::leave_lock_decrements_count ... ok
-test SupervisorModes::tests::leave_lock_wraps_unsigned_byte ... ok
-test SupervisorModes::tests::select_next_stage_publishes_stage_update_pointer ... ok
-test SupervisorModes::tests::stage_route_pointer_slot_aliases_share_storage ... ok
-test SupervisorModes::tests::update_game_mode_case_15_default_goes_to_finish ... ok
-test SupervisorModes::tests::update_game_mode_quit_returns_four ... ok
-test SupervisorModes::tests::update_game_mode_same_mode_returns_one ... ok
-test TextBufferInvertAlpha::tests::invert_alpha_a1r5g5b5_toggles_alpha_and_clears_zero_alpha_color ... ok
-test TextBufferInvertAlpha::tests::invert_alpha_a4r4g4b4_flips_high_nibbles ... ok
-test TextBufferInvertAlpha::tests::invert_alpha_a8r8g8b8_inverts_alpha_bytes_only ... ok
-test TextBufferInvertAlpha::tests::invert_alpha_rejects_unsupported_format ... ok
-test TextBufferInvertAlpha::tests::invert_alpha_zero_rows_leaves_data_untouched ... ok
-test TextBufferInvertAlpha::tests::pixel1555_layout_and_accessors ... ok
-test TextFontRelease::tests::font_slots_start_null_and_delete_object_stub_succeeds ... ok
-test TextRenderer::tests::argb4444_pixel_accessors ... ok
-test TextRenderer::tests::fill_color_packs_444_channels ... ok
-test TextRenderer::tests::format_info_size_and_offsets ... ok
-test TextRenderer::tests::format_table_lookup ... ok
-test TextRenderer::tests::gdi_dc_and_object_table_lifecycle ... ok
-test TextRenderer::tests::gdi_processed_rows_beyond_requested_rows_stay_in_bounds ... ok
-test TextRenderer::tests::gdi_textout_clips_to_bitmap_bounds ... ok
-test TextRenderer::tests::gdi_textout_draws_into_4444_dib ... ok
-test TextRenderer::tests::gdi_textout_draws_into_8888_dib ... ok
-test TextRenderer::tests::render_buffer_view_defaults ... ok
-test TransitionEffect::tests::advance_shake_rng_matches_linear_formula ... ok
-test TransitionEffect::tests::constructor_zeroes_fields_and_sets_flag2 ... ok
-test TransitionEffect::tests::release_sets_flag_and_resets_timer ... ok
-test VmIdInterrupt::tests::marks_vm_and_layer_children ... double free or corruption (out)
-[1m[91merror[0m: test failed, to rerun pass `--lib`
+test EnemyCallback::tests::life_callback_branch ... [1m[91merror[0m: test failed, to rerun pass `--lib`
 
 Caused by:
-  process didn't exit successfully: `/home/runner/work/th10/th10/web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a --test-threads=1 --nocapture` (signal: 6, SIGABRT: process abort signal)
+  process didn't exit successfully: `/home/runner/work/th10/th10/web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a --test-threads=1 --nocapture` (signal: 11, SIGSEGV: invalid memory reference)
 [1m[91merror[0m: 1 target failed:
     `--lib`
