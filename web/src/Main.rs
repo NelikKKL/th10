@@ -379,8 +379,18 @@ pub struct MainCameraRecordView {
 
 impl MainCameraRecordView {
     pub const fn new() -> Self {
+        // Both Main screen camera records start as full 640x480 viewports;
+        // GameWindowView::Render and the ANM screen-layer callbacks install
+        // cameraRecords[1]/[0] viewports before drawing each frame.
+        let mut prefix = AnmViewportOwnerView::new();
+        prefix.viewport.x = 0;
+        prefix.viewport.y = 0;
+        prefix.viewport.width = 640;
+        prefix.viewport.height = 480;
+        prefix.viewport.minZ = 0.0;
+        prefix.viewport.maxZ = 1.0;
         Self {
-            prefix: AnmViewportOwnerView::new(),
+            prefix,
             unknown0E4: 0,
             screenShakeX: 0.0,
             screenShakeY: 0.0,
