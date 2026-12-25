@@ -28,7 +28,7 @@ use crate::GameConfiguration::GameConfigurationView;
 use crate::GameErrorContext::g_GameErrorContext;
 use crate::GameStatisticsRankCount::CountGameStatisticsRankKind;
 use crate::Gui::{
-    g_GameRuntimeFlags, g_GameStartupValue474C90, g_GameTransitionState, g_GuiView, GuiView,
+    g_GameRuntimeFlags, g_GameTransitionState, g_GuiView, GuiView,
 };
 use crate::InputPolling::{
     FrontEndGetControllerState, InputBindingSetPtr, InputKeyboardSnapshotView,
@@ -45,7 +45,7 @@ use crate::ScriptViewerWorker::ScriptViewerWorkerView;
 use crate::Startup::{g_FrontEndMusicCommentAnm, g_StartupFrontError, g_StartupWorker};
 use crate::SupervisorModes::{g_MainModeTransitionCounter, g_ScriptViewerRouteDescriptor};
 use crate::TransitionEffect::{
-    g_GameStartupCounter, g_ResultGameManager, ResultGameManagerView,
+    g_GameStartupCounter, ResultGameManagerPointer, ResultGameManagerView,
 };
 use crate::VmIdInterrupt::EnemyMarkPendingInterrupt;
 
@@ -946,10 +946,6 @@ unsafe fn _chdir(_path: &str) -> i32 {
 // g_GameStartingStage and g_EnemyDifficulty. Keep the Rust owners in sync.
 unsafe fn set_front_end_difficulty(value: i32) {
     g_ReplayDifficulty = value;
-    crate::GameScoreState::g_GameScoreState
-        .history
-        .selection
-        .difficulty = value;
 }
 
 // ---------------------------------------------------------------------------
@@ -982,16 +978,10 @@ unsafe fn demo_set_shot_type(value: i32) {
         .statisticsGroupB = value;
 }
 unsafe fn demo_difficulty() -> i32 {
-    crate::GameScoreState::g_GameScoreState
-        .history
-        .selection
-        .difficulty
+    crate::ReplayManager::g_ReplayDifficulty
 }
 unsafe fn demo_set_difficulty(value: i32) {
-    crate::GameScoreState::g_GameScoreState
-        .history
-        .selection
-        .difficulty = value;
+    crate::ReplayManager::g_ReplayDifficulty = value;
 }
 unsafe fn demo_saved_difficulty() -> i32 {
     let ptr = addr_of!(
@@ -3457,7 +3447,7 @@ unsafe fn get_front_end_stage_score_record(stage: i32) -> *const FrontEndStageSc
     let state = &crate::GameScoreState::g_GameScoreState;
     let groupA = state.history.statisticsGroupA;
     let groupB = state.history.statisticsGroupB;
-    let difficulty = state.history.selection.difficulty;
+    let difficulty = crate::ReplayManager::g_ReplayDifficulty;
     let idx = groupA * 3 + groupB;
     let base = front_end_profile_ptr() as *const FrontEndPracticeShotView;
     if idx < 0 || idx >= 6 || difficulty < 0 || difficulty >= 5 {
@@ -5344,7 +5334,7 @@ pub unsafe fn FrontEndInsertScore(table: *mut FrontEndScoreTableView) -> i32 {
     }
     let rec = &mut (*table).records[diff][row] as *mut FrontEndScoreRecordView;
     (*rec).score = currentScore;
-    (*rec).scoreSuffix = g_GameStartupValue474C90 as i8;
+    (*rec).scoreSuffix = crate::GameScoreState::g_GameScoreState.startupValue90 as i8;
     (*rec).stageNameIndex = g_FrontEndSelectedStage as i8;
     (*rec).timestamp = front_end_time();
     cstr_copy_bytes((*rec).name.as_mut_ptr(), b"        ");
@@ -6414,7 +6404,7 @@ pub unsafe fn ResultMenuUpdate(menu: *mut ResultMenuView) -> i32 {
     }
     match (*menu).state {
         0 => {
-            let game = g_ResultGameManager;
+            let game = ResultGameManagerPointer();
             if (g_GameRuntimeFlags & 0x20) == 0
                 && ((g_FrontEndInput.pressed & 8) != 0
                     || (crate::GameManager::g_GameConfigurationFlags & 0x10) != 0)
@@ -6708,7 +6698,7 @@ pub unsafe fn ResultMenuOpenPause(menu: *mut ResultMenuView) {
     }
     (*menu).state = 1;
     (*menu).timer.SetCurrent(0);
-    let game = g_ResultGameManager;
+    let game = ResultGameManagerPointer();
     if !game.is_null() {
         (*game).flags58 |= 0x10;
     }
@@ -6763,7 +6753,7 @@ pub unsafe fn ResultMenuOpenPause(menu: *mut ResultMenuView) {
 }
 
 unsafe fn result_menu_open_result_scene(menu: *mut ResultMenuView, script: i32, completed: i32) {
-    let game = g_ResultGameManager;
+    let game = ResultGameManagerPointer();
     if !game.is_null() && (*game).initializationMode == 1 {
         g_GameTransitionState = if (crate::GameManager::g_GameConfigurationFlags & 0x1000) != 0 {
             2
@@ -6832,7 +6822,7 @@ pub unsafe fn ResultMenuResume(menu: *mut ResultMenuView) {
     if menu.is_null() {
         return;
     }
-    let game = g_ResultGameManager;
+    let game = ResultGameManagerPointer();
     if !game.is_null() {
         (*game).flags58 &= !0x10u32;
     }
@@ -6860,7 +6850,7 @@ pub unsafe fn ResultMenuUpdatePause(menu: *mut ResultMenuView) {
     if menu.is_null() {
         return;
     }
-    let game = g_ResultGameManager;
+    let game = ResultGameManagerPointer();
     match (*menu).state {
         RESULT_MENU_PAUSE_OPENING => {
             if (*menu).timer.current >= 10 {
@@ -7201,7 +7191,7 @@ mod tests {
         unsafe {
             let prev_rep = crate::ReplayManager::g_ReplayDifficulty;
             let prev_stage = g_FrontEndSelectedStage;
-            let prev_suffix = g_GameStartupValue474C90;
+            let prev_suffix = crate::GameScoreState::g_GameScoreState.startupValue90;
             let prev_profile = g_FrontEndProfileData;
             let prev_timing = g_ReplayTimingSource;
             let prev_score = crate::GameScoreState::g_GameScoreState.score;
@@ -7221,7 +7211,7 @@ mod tests {
             table.records[0][1].name[9] = 0xAA;
             crate::ReplayManager::g_ReplayDifficulty = 0;
             g_FrontEndSelectedStage = 3;
-            g_GameStartupValue474C90 = 7;
+            crate::GameScoreState::g_GameScoreState.startupValue90 = 7;
             crate::GameScoreState::g_GameScoreState.score = 75;
             let row = FrontEndInsertScore(&mut table);
             assert_eq!(row, 1);
@@ -7241,7 +7231,7 @@ mod tests {
 
             crate::ReplayManager::g_ReplayDifficulty = prev_rep;
             g_FrontEndSelectedStage = prev_stage;
-            g_GameStartupValue474C90 = prev_suffix;
+            crate::GameScoreState::g_GameScoreState.startupValue90 = prev_suffix;
             g_FrontEndProfileData = prev_profile;
             g_ReplayTimingSource = prev_timing;
             crate::GameScoreState::g_GameScoreState.score = prev_score;

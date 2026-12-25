@@ -1587,15 +1587,16 @@ pub struct EnemyAnimationModeView {
 
 pub static mut g_EnemyPositionOffsetDelta: PlayerFloat3 = PlayerFloat3::new();
 pub static mut g_EnemyDamageProcessedFlag: i32 = 0;
-pub static mut g_EnemySpawnLayerIndex: i32 = 1;
 pub static mut g_EnemyCallbackManager: *mut c_void = null_mut();
 pub static mut g_EnemyCallbackCriticalSection: EnemyCriticalSectionView =
     EnemyCriticalSectionView::new();
 pub static mut g_EnemyCallbackLockDepth: u8 = 0;
 pub static mut g_EnemyAnimationOwner: *mut EnemyAnimationOwnerView = null_mut();
 pub static mut g_EnemyEclFilenameBuffer: [u8; 328] = [0; 328];
-pub static mut g_EnemyDifficulty: i32 = 1;
-pub static mut g_EnemyAnimationMode: *mut EnemyAnimationModeView = null_mut();
+// ProductData.asm aliases g_EnemyDifficulty / g_EnemySpawnLayerIndex /
+// g_GameStartingStage / g_GuiDifficulty with g_ReplayDifficulty (0x474C74).
+pub use crate::ReplayManager::g_ReplayDifficulty as g_EnemyDifficulty;
+pub use crate::ReplayManager::g_ReplayDifficulty as g_EnemySpawnLayerIndex;
 
 // Shift-JIS "\x83\x66\x81\x5b\x83\x5e\x82\xaa\x89\xf3\x82\xea\x82\xc4\x82\xa2\x82\xdc\x82\xb7\x0d\x0a"
 // decoded to UTF-8 ("データが壊れています\r\n"); GameErrorContext::Log takes
@@ -2889,7 +2890,7 @@ pub unsafe fn EnemyRuntimeUpdate(enemy: *mut EnemyRuntimeView) -> i32 {
     }
 
     if ((*enemy).flags & 0x100000u32) != 0 {
-        let animationMode = g_EnemyAnimationMode;
+        let animationMode = crate::Player::g_ScriptViewerBomb as *mut EnemyAnimationModeView;
         let modeValue = if animationMode.is_null() {
             0
         } else {

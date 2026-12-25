@@ -12,10 +12,8 @@ use crate::AnmManager::{
 };
 use crate::AnmVmId::AnmVmIdView;
 use crate::Chain::{g_Chain, Chain, ChainElem};
-use crate::GameEffectUpdate::g_GameEffectUpdate;
-use crate::Gui::{
-    g_GameFrameCounter0, g_GameFrameCounter1, g_GameFrameRestorePending, PlayerFloat3,
-};
+use crate::GameEffectUpdate::GameEffectUpdatePointer;
+use crate::Gui::PlayerFloat3;
 use crate::HintLoad::LoadHintFile;
 use crate::Main::g_MainSupervisorView;
 use crate::Platform;
@@ -551,7 +549,7 @@ impl HintOwnerView {
             let next = (*first).next;
             let entry = (*first).payload as *mut HintEntryView;
             if !entry.is_null() {
-                if (*entry).base == 0 || (*entry).base == g_GameFrameRestorePending {
+                if (*entry).base == 0 || (*entry).base == crate::GameScoreState::g_GameScoreState.dialogIndex {
                     (*entry).count = (*entry).count.wrapping_sub(1);
                 }
                 if (*entry).count <= 0 {
@@ -568,10 +566,11 @@ impl HintOwnerView {
                     (*entry).position.y = (*entry).scale * 8.0f32 + (*entry).position.y;
 
                     let mut manager = g_AnmRenderManagerView;
-                    let resource = if g_GameEffectUpdate.is_null() {
+                    let effectOwner = GameEffectUpdatePointer();
+                    let resource = if effectOwner.is_null() {
                         null_mut()
                     } else {
-                        (*g_GameEffectUpdate).loadedResource
+                        (*effectOwner).loadedResource
                     };
                     let mut vm: *mut AnmVmView = null_mut();
                     if !resource.is_null() && !manager.is_null() {
@@ -722,7 +721,7 @@ impl HintOwnerView {
     // only the observed dy/width/outer-width values are materialized as floats.
     pub unsafe fn Update(&mut self) -> i32 {
         let this = self as *mut HintOwnerView;
-        if (*this).currentBase != g_GameFrameRestorePending {
+        if (*this).currentBase != crate::GameScoreState::g_GameScoreState.dialogIndex {
             (*this).counter14 = 0;
         }
         let stage = hint_stage_index();
@@ -808,12 +807,12 @@ impl HintOwnerView {
         }
         (*entry).alignment = 0;
         // Observe the two distinct global reads present in the original owner.
-        let stageFlag = read_volatile(addr_of_mut!(g_GameFrameRestorePending));
+        let stageFlag = read_volatile(addr_of_mut!(crate::GameScoreState::g_GameScoreState.dialogIndex));
         (*entry).base = stageFlag;
         (*entry).count = if stageFlag != 0 {
-            g_GameFrameCounter1
+            crate::GameScoreState::g_GameScoreState.dialogState
         } else {
-            g_GameFrameCounter0
+            crate::GameScoreState::g_GameScoreState.frameCounter0
         };
         entry
     }
@@ -1195,13 +1194,13 @@ mod tests {
         let _guard = lock();
         unsafe {
             let previous_mode = g_GameStartupMode;
-            let previous_base = g_GameFrameRestorePending;
-            let previous_counter0 = g_GameFrameCounter0;
-            let previous_counter1 = g_GameFrameCounter1;
+            let previous_base = crate::GameScoreState::g_GameScoreState.dialogIndex;
+            let previous_counter0 = crate::GameScoreState::g_GameScoreState.frameCounter0;
+            let previous_counter1 = crate::GameScoreState::g_GameScoreState.dialogState;
             g_GameStartupMode = 0;
-            g_GameFrameRestorePending = 1;
-            g_GameFrameCounter0 = 7;
-            g_GameFrameCounter1 = 42;
+            crate::GameScoreState::g_GameScoreState.dialogIndex = 1;
+            crate::GameScoreState::g_GameScoreState.frameCounter0 = 7;
+            crate::GameScoreState::g_GameScoreState.dialogState = 42;
 
             let mut owner = HintOwnerView::zeroed();
             let ptr = &mut owner as *mut HintOwnerView;
@@ -1236,9 +1235,9 @@ mod tests {
 
             ClearHintLists(ptr);
             g_GameStartupMode = previous_mode;
-            g_GameFrameRestorePending = previous_base;
-            g_GameFrameCounter0 = previous_counter0;
-            g_GameFrameCounter1 = previous_counter1;
+            crate::GameScoreState::g_GameScoreState.dialogIndex = previous_base;
+            crate::GameScoreState::g_GameScoreState.frameCounter0 = previous_counter0;
+            crate::GameScoreState::g_GameScoreState.dialogState = previous_counter1;
             g_GameOwner477814 = null_mut();
         }
     }
@@ -1247,12 +1246,12 @@ mod tests {
     fn consume_entries_updates_count_position_and_unlinks() {
         let _guard = lock();
         unsafe {
-            let previous_base = g_GameFrameRestorePending;
+            let previous_base = crate::GameScoreState::g_GameScoreState.dialogIndex;
             let previous_manager = g_AnmRenderManagerView;
-            let previous_effect = g_GameEffectUpdate;
-            g_GameFrameRestorePending = 0;
+            let previous_effect = crate::AnmManager::g_AsciiManagerView;
+            crate::GameScoreState::g_GameScoreState.dialogIndex = 0;
             g_AnmRenderManagerView = null_mut();
-            g_GameEffectUpdate = null_mut();
+            crate::AnmManager::g_AsciiManagerView = null_mut();
 
             let mut owner = HintOwnerView::zeroed();
             let ptr = &mut owner as *mut HintOwnerView;
@@ -1277,9 +1276,9 @@ mod tests {
             assert_eq!(owner.nextVmSlot, 1);
 
             drop(Box::from_raw(entryPtr));
-            g_GameFrameRestorePending = previous_base;
+            crate::GameScoreState::g_GameScoreState.dialogIndex = previous_base;
             g_AnmRenderManagerView = previous_manager;
-            g_GameEffectUpdate = previous_effect;
+            crate::AnmManager::g_AsciiManagerView = previous_effect;
             g_GameOwner477814 = null_mut();
         }
     }
@@ -1290,11 +1289,11 @@ mod tests {
         unsafe {
             let previous_manager = g_AnmRenderManagerView;
             let previous_mode = g_GameStartupMode;
-            let previous_base = g_GameFrameRestorePending;
+            let previous_base = crate::GameScoreState::g_GameScoreState.dialogIndex;
             let previous_player = crate::BulletManager::g_Player;
             g_AnmRenderManagerView = null_mut();
             g_GameStartupMode = 0;
-            g_GameFrameRestorePending = 0;
+            crate::GameScoreState::g_GameScoreState.dialogIndex = 0;
             crate::BulletManager::g_Player = null_mut();
 
             let mut owner = HintOwnerView::zeroed();
@@ -1309,7 +1308,7 @@ mod tests {
 
             g_AnmRenderManagerView = previous_manager;
             g_GameStartupMode = previous_mode;
-            g_GameFrameRestorePending = previous_base;
+            crate::GameScoreState::g_GameScoreState.dialogIndex = previous_base;
             crate::BulletManager::g_Player = previous_player;
             g_GameOwner477814 = null_mut();
         }

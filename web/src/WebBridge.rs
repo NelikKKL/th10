@@ -380,7 +380,7 @@ pub fn web_debug_game() -> String {
             "diff enemy={} spawnLayer={} selDiff={} stage={} bullets={:p} activeBullets={}\n",
             crate::Enemy::g_EnemyDifficulty,
             crate::Enemy::g_EnemySpawnLayerIndex,
-            crate::GameScoreState::g_GameScoreState.history.selection.difficulty,
+            crate::ReplayManager::g_ReplayDifficulty,
             crate::ReplayHeaderStamp::g_GameStartupMode,
             crate::BulletManager::g_ScriptViewerBullets,
             if crate::BulletManager::g_ScriptViewerBullets.is_null() { -1 } else { (*crate::BulletManager::g_ScriptViewerBullets).activeBulletCount },

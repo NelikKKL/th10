@@ -8,8 +8,8 @@ use crate::AnmVmId::AnmVmIdView;
 use crate::EnemySoundQueue::EnemySoundQueueView;
 use crate::GameScoreState::{g_GameScoreState, GameScoreStateView};
 use crate::Gui::{
-    g_GuiDifficulty, g_GuiExtraExtendScores, g_GuiGameFlags, g_GuiNormalExtendScores, g_GuiValue4C90,
-    g_GuiValue4C94, g_GuiValue4C9C, g_GuiView, GuiSetLivesDisplayCount, GuiView,
+    g_GuiDifficulty, g_GuiExtraExtendScores, g_GuiGameFlags, g_GuiNormalExtendScores, g_GuiView,
+    GuiSetLivesDisplayCount, GuiView,
 };
 
 // Target 0x004188A0: cap lives at nine, publish a successful extend notice,
@@ -68,7 +68,7 @@ pub unsafe fn GameUpdateGui(gui: *mut GuiView) {
     }
     if (*scoreState).unknown00 < (*gui).value9E78 {
         (*scoreState).unknown00 = (*gui).value9E78;
-        g_GuiValue4C94 = g_GuiValue4C90;
+        crate::GameScoreState::g_GameScoreState.guiValue94 = crate::GameScoreState::g_GameScoreState.startupValue90;
         g_GuiGameFlags |= 4;
         if (g_GuiGameFlags & 4) == 0 {
             let owner = g_GuiView;
@@ -120,28 +120,28 @@ pub unsafe fn GameUpdateGui(gui: *mut GuiView) {
     }
     (*(*gui).frontAnm).SetSprite(
         &mut (*gui).displayVms0[0] as *mut AnmVmView,
-        g_GuiValue4C94 + 8,
+        crate::GameScoreState::g_GameScoreState.guiValue94 + 8,
     );
     (*(*gui).frontAnm).SetSprite(
         &mut (*gui).displayVms1[0] as *mut AnmVmView,
-        g_GuiValue4C90 + 8,
+        crate::GameScoreState::g_GameScoreState.startupValue90 + 8,
     );
     AnmRenderManagerView::ExecuteScript(&mut (*gui).displayVms0[0] as *mut AnmVmView);
     AnmRenderManagerView::ExecuteScript(&mut (*gui).displayVms1[0] as *mut AnmVmView);
     if ((*gui).guiFlags & 0x20) == 0 {
-        let extendIndex = g_GuiValue4C9C as usize;
+        let extendIndex = crate::GameScoreState::g_GameScoreState.rankResetCounter as usize;
         if g_GuiDifficulty != 4 {
             let normalPtr =
                 core::ptr::addr_of!(g_GuiNormalExtendScores) as *const i32;
             if (*gui).value9E78 >= *normalPtr.add(extendIndex) {
                 (*scoreState).AddLives(1);
-                g_GuiValue4C9C += 1;
+                crate::GameScoreState::g_GameScoreState.rankResetCounter += 1;
             }
         } else {
             let extraPtr = core::ptr::addr_of!(g_GuiExtraExtendScores) as *const i32;
             if (*gui).value9E78 >= *extraPtr.add(extendIndex) {
                 (*scoreState).AddLives(1);
-                g_GuiValue4C9C += 1;
+                crate::GameScoreState::g_GameScoreState.rankResetCounter += 1;
             }
         }
     }

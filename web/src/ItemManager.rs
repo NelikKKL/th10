@@ -31,7 +31,7 @@ use crate::AnmManager::{
 use crate::AnmVmStartScript::AnmVmStartScript;
 use crate::Chain::{g_Chain, Chain, ChainElem};
 use crate::EnemyPrimaryResources::g_EnemyPrimaryResourceOwner;
-use crate::ItemPowerDisplay::g_ItemPowerDisplayOwner;
+use crate::ItemPowerDisplay::ItemPowerDisplayOwnerPointer;
 use crate::GameScoreState::{g_PlayerTimerScale, GameScoreStateView, GameScoreTimerView};
 use crate::Platform::{self, CRITICAL_SECTION};
 
@@ -188,7 +188,7 @@ impl GameScoreStateView {
         if self.power > 100 {
             self.power = 100;
             unsafe {
-                let gui = g_ItemPowerDisplayOwner;
+                let gui = ItemPowerDisplayOwnerPointer();
                 if !gui.is_null() {
                     let vmId = (*gui).powerNoticeVmId;
                     if !g_AnmRenderManagerView.is_null() {
@@ -329,7 +329,7 @@ impl ItemManagerView {
 
     // ItemManager.cpp: ItemManagerView::OnUpdate (static callback)
     pub unsafe fn OnUpdate(manager: *mut ItemManagerView) -> i32 {
-        let gate = crate::Main::g_FpsSampleGateView;
+        let gate = crate::GameManager::g_GameManager as *mut crate::Main::FpsSampleGateView;
         if !gate.is_null() {
             let flags = (*gate).flags58;
             if ((flags | (flags >> 2)) & 1) != 0 || (flags & 0x400) != 0 {
@@ -341,7 +341,7 @@ impl ItemManagerView {
 
     // ItemManager.cpp: ItemManagerView::OnDraw (static callback)
     pub unsafe fn OnDraw(manager: *mut ItemManagerView) -> i32 {
-        let gate = crate::Main::g_FpsSampleGateView;
+        let gate = crate::GameManager::g_GameManager as *mut crate::Main::FpsSampleGateView;
         if !gate.is_null() && ((*gate).flags58 & 4) != 0 {
             return 1;
         }

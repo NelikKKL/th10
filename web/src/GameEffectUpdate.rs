@@ -13,8 +13,11 @@ pub struct GameEffectUpdateView {
     pub secondVmId: i32,
 }
 
-// Target global 0x4776E0 (ProductData BSS pointer, starts null).
-pub static mut g_GameEffectUpdate: *mut GameEffectUpdateView = null_mut();
+// ProductData.asm aliases g_GameEffectUpdate (0x4776E0) with g_AsciiManagerView.
+#[inline]
+pub unsafe fn GameEffectUpdatePointer() -> *mut GameEffectUpdateView {
+    crate::AnmManager::g_AsciiManagerView as *mut GameEffectUpdateView
+}
 
 #[cfg(test)]
 mod tests {

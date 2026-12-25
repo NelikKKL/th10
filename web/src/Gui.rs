@@ -589,10 +589,10 @@ impl GuiMessageVmView {
                         }
                     }
                     GUI_MSG_END => {
-                        if g_GuiMessageState != 0 {
-                            g_GuiMessageStateAux = 0;
+                        if crate::GameScoreState::g_GameScoreState.dialogIndex != 0 {
+                            crate::GameScoreState::g_GameScoreState.dialogState = 0;
                         }
-                        g_GuiMessageState = 0;
+                        crate::GameScoreState::g_GameScoreState.dialogIndex = 0;
                         return -1;
                     }
                     _ => {}
@@ -958,26 +958,26 @@ impl GuiView {
                     let mut script: i32 = 0x85;
                     match g_GuiStage {
                         1 => {
-                            if g_GuiMessageState >= 0x18 {
+                            if crate::GameScoreState::g_GameScoreState.dialogIndex >= 0x18 {
                                 script = 0x86;
                             }
                         }
                         2 => {
-                            if g_GuiMessageState < 0x18 {
+                            if crate::GameScoreState::g_GameScoreState.dialogIndex < 0x18 {
                                 createBossGauge = false;
                             } else {
                                 script = 0x87;
                             }
                         }
                         3 => {
-                            if g_GuiMessageState < 0x18 {
+                            if crate::GameScoreState::g_GameScoreState.dialogIndex < 0x18 {
                                 createBossGauge = false;
                             } else {
                                 script = 0x88;
                             }
                         }
                         4 => {
-                            script = if g_GuiMessageState >= 0x18 {
+                            script = if crate::GameScoreState::g_GameScoreState.dialogIndex >= 0x18 {
                                 0x8a
                             } else {
                                 0x89
@@ -990,7 +990,7 @@ impl GuiView {
                             script = 0x8c;
                         }
                         7 => {
-                            script = if g_GuiMessageState >= 0x18 {
+                            script = if crate::GameScoreState::g_GameScoreState.dialogIndex >= 0x18 {
                                 0x8d
                             } else {
                                 0x8c
@@ -2043,10 +2043,11 @@ pub unsafe fn GameResetGui(gui: *mut GuiView) {
             0,
         );
     }
+    let resetSession = crate::GameManager::g_GameManager as *mut GuiResetSessionView;
     if g_GameStartupMode == 1
-        && !g_GuiResetSession.is_null()
-        && (*g_GuiResetSession).value5C == 0
-        && g_GameStartupValue474C90 == 0
+        && !resetSession.is_null()
+        && (*resetSession).value5C == 0
+        && crate::GameScoreState::g_GameScoreState.startupValue90 == 0
     {
         let _ = CreateResetCaptionVm((*gui).frontAnm, 0x4f, 0);
     }
@@ -2214,13 +2215,9 @@ pub use crate::ReplayManager::g_ReplayDifficulty as g_GameStartingStage;
 // ProductData.asm aliases g_GuiStage / g_FrontEndSelectedStage / g_ScriptViewerStage
 // at 0x474C7C with g_GameStartupMode; share the ReplayHeaderStamp owner.
 pub use crate::ReplayHeaderStamp::g_GameStartupMode as g_GuiStage;
-pub static mut g_GuiMessageState: i32 = 0;
-pub static mut g_GuiMessageStateAux: i32 = 0;
-pub static mut g_GuiValue4C90: i32 = 0;
-pub static mut g_GuiValue4C94: i32 = 0;
-pub static mut g_GuiValue4C9C: i32 = 0;
 pub use self::g_GameRuntimeFlags as g_GuiGameFlags;
-pub static mut g_GuiInputCurrent: u32 = 0;
+// ProductData.asm aliases g_GuiInputCurrent / g_PlayerInputBits (0x4917DC).
+pub use crate::Player::g_PlayerInputBits as g_GuiInputCurrent;
 pub static mut g_GuiInputEdges: u32 = 0;
 pub static mut g_GuiSupervisorFlags: u32 = 0;
 pub static mut g_GuiGlobalMode: i32 = 0;
@@ -2229,16 +2226,11 @@ pub static mut g_GuiExtraExtendScores: [i32; 3] = [0; 3];
 pub static mut g_GuiPersistentData: *mut u8 = null_mut();
 pub static mut g_GuiRetainedMessageFile491BE8: *mut c_void = null_mut();
 pub static mut g_ScriptViewerStageRoute: *mut c_void = null_mut();
-pub static mut g_GuiResetSession: *mut GuiResetSessionView = null_mut();
 pub use crate::EnemyGameState::g_EnemyGameState as g_GuiGameOwner;
 
 // GameManager-side globals referenced by the ported GUI code.
-pub static mut g_GameFrameRestorePending: i32 = 0;
-pub static mut g_GameFrameCounter0: i32 = 0;
-pub static mut g_GameFrameCounter1: i32 = 0;
 // Canonical owner is ReplayHeaderStamp.rs (re-exported for GUI code).
 pub use crate::ReplayHeaderStamp::g_GameStartupMode;
-pub static mut g_GameStartupValue474C90: i32 = 0;
 pub static mut g_GameNewSession: i32 = 0;
 pub static mut g_GameTransitionState: i32 = 0;
 pub static mut g_GameRuntimeFlags: u32 = 0;
@@ -2583,12 +2575,12 @@ mod tests {
         unsafe {
             let previousCurrent = g_GuiInputCurrent;
             let previousEdges = g_GuiInputEdges;
-            let previousState = g_GuiMessageState;
-            let previousAux = g_GuiMessageStateAux;
+            let previousState = crate::GameScoreState::g_GameScoreState.dialogIndex;
+            let previousAux = crate::GameScoreState::g_GameScoreState.dialogState;
             g_GuiInputCurrent = 0;
             g_GuiInputEdges = 0;
-            g_GuiMessageState = 1;
-            g_GuiMessageStateAux = 5;
+            crate::GameScoreState::g_GameScoreState.dialogIndex = 1;
+            crate::GameScoreState::g_GameScoreState.dialogState = 5;
 
             let mut record = [0u8; 12];
             // Instruction 0: SET_SKIPPABLE time=0 payload={1}
@@ -2611,13 +2603,13 @@ mod tests {
             let result = GuiMessageVmView::Run(&mut message as *mut GuiMessageVmView);
             assert_eq!(result, -1);
             assert_eq!(message.flags & 1, 1);
-            assert_eq!(g_GuiMessageState, 0);
-            assert_eq!(g_GuiMessageStateAux, 0);
+            assert_eq!(crate::GameScoreState::g_GameScoreState.dialogIndex, 0);
+            assert_eq!(crate::GameScoreState::g_GameScoreState.dialogState, 0);
 
             g_GuiInputCurrent = previousCurrent;
             g_GuiInputEdges = previousEdges;
-            g_GuiMessageState = previousState;
-            g_GuiMessageStateAux = previousAux;
+            crate::GameScoreState::g_GameScoreState.dialogIndex = previousState;
+            crate::GameScoreState::g_GameScoreState.dialogState = previousAux;
         }
     }
 
@@ -2719,7 +2711,7 @@ mod tests {
             let previousStartupMode = g_GameStartupMode;
             let previousNewSession = g_GameNewSession;
             let previousStartingStage = g_GameStartingStage;
-            let previousResetSession = g_GuiResetSession;
+            let previousGameManager = crate::GameManager::g_GameManager;
 
             g_AnmRenderManagerView = null_mut();
             g_AsciiManagerView = null_mut();
@@ -2730,7 +2722,7 @@ mod tests {
             g_GameStartupMode = 0;
             g_GameNewSession = 0;
             g_GameStartingStage = 0;
-            g_GuiResetSession = null_mut();
+            crate::GameManager::g_GameManager = null_mut();
 
             let mut gui = GuiView::zeroed();
             GameResetGui(&mut gui as *mut GuiView);
@@ -2753,7 +2745,7 @@ mod tests {
             g_GameStartupMode = previousStartupMode;
             g_GameNewSession = previousNewSession;
             g_GameStartingStage = previousStartingStage;
-            g_GuiResetSession = previousResetSession;
+            crate::GameManager::g_GameManager = previousGameManager;
         }
     }
 

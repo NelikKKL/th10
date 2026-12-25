@@ -94,8 +94,8 @@ pub static mut g_EnemyCancelColorLow: [u32; 16] = [0; 16];
 pub static g_EnemyRankMidpoint: f32 = 1024.0;
 
 // Gui/GameState dialog state globals (declared extern in EnemyEclDispatcher.cpp).
-pub static mut g_EnemyDialogIndex: i32 = 0;
-pub static mut g_EnemyDialogState: i32 = 0;
+// ProductData.asm aliases crate::GameScoreState::g_GameScoreState.dialogIndex / crate::GameScoreState::g_GameScoreState.dialogState with
+// GameScoreState.dialogIndex / dialogState (0x474C84 / 0x474C8C).
 
 // Sound cue metadata table (ProductData; 8-byte records, cueValue at +0x06).
 #[repr(C)]
@@ -731,10 +731,10 @@ unsafe fn EnemyReadDialog(gui: *mut GuiView, index: i32) {
     (*gui).message = dialog;
     (*dialog).messageIndex = index;
     let nextIndex = (index as u32).wrapping_add(1u32) as i32;
-    let previousIndex = g_EnemyDialogIndex;
-    g_EnemyDialogIndex = nextIndex;
+    let previousIndex = crate::GameScoreState::g_GameScoreState.dialogIndex;
+    crate::GameScoreState::g_GameScoreState.dialogIndex = nextIndex;
     if previousIndex != nextIndex {
-        g_EnemyDialogState = 0;
+        crate::GameScoreState::g_GameScoreState.dialogState = 0;
     }
 }
 

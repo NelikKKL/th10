@@ -39,7 +39,12 @@ impl ItemPowerDisplayOwnerView {
     }
 }
 
-pub static mut g_ItemPowerDisplayOwner: *mut ItemPowerDisplayOwnerView = null_mut();
+// ProductData.asm aliases g_ItemPowerDisplayOwner (0x47770C) with g_GuiView
+// and g_PlayerDrawGate9EB8: the power-display fields are a view over GuiView.
+#[inline]
+pub unsafe fn ItemPowerDisplayOwnerPointer() -> *mut ItemPowerDisplayOwnerView {
+    crate::Gui::g_GuiView as *mut ItemPowerDisplayOwnerView
+}
 
 #[cfg(test)]
 mod tests {

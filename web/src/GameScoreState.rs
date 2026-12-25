@@ -73,8 +73,15 @@ pub struct GameScoreStateView {
     pub history: GameScoreHistory,
     pub selectedStage: i32,
     pub nextStage: i32,
-    pub unknown44: [u8; 0x14],
+    // Formerly written through unknown44 byte offsets in GameManager.cpp.
+    pub dialogIndex: i32,
+    pub frameCounter0: i32,
+    pub dialogState: i32,
+    pub startupValue90: i32,
+    pub guiValue94: i32,
     pub rank: i32,
+    // GameStartupStateView::rankResetCounter at +0x5C.
+    pub rankResetCounter: i32,
 }
 
 impl GameScoreStateView {
@@ -99,30 +106,17 @@ impl GameScoreStateView {
             history: GameScoreHistory::new(),
             selectedStage: 0,
             nextStage: 0,
-            unknown44: [0; 0x14],
+            dialogIndex: 0,
+            frameCounter0: 0,
+            dialogState: 0,
+            startupValue90: 0,
+            guiValue94: 0,
             rank: 0,
-        }
-    }
-}
-
-// Minimum shared-address view consumed by startup.
-#[repr(C)]
-pub struct GameStartupStateView {
-    pub score: GameScoreStateView,
-    pub rankResetCounter: i32,
-    pub runtimeFlags: u32,
-}
-
-impl GameStartupStateView {
-    pub const fn new() -> Self {
-        Self {
-            score: GameScoreStateView::new(),
             rankResetCounter: 0,
-            runtimeFlags: 0,
         }
     }
 }
 
-pub static mut g_GameStartupState: GameStartupStateView = GameStartupStateView::new();
 pub static mut g_GameScoreState: GameScoreStateView = GameScoreStateView::new();
-pub static mut g_PlayerTimerScale: f32 = 1.0;
+// ProductData.asm aliases g_AnmGameSpeed / g_PlayerTimerScale at 0x491C78.
+pub use crate::AnmManager::g_AnmGameSpeed as g_PlayerTimerScale;

@@ -42,7 +42,11 @@ pub struct ResultGameManagerView {
 }
 
 // ProductData.asm 0x477810 / 0x4918A4. TODO(consolidate with FrontEnd/GameManager).
-pub static mut g_ResultGameManager: *mut ResultGameManagerView = null_mut();
+// ProductData.asm aliases g_ResultGameManager (0x477810) with g_GameManager.
+#[inline]
+pub unsafe fn ResultGameManagerPointer() -> *mut ResultGameManagerView {
+    crate::GameManager::g_GameManager as *mut ResultGameManagerView
+}
 pub static mut g_GameStartupCounter: i32 = 0;
 
 // Direct target storage, deliberately not silently replaced with a field of
@@ -152,7 +156,7 @@ unsafe extern "C" fn TransitionFadeIn(argument: *mut c_void) -> i32 {
     if (*effect).timer.current >= end {
         return 7;
     }
-    let game = g_ResultGameManager;
+    let game = ResultGameManagerPointer();
     // Native pause gate combines the 0x04 bit with bit zero through a right
     // shift and OR; both expressions test the same two bits.
     if game.is_null() || ((((*game).flags58 >> 2) | (*game).flags58) & 1u32) == 0 {
@@ -332,7 +336,7 @@ unsafe extern "C" fn TransitionShakeEnvelope(argument: *mut c_void) -> i32 {
     if g_GameStartupCounter != 0 {
         return 7;
     }
-    let game = g_ResultGameManager;
+    let game = ResultGameManagerPointer();
     if game.is_null() {
         return 1;
     }

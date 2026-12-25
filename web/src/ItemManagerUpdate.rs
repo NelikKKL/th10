@@ -19,7 +19,7 @@ use crate::EnemySoundQueue::EnemySoundQueueView;
 use crate::GameScoreState::{g_PlayerTimerScale, GameScoreStateView};
 use crate::GuiScore::GuiScoreView;
 use crate::ItemManager::{ItemManagerView, ItemRecordView};
-use crate::ItemPowerDisplay::g_ItemPowerDisplayOwner;
+use crate::ItemPowerDisplay::ItemPowerDisplayOwnerPointer;
 use crate::Player::{Player, PlayerFloat3};
 
 // ---------------------------------------------------------------------------
@@ -32,7 +32,7 @@ pub struct ItemAutoCollectGateView {
     pub value28: i32,
 }
 
-pub static mut g_ItemAutoCollectGate: *mut ItemAutoCollectGateView = null_mut();
+// ProductData.asm aliases g_ItemAutoCollectGate (0x4776EC) with g_ScriptViewerBomb.
 
 // ScriptViewerOwners.hpp: ScriptViewerPopupOwnerView (0xB884 bytes target)
 // and the shared g_ScriptViewerPopups owner now live in the ScriptViewer port;
@@ -119,7 +119,7 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
 
         if item.active == 1 {
             let autoCollect = {
-                let gate = g_ItemAutoCollectGate;
+                let gate = crate::Player::g_ScriptViewerBomb as *mut ItemAutoCollectGateView;
                 !gate.is_null() && (*gate).value28 != 0
             };
             if ((*player).runtimeState != 2
@@ -236,8 +236,9 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
                     1 | 10 => {
                         let changed = (*scoreState).AddPower(1);
                         let power = (*scoreState).power as i32;
-                        if !g_ItemPowerDisplayOwner.is_null() {
-                            (*g_ItemPowerDisplayOwner)
+                        let powerOwner = ItemPowerDisplayOwnerPointer();
+                        if !powerOwner.is_null() {
+                            (*powerOwner)
                                 .UpdatePowerDisplay(power / 20, ((power % 20) * 100) / 20);
                         }
                         if changed != 0 {
@@ -337,8 +338,9 @@ pub unsafe fn ItemManagerUpdateBody(manager: *mut ItemManagerView) -> i32 {
                     4 | 11 => {
                         let changed = (*scoreState).AddPower(20);
                         let power = (*scoreState).power as i32;
-                        if !g_ItemPowerDisplayOwner.is_null() {
-                            (*g_ItemPowerDisplayOwner)
+                        let powerOwner = ItemPowerDisplayOwnerPointer();
+                        if !powerOwner.is_null() {
+                            (*powerOwner)
                                 .UpdatePowerDisplay(power / 20, ((power % 20) * 100) / 20);
                         }
                         if changed != 0 {

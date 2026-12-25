@@ -4,7 +4,7 @@ use core::ffi::c_void;
 
 use crate::AnmManager::{g_AnmRenderManagerView, AddNormalizeAngle, AnmVmView};
 use crate::BulletManager::{
-    g_BulletDrawWorldOffsetX, g_BulletDrawWorldOffsetY, g_BulletUpdateGate, BulletManagerView,
+    g_BulletDrawWorldOffsetX, g_BulletDrawWorldOffsetY, BulletUpdateGatePointer, BulletManagerView,
 };
 
 // Native target-read float operands in the shared game constant pool:
@@ -57,7 +57,7 @@ impl BulletManagerView {
 // Target 0x004067A0: registered draw chain callback over all six buckets.
 pub unsafe extern "C" fn BulletManagerDrawCallback(arg: *mut c_void) -> i32 {
     let manager = arg as *mut BulletManagerView;
-    let gate = g_BulletUpdateGate;
+    let gate = BulletUpdateGatePointer();
     if gate.is_null() || ((*gate).flags58 & 4u32) == 0 {
         if !manager.is_null() {
             for bucket in 0..6 {

@@ -33,11 +33,11 @@ use crate::Enemy::{
 use crate::GameConfiguration::GameConfigurationView;
 use crate::GameErrorContext::g_GameErrorContext;
 use crate::GameScoreState::{
-    g_GameScoreState, g_GameStartupState, g_PlayerTimerScale, GameScoreStateView,
+    g_GameScoreState, g_PlayerTimerScale, GameScoreStateView,
 };
 use crate::GameStageDescriptor::current_stage_update;
 use crate::Gui::{
-    g_EnemyLaserManager, g_EnemyManager, g_GameFrameCounter0, g_GameFrameCounter1,
+    g_EnemyLaserManager, g_EnemyManager,
     g_GameOwner477830, g_GameRuntimeFlags, g_GameStatisticsRows, g_GameTransitionState,
     g_GuiView, GameResetGui, GuiView,
 };
@@ -85,7 +85,8 @@ pub use crate::GameScoreState::g_GameScoreState as g_GameStageState;
 pub static g_GameInitialEclName: [u8; 5] = *b"main\0";
 pub static mut g_GameConfigurationSnapshot: [u32; 13] = [0; 13];
 pub static mut g_GameStartupValue474C94: i32 = 0;
-pub static mut g_GameLivesOverride: i32 = 0;
+// ProductData.asm aliases g_GameLivesOverride / g_FrontEndStageShortcut (0x492CA4).
+pub use crate::FrontEnd::g_FrontEndStageShortcut as g_GameLivesOverride;
 pub static mut g_GameRankResetCounter: i32 = 0;
 pub static mut g_GameShotStartupValue: i32 = 0;
 // 256-byte default replay path buffer (0x477710). ProductData.asm aliases it
@@ -232,13 +233,8 @@ pub mod leaf {
     // with a cap of 9.
     pub unsafe fn Fn00418A90(owner: *mut u8) -> *mut u8 {
         let state = owner as *mut GameScoreStateView;
-        let value50 = (core::ptr::addr_of_mut!((*state).unknown44) as *mut u8).add(12)
-            as *mut u32;
-        let value = core::ptr::read_unaligned(value50).wrapping_add(1);
-        core::ptr::write_unaligned(value50, value);
-        if (value as i32) >= 10 {
-            core::ptr::write_unaligned(value50, 9);
-        }
+        let value = ((*state).startupValue90 as u32).wrapping_add(1);
+        (*state).startupValue90 = if value >= 10 { 9 } else { value as i32 };
         owner
     }
 }
@@ -256,13 +252,25 @@ unsafe extern "C" fn fn0040b060_callback(_arg: *mut c_void) -> i32 {
 // ---------------------------------------------------------------------------
 
 unsafe fn unknown44_read_i32(score: *mut GameScoreStateView, offset: usize) -> i32 {
-    let base = core::ptr::addr_of_mut!((*score).unknown44) as *mut u8;
-    core::ptr::read_unaligned(base.add(offset) as *const i32)
+    match offset {
+        0 => (*score).dialogIndex,
+        4 => (*score).frameCounter0,
+        8 => (*score).dialogState,
+        12 => (*score).startupValue90,
+        16 => (*score).guiValue94,
+        _ => 0,
+    }
 }
 
 unsafe fn unknown44_write_i32(score: *mut GameScoreStateView, offset: usize, value: i32) {
-    let base = core::ptr::addr_of_mut!((*score).unknown44) as *mut u8;
-    core::ptr::write_unaligned(base.add(offset) as *mut i32, value);
+    match offset {
+        0 => (*score).dialogIndex = value,
+        4 => (*score).frameCounter0 = value,
+        8 => (*score).dialogState = value,
+        12 => (*score).startupValue90 = value,
+        16 => (*score).guiValue94 = value,
+        _ => {}
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -337,7 +345,7 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
                     FrontEndPlayMusic(0, (*update).musicIndex);
                 }
             }
-            let effect = crate::GameEffectUpdate::g_GameEffectUpdate;
+            let effect = crate::GameEffectUpdate::GameEffectUpdatePointer();
             if !effect.is_null() {
                 crate::VmIdInterrupt::EnemyMarkPendingInterrupt(&mut (*effect).firstVmId);
                 crate::VmIdInterrupt::EnemyMarkPendingInterrupt(&mut (*effect).secondVmId);
@@ -357,7 +365,7 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
         if !update.is_null() {
             FrontEndPlayMusic(0, (*update).musicIndex);
         }
-        let effect = crate::GameEffectUpdate::g_GameEffectUpdate;
+        let effect = crate::GameEffectUpdate::GameEffectUpdatePointer();
         if !effect.is_null() {
             let secondVmId = &mut (*effect).secondVmId as *mut i32;
             crate::VmIdInterrupt::EnemyMarkPendingInterrupt(secondVmId);
@@ -437,8 +445,8 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
     {
         GameUpdateFaithDecay(core::ptr::addr_of_mut!(g_GameStageState) as *mut u8);
     }
-    GameAdvanceFrameWord(&mut *core::ptr::addr_of_mut!(g_GameFrameCounter0));
-    GameAdvanceFrameWord(&mut *core::ptr::addr_of_mut!(g_GameFrameCounter1));
+    GameAdvanceFrameWord(&mut *core::ptr::addr_of_mut!(crate::GameScoreState::g_GameScoreState.frameCounter0));
+    GameAdvanceFrameWord(&mut *core::ptr::addr_of_mut!(crate::GameScoreState::g_GameScoreState.dialogState));
     (*manager).stageTimer.Tick();
     1
 }
@@ -516,8 +524,8 @@ unsafe fn ResetGameStage() {
     crate::GameObjectReset::GameClearLinkedObjects(
         g_EnemyLaserManager as *mut crate::Gui::GameChainOwnerView,
     );
-    g_GameFrameCounter0 = 0;
-    g_GameFrameCounter1 = 0;
+    crate::GameScoreState::g_GameScoreState.frameCounter0 = 0;
+    crate::GameScoreState::g_GameScoreState.dialogState = 0;
     let replay = g_ReplayManager;
     if !replay.is_null() {
         (*replay).BeginStage();
@@ -748,8 +756,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
     }
 
     g_PlayerTimerScale = 1.0f32;
-    let startup = core::ptr::addr_of_mut!(g_GameStartupState);
-    // g_GameStartupState.score aliases g_GameScoreState at 0x474C40.
+    // g_GameStartupState aliases g_GameScoreState at 0x474C40.
     let score = core::ptr::addr_of_mut!(g_GameScoreState);
     unknown44_write_i32(score, 4, 0);
     unknown44_write_i32(score, 8, 0);
@@ -757,15 +764,10 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
     let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
     if (*supervisor).newGameSession != 0 {
         if crate::ReplayHeaderStamp::g_GameStartupMode == 7 {
-            (*score).history.selection.difficulty = 4;
+            crate::ReplayManager::g_ReplayDifficulty = 4;
         }
-        // 0x474C74: g_GameScoreState.history.selection.difficulty aliases
-        // g_ReplayDifficulty / g_EnemyDifficulty / g_EnemySpawnLayerIndex in
-        // ProductData.asm. Keep the separate Rust owners in sync.
-        let difficulty = (*score).history.selection.difficulty;
-        crate::ReplayManager::g_ReplayDifficulty = difficulty;
-        crate::Enemy::g_EnemyDifficulty = difficulty;
-        crate::Enemy::g_EnemySpawnLayerIndex = difficulty;
+        // 0x474C74 is g_ReplayDifficulty (shared with Enemy/GUI difficulty).
+        let difficulty = crate::ReplayManager::g_ReplayDifficulty;
         let statistics = g_GameStatisticsRows;
         let group = (*score)
             .history
@@ -773,7 +775,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
             .wrapping_add((*score).history.statisticsGroupA.wrapping_mul(3));
         // C++ names this startingStage; it indexes the per-difficulty 0xf0
         // record block and comes from unknown28+12 (selection.difficulty).
-        let startingStage = (*score).history.selection.difficulty;
+        let startingStage = crate::ReplayManager::g_ReplayDifficulty;
         if !statistics.is_null() {
             let record = (*statistics)
                 .records
@@ -808,7 +810,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
                 *sessionStarts += 1;
             }
         }
-        (*startup).rankResetCounter = 0;
+        (*score).rankResetCounter = 0;
         (*score).rank = if ((g_GameRuntimeFlags as u8) & 8) != 0 {
             -512
         } else {
@@ -965,7 +967,6 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
     if !statistics.is_null() {
         crate::GameStatistics::GameFinalizeStatistics42B1E0(statistics);
     }
-    let startup = core::ptr::addr_of_mut!(g_GameStartupState);
     g_GameRuntimeFlags &= !3u32;
     g_PlayerTimerScale = 1.0f32;
     let replayModeFlag: u8 = 2;

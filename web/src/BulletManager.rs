@@ -194,7 +194,11 @@ pub struct BulletUpdateGateView {
     pub flags58: u32,
 }
 
-pub static mut g_BulletUpdateGate: *mut BulletUpdateGateView = null_mut();
+// ProductData.asm aliases g_BulletUpdateGate (0x477810) with g_GameManager.
+#[inline]
+pub unsafe fn BulletUpdateGatePointer() -> *mut BulletUpdateGateView {
+    crate::GameManager::g_GameManager as *mut BulletUpdateGateView
+}
 
 // `extern BulletManagerView *g_ScriptViewerBullets;` (ProductData).
 pub static mut g_ScriptViewerBullets: *mut BulletManagerView = null_mut();
@@ -891,7 +895,7 @@ impl BulletManagerView {
                     continue;
                 }
 
-                let updateGate = g_BulletUpdateGate;
+                let updateGate = BulletUpdateGatePointer();
                 if updateGate.is_null()
                     || ((*updateGate).flags58 & 0x00000002u32) == 0
                     || ((*updateGate).flags58 & 0x00000400u32) == 0
@@ -943,7 +947,7 @@ impl BulletManagerView {
 // Target 0x00406770. Registered as the BulletManager calc-chain callback.
 pub unsafe extern "C" fn BulletManagerUpdateCallback(arg: *mut c_void) -> i32 {
     let manager = arg as *mut BulletManagerView;
-    let updateGate = g_BulletUpdateGate;
+    let updateGate = BulletUpdateGatePointer();
     if !updateGate.is_null() {
         let flags = (*updateGate).flags58;
         if (((flags >> 2) | flags) & 1u32) != 0 {

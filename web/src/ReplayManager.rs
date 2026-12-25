@@ -15,7 +15,7 @@ use crate::Chain::{g_Chain, Chain, ChainElem};
 use crate::Decompress::DecompressData;
 use crate::FileSystem::{self, ReplayFile};
 use crate::GameManager::g_GameManager;
-use crate::GameScoreState::{g_GameScoreState, g_GameStartupState};
+use crate::GameScoreState::g_GameScoreState;
 use crate::InputState::g_FrontEndInput;
 use crate::Lzss::CompressData;
 use crate::Main::{_mkdir, g_MainSupervisorView};
@@ -318,7 +318,11 @@ pub struct ReplayRuntimeState {
 // statics live here (same pattern as Player.rs/ReplayHeaderStamp.rs).
 // ---------------------------------------------------------------------------
 
-pub static mut g_ReplayRuntime: *mut ReplayRuntimeState = null_mut();
+// ProductData.asm aliases g_ReplayRuntime (0x477810) with g_GameManager.
+#[inline]
+pub unsafe fn ReplayRuntimePointer() -> *mut ReplayRuntimeState {
+    crate::GameManager::g_GameManager as *mut ReplayRuntimeState
+}
 pub static mut g_ReplayInputSource: ReplayInputSource = ReplayInputSource { currentInput: 0 };
 pub static mut g_ReplayInput: ReplayInputPair = ReplayInputPair {
     current: 0,
@@ -328,7 +332,6 @@ pub static mut g_ReplayInputHoldCounter: u16 = 0;
 pub static mut g_ReplayAuxiliaryInput: u16 = 0;
 pub static mut g_ReplayInputFlags: u16 = 0;
 pub static mut g_ReplayInputBehaviorFlags: u32 = 0;
-pub static mut g_ReplayFpsSource: *mut ReplayFpsSource = null_mut();
 pub static mut g_ReplayCurrentStage: i32 = 0;
 pub static mut g_ReplayDifficulty: i32 = 1;
 pub static mut g_ReplayStageSeed: u16 = 0;
@@ -341,7 +344,6 @@ pub static mut g_ReplayStageValue018: u32 = 0;
 pub static mut g_ReplayStageValue01C: u32 = 0;
 pub static mut g_ReplayStageValue020: u32 = 0;
 pub static mut g_ReplayStageValue1B4: u32 = 0;
-pub static mut g_ReplayStageValue1B8: u32 = 0;
 pub static mut g_ReplayChainManager: *mut c_void = null_mut();
 
 // g_ReplayCharacterNames / g_ReplayDifficultyNames / user text strings from
@@ -560,7 +562,7 @@ impl ReplayManager {
             let replayData = (*this).replayData;
             (*replayData).character = g_GameScoreState.history.statisticsGroupA;
             (*replayData).shotType = g_GameScoreState.history.statisticsGroupB;
-            (*replayData).difficulty = g_GameScoreState.history.selection.difficulty;
+            (*replayData).difficulty = g_ReplayDifficulty;
             if !g_GameManager.is_null() {
                 let config = addr_of!((*g_GameManager).configuration) as *const u8;
                 copy_nonoverlapping(
@@ -586,8 +588,7 @@ impl ReplayManager {
             (*stageHeader).unknown01C =
                 g_GameScoreState.history.selection.unknown030 as u32;
             (*stageHeader).unknown020 = g_GameScoreState.rank as u32;
-            let unknown44 = addr_of!((*addr_of!(g_GameScoreState)).unknown44) as *const u8;
-            let value1B4 = read_unaligned(unknown44.add(12) as *const i32) as u32;
+            let value1B4 = g_GameScoreState.startupValue90 as u32;
             (*stageHeader).unknown1B4 = value1B4;
             (*replayData).unknown060 = value1B4;
 
@@ -641,7 +642,7 @@ impl ReplayManager {
             let replayData = (*this).replayData;
             g_GameScoreState.history.statisticsGroupA = (*replayData).character;
             g_GameScoreState.history.statisticsGroupB = (*replayData).shotType;
-            g_GameScoreState.history.selection.difficulty = (*replayData).difficulty;
+            g_ReplayDifficulty = (*replayData).difficulty;
             if !stageHeader.is_null() {
                 g_RngView.seed = (*stageHeader).unknown002;
                 g_RngView.generationCount = 0;
@@ -659,14 +660,10 @@ impl ReplayManager {
                     (*stageHeader).unknown01C as i32;
                 g_GameScoreState.rank = (*stageHeader).unknown020 as i32;
                 let scoreBase = addr_of_mut!(g_GameScoreState);
-                let unknown44 = addr_of_mut!((*scoreBase).unknown44) as *mut u8;
-                write_unaligned(
-                    unknown44.add(12) as *mut i32,
-                    (*stageHeader).unknown1B4 as i32,
-                );
+                (*scoreBase).startupValue90 = (*stageHeader).unknown1B4 as i32;
                 // Retail writes +0x5C through the score-state global itself;
                 // the overlapping GameStartupStateView holds rankResetCounter.
-                g_GameStartupState.rankResetCounter =
+                g_GameScoreState.rankResetCounter =
                     (*stageHeader).unknown1B8 as i32;
             }
 
@@ -759,9 +756,7 @@ impl ReplayManager {
                     g_GameScoreState.history.selection.unknown030 as u32;
                 (*stageHeader).unknown020 = g_GameScoreState.rank as u32;
                 let scoreBase = addr_of!(g_GameScoreState);
-                let unknown44 = addr_of!((*scoreBase).unknown44) as *const u8;
-                (*stageHeader).unknown1B4 =
-                    read_unaligned(unknown44.add(12) as *const i32) as u32;
+                (*stageHeader).unknown1B4 = (*scoreBase).startupValue90 as u32;
             }
 
             let runtime = replay_player();
@@ -787,7 +782,7 @@ impl ReplayManager {
                 (*stageHeader).runtimePairs3[i].second = slot.replayPair3.y as u32;
             }
 
-            (*stageHeader).unknown1B8 = g_GameStartupState.rankResetCounter as u32;
+            (*stageHeader).unknown1B8 = g_GameScoreState.rankResetCounter as u32;
             (*this).activeStage = selectedStage;
             (*this).stageHeaders[selectedStage as usize].as_mut().unwrap().unknown1BC =
                 (*runtime).optionMode as u32;
@@ -851,7 +846,7 @@ impl ReplayManager {
     // int ReplayManager::ProcessFrame()
     pub unsafe fn ProcessFrame(&mut self) -> i32 {
         let this = self as *mut ReplayManager;
-        if g_ReplayRuntime.is_null() {
+        if ReplayRuntimePointer().is_null() {
             return 1;
         }
 
@@ -874,7 +869,7 @@ impl ReplayManager {
             g_FrontEndInput.UpdateDebugRepeat();
 
             if (*this).frameCounter % 30 == 0 {
-                let fpsSource = g_ReplayFpsSource;
+                let fpsSource = g_ReplayTimingSource as *mut ReplayFpsSource;
                 let fps = if !fpsSource.is_null() {
                     (*fpsSource).currentFps + 0.5f32
                 } else {
@@ -944,7 +939,7 @@ impl ReplayManager {
 
     // TH10_REPLAY_FUNCTION: 0x00429A30 ReplayManager::ControlPlaybackFrames
     pub unsafe fn ControlPlaybackFrames(&mut self) -> i32 {
-        if !g_ReplayRuntime.is_null() && self.mode == REPLAY_MANAGER_PLAYBACK
+        if !ReplayRuntimePointer().is_null() && self.mode == REPLAY_MANAGER_PLAYBACK
             && (g_FrontEndInput.current & 0x100) != 0
             && self.frameCounter % 4 != 0
         {
@@ -955,7 +950,7 @@ impl ReplayManager {
 
     // TH10_REPLAY_FUNCTION: 0x00429A70 ReplayManager::DrawFps
     pub unsafe fn DrawFps(&mut self) -> i32 {
-        if !g_ReplayRuntime.is_null()
+        if !ReplayRuntimePointer().is_null()
             && self.mode != REPLAY_MANAGER_RECORD
             && self.mode == REPLAY_MANAGER_PLAYBACK
         {
@@ -1560,7 +1555,7 @@ pub unsafe fn ReplayProcessFrameCallback(manager: *mut ReplayManager) -> i32 {
 
 // TH10_REPLAY_FUNCTION: 0x0042A3E0 ReplayPlaybackFrameControlCallback
 pub unsafe fn ReplayPlaybackFrameControlCallback(manager: *mut ReplayManager) -> i32 {
-    let runtime = g_ReplayRuntime;
+    let runtime = ReplayRuntimePointer();
     if !runtime.is_null() {
         let mut result = 1;
         if ((*runtime).flags & 4u32) == 0
@@ -1578,7 +1573,8 @@ pub unsafe fn ReplayPlaybackFrameControlCallback(manager: *mut ReplayManager) ->
 
 // TH10_REPLAY_FUNCTION: 0x0042A430 ReplayDrawFpsCallback
 pub unsafe fn ReplayDrawFpsCallback(manager: *mut ReplayManager) -> i32 {
-    if !g_ReplayRuntime.is_null() && ((*g_ReplayRuntime).flags & 4) != 0 {
+    let runtime = ReplayRuntimePointer();
+    if !runtime.is_null() && ((*runtime).flags & 4) != 0 {
         return 1;
     }
     (*manager).DrawFps()
@@ -1753,14 +1749,14 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         unsafe {
-            let prev_runtime = g_ReplayRuntime;
+            let prev_manager = crate::GameManager::g_GameManager;
             let prev_current = g_FrontEndInput.current;
             let mut runtime = ReplayRuntimeState {
                 unknown000: [0; 0x24],
                 replaySnapshot: [0; 0x34],
                 flags: 0,
             };
-            g_ReplayRuntime = &mut runtime;
+            crate::GameManager::g_GameManager = &mut runtime as *mut ReplayRuntimeState as *mut crate::GameManager::GameManager;
 
             let mut manager = ReplayManager::zeroed();
             manager.mode = REPLAY_MANAGER_PLAYBACK;
@@ -1786,7 +1782,7 @@ mod tests {
             manager.mode = REPLAY_MANAGER_RECORD;
             assert_eq!(ReplayDrawFpsCallback(&mut manager), 1);
 
-            g_ReplayRuntime = prev_runtime;
+            crate::GameManager::g_GameManager = prev_manager;
             g_FrontEndInput.current = prev_current;
         }
     }
@@ -1799,7 +1795,6 @@ mod tests {
         unsafe {
             let prev_chain = g_Chain;
             let prev_timing = g_ReplayTimingSource;
-            let prev_rt = g_ReplayRuntime;
             let prev_selected = crate::ReplayHeaderStamp::g_GameStartupMode;
             let prev_score = g_GameScoreState.score;
             let prev_power = g_GameScoreState.power;
@@ -1808,9 +1803,9 @@ mod tests {
             let prev_timer = g_GameScoreState.timer.current;
             let prev_group_a = g_GameScoreState.history.statisticsGroupA;
             let prev_group_b = g_GameScoreState.history.statisticsGroupB;
-            let prev_difficulty = g_GameScoreState.history.selection.difficulty;
+            let prev_difficulty = g_ReplayDifficulty;
             let prev_unknown030 = g_GameScoreState.history.selection.unknown030;
-            let prev_unknown44 = g_GameScoreState.unknown44;
+            let prev_startup90 = g_GameScoreState.startupValue90;
             let prev_seed = g_RngView.seed;
             let prev_saved_seed = g_RngView.savedSeed;
             let prev_gen = g_RngView.generationCount;
@@ -1828,7 +1823,6 @@ mod tests {
                 lagDenominator: 1.0,
             };
             g_ReplayTimingSource = &mut timing;
-            g_ReplayRuntime = null_mut();
             g_GameManager = null_mut();
             g_MainSupervisorView.newGameSession = 1;
             crate::Gui::g_GameRuntimeFlags = 0;
@@ -1841,11 +1835,9 @@ mod tests {
             g_GameScoreState.timer.current = 111;
             g_GameScoreState.history.statisticsGroupA = 1;
             g_GameScoreState.history.statisticsGroupB = 1;
-            g_GameScoreState.history.selection.difficulty = 2;
+            g_ReplayDifficulty = 2;
             g_GameScoreState.history.selection.unknown030 = 0x0102_0304i32;
-            g_GameScoreState.unknown44 = [0u8; 0x14];
-            let unknown44 = addr_of_mut!(g_GameScoreState.unknown44) as *mut u8;
-            write_unaligned(unknown44.add(12) as *mut i32, 999);
+            g_GameScoreState.startupValue90 = 999;
             g_RngView.seed = 0x1357;
             g_RngView.generationCount = 9;
 
@@ -1941,7 +1933,6 @@ mod tests {
             // Restore globals.
             g_Chain = prev_chain;
             g_ReplayTimingSource = prev_timing;
-            g_ReplayRuntime = prev_rt;
             crate::ReplayHeaderStamp::g_GameStartupMode = prev_selected;
             g_GameScoreState.score = prev_score;
             g_GameScoreState.power = prev_power;
@@ -1950,9 +1941,9 @@ mod tests {
             g_GameScoreState.timer.current = prev_timer;
             g_GameScoreState.history.statisticsGroupA = prev_group_a;
             g_GameScoreState.history.statisticsGroupB = prev_group_b;
-            g_GameScoreState.history.selection.difficulty = prev_difficulty;
+            g_ReplayDifficulty = prev_difficulty;
             g_GameScoreState.history.selection.unknown030 = prev_unknown030;
-            g_GameScoreState.unknown44 = prev_unknown44;
+            g_GameScoreState.startupValue90 = prev_startup90;
             g_RngView.seed = prev_seed;
             g_RngView.savedSeed = prev_saved_seed;
             g_RngView.generationCount = prev_gen;

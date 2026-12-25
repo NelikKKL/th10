@@ -13,7 +13,7 @@ use crate::GameScoreState::{g_GameScoreState, GameScoreStateView};
 use crate::Main::g_MainSupervisorView;
 use crate::Player::Player;
 use crate::ReplayManager::{
-    g_ReplayStageValue1B8, ReplayManager, ReplayStageDataHeader, REPLAY_MANAGER_PLAYBACK,
+    ReplayManager, ReplayStageDataHeader, REPLAY_MANAGER_PLAYBACK,
     REPLAY_MANAGER_RECORD,
 };
 use crate::Rng::g_RngView;
@@ -97,10 +97,9 @@ pub unsafe fn GameRestoreReplayState(replay: *mut ReplayManager) {
         (*score).history.selection.unknown030 = (*header).unknown01C as i32;
         (*score).rank = (*header).unknown020 as i32;
         // *reinterpret_cast<int *>(g_GameScoreState.unknown44 + 12) = unknown1B4;
-        let unknown44 = addr_of_mut!((*score).unknown44) as *mut u8;
-        write_unaligned(unknown44.add(12) as *mut i32, (*header).unknown1B4 as i32);
-        g_ReplayStageValue1B8 =
-            (*(*replay).stageStates[selectedStage as usize].header).unknown1B8;
+        (*score).startupValue90 = (*header).unknown1B4 as i32;
+        (*score).rankResetCounter =
+            (*(*replay).stageStates[selectedStage as usize].header).unknown1B8 as i32;
     }
 }
 
@@ -120,7 +119,7 @@ pub unsafe fn ReplayRestoreStagePosition(runtime: *mut Player, position: *const 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::GameScoreState::{g_GameScoreState, g_GameStartupState};
+    use crate::GameScoreState::g_GameScoreState;
     use crate::Platform::g_PlatformTestLock;
     use crate::ReplayManager::{
         ReplayManager, ReplayStageDataHeader, ReplayStageState, REPLAY_MANAGER_PLAYBACK,
@@ -205,8 +204,8 @@ mod tests {
             let prev_seed = g_RngView.seed;
             let prev_gen = g_RngView.generationCount;
             let prev_unknown030 = g_GameScoreState.history.selection.unknown030;
-            let prev_unknown44 = g_GameScoreState.unknown44;
-            let prev_1b8 = g_ReplayStageValue1B8;
+            let prev_startup90 = g_GameScoreState.startupValue90;
+            let prev_1b8 = g_GameScoreState.rankResetCounter;
 
             let mut header = ReplayStageDataHeader::new();
             header.stageIndex = 2;
@@ -244,10 +243,8 @@ mod tests {
             assert_eq!(g_GameScoreState.timer.current, 777);
             assert_eq!(g_GameScoreState.history.selection.unknown030, 0x0a0b_0c0d_i32);
             assert_eq!(g_GameScoreState.rank, 42);
-            let unknown44 = addr_of_mut!(g_GameScoreState.unknown44) as *mut u8;
-            let stored = core::ptr::read_unaligned(unknown44.add(12) as *const i32);
-            assert_eq!(stored, 678);
-            assert_eq!(g_ReplayStageValue1B8, 0x1234_5678);
+            assert_eq!(g_GameScoreState.startupValue90, 678);
+            assert_eq!(g_GameScoreState.rankResetCounter as u32, 0x1234_5678);
 
             // Restore globals for other tests.
             crate::ReplayHeaderStamp::g_GameStartupMode = prev_selected;
@@ -259,9 +256,8 @@ mod tests {
             g_RngView.seed = prev_seed;
             g_RngView.generationCount = prev_gen;
             g_GameScoreState.history.selection.unknown030 = prev_unknown030;
-            g_GameScoreState.unknown44 = prev_unknown44;
-            g_ReplayStageValue1B8 = prev_1b8;
-            let _ = g_GameStartupState.rankResetCounter;
+            g_GameScoreState.startupValue90 = prev_startup90;
+            g_GameScoreState.rankResetCounter = prev_1b8;
         }
     }
 }

@@ -913,7 +913,7 @@ impl FpsCounterView {
                 self.clockAnomalyCount = 0;
             }
 
-            let gate = g_FpsSampleGateView;
+            let gate = crate::GameManager::g_GameManager as *mut FpsSampleGateView;
             if !gate.is_null() {
                 if ((*gate).flags58 & 0x14) == 0 {
                     self.lagDenominator += 60.0;
@@ -960,7 +960,6 @@ impl FpsCounterView {
 }
 
 // ProductData.asm globals declared extern in Main.cpp.
-pub static mut g_FpsSampleGateView: *mut FpsSampleGateView = null_mut();
 pub static mut g_FpsDisplayMode: i32 = 0;
 
 // ---------------------------------------------------------------------------

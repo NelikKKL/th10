@@ -1,6 +1,7 @@
 // Port of PlayerCollision.hpp + PlayerCollision.cpp.
 
-use crate::Player::{g_PlayerDrawGate9EB8, Player, PlayerHandleCollisionHit};
+use crate::Gui::g_GuiView;
+use crate::Player::{Player, PlayerHandleCollisionHit};
 
 // Maintained position view for the shared bullet/enemy collision callee.
 #[repr(C)]
@@ -56,8 +57,8 @@ impl PlayerCollisionPositionView {
                 return 2;
             }
 
-            let gate = g_PlayerDrawGate9EB8;
-            if (gate.is_null() || (*gate).value9EB8 == 0)
+            // g_PlayerDrawGate9EB8 is GuiView::message (ProductData 0x47770C).
+            if (g_GuiView.is_null() || (*g_GuiView).message.is_null())
                 && (*player).runtimeState != 2
                 && (*player).runtimeState != 4
                 && (*player).runtimeState != 3
