@@ -80,7 +80,7 @@
      [1m[94m|[0m                                                [92m++++++++++++[0m
 
 [1m[33mwarning[0m: `th10-web` (lib test) generated 7 warnings (run `cargo fix --lib -p th10-web --tests` to apply 4 suggestions)
-[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 8.02s
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 11.81s
 [1m[92m     Running[0m unittests src/lib.rs (web/target/debug/build/th10-web/cf67712addd4927a/out/th10_web-cf67712addd4927a)
 
 running 419 tests
@@ -105,36 +105,15 @@ test AnmManager::executescript_tests::stop_sets_stopped_and_ticks_velocity ... o
 test AnmManager::tests::add_normalize_angle_wraps_to_signed_pi ... ok
 test AnmManager::tests::add_vm_variants_list_order_and_ids ... ok
 test AnmManager::tests::allocate_and_remove_vm_pool_and_heap ... ok
-test AnmManager::tests::alpha_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::alpha_interpolation_evaluate_modes' (2882) panicked at src/AnmManager.rs:10675:9:
-assertion `left == right` failed
-  left: 14
- right: 20
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-FAILED
+test AnmManager::tests::alpha_interpolation_evaluate_modes ... ok
 test AnmManager::tests::anm_random_u32_in_range_uses_upper_then_lower_word ... ok
 test AnmManager::tests::calculate_anm_interpolation_all_modes ... ok
-test AnmManager::tests::color_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::color_interpolation_evaluate_modes' (2885) panicked at src/AnmManager.rs:10577:9:
-assertion `left == right` failed
-  left: AnmInt3View { x: 4, y: 4, z: 4 }
- right: AnmInt3View { x: 11, y: 11, z: 11 }
-FAILED
+test AnmManager::tests::color_interpolation_evaluate_modes ... ok
 test AnmManager::tests::color_view_channels ... ok
-test AnmManager::tests::float2_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::float2_interpolation_evaluate_modes' (2887) panicked at src/AnmManager.rs:10763:9:
-assertion `left == right` failed
-  left: AnmFloat2View { x: 4.0, y: 4.0 }
- right: AnmFloat2View { x: 11.0, y: 11.0 }
-FAILED
+test AnmManager::tests::float2_interpolation_evaluate_modes ... ok
 test AnmManager::tests::float3_and_float2_arithmetic ... ok
 test AnmManager::tests::float3_from_angle_magnitude ... ok
-test AnmManager::tests::float3_interpolation_evaluate_modes ... 
-thread 'AnmManager::tests::float3_interpolation_evaluate_modes' (2890) panicked at src/AnmManager.rs:10459:9:
-assertion `left == right` failed
-  left: AnmFloat3View { x: 4.0, y: 4.0, z: 4.0 }
- right: AnmFloat3View { x: 11.0, y: 11.0, z: 11.0 }
-FAILED
+test AnmManager::tests::float3_interpolation_evaluate_modes ... ok
 test AnmManager::tests::get_float_and_int_vars ... ok
 test AnmManager::tests::get_float_var_globals_and_rng_sources ... ok
 test AnmManager::tests::int3_operators_and_scale_slot_order ... ok
@@ -154,12 +133,7 @@ test AnmManager::tests::vm_timer_initialize_and_add ... ok
 test AnmManager::tests::vm_timer_tick_and_set_current ... ok
 test AnmRectangle::tests::draw_colored_rectangle_updates_manager_caches_without_device ... ok
 test AnmRectangle::tests::float_rect_layout ... ok
-test AnmSpecialVmCreate::tests::descriptor_layout_and_first_record ... 
-thread 'AnmSpecialVmCreate::tests::descriptor_layout_and_first_record' (2910) panicked at src/AnmSpecialVmCreate.rs:194:9:
-assertion `left == right` failed
-  left: 32
- right: 16
-FAILED
+test AnmSpecialVmCreate::tests::descriptor_layout_and_first_record ... ok
 test AnmVmCreate::tests::flag_value_operator_or ... ok
 test AnmVmId::tests::vm_id_constructors_and_equality ... ok
 test AnmVmId::tests::vm_id_layout ... ok
@@ -197,18 +171,8 @@ test DecomphelpLeafTypes::tests::abs_matches_conditional_macro ... ok
 test DecomphelpLeafTypes::tests::scalar_alias_sizes_match ... ok
 test EclVm::eclvm_cpp_tests::run_jump_if_false_and_compare ... ok
 test EclVm::eclvm_cpp_tests::run_pushes_and_adds_ints ... ok
-test EclVm::eclvm_cpp_tests::script_database_add_and_find_subroutine ... 
-thread 'EclVm::eclvm_cpp_tests::script_database_add_and_find_subroutine' (2948) panicked at src/EclVm.rs:2101:13:
-assertion `left == right` failed
-  left: 0x7f435c49b5e8
- right: 0x7f435c49b5f0
-FAILED
-test EclVm::eclvm_cpp_tests::stack_enter_leave_frame_saves_base ... 
-thread 'EclVm::eclvm_cpp_tests::stack_enter_leave_frame_saves_base' (2949) panicked at src/EclVm.rs:2058:13:
-assertion `left == right` failed
-  left: 8
- right: 0
-FAILED
+test EclVm::eclvm_cpp_tests::script_database_add_and_find_subroutine ... ok
+test EclVm::eclvm_cpp_tests::stack_enter_leave_frame_saves_base ... ok
 test EclVm::eclvm_cpp_tests::stack_push_pop_and_type_conversion ... ok
 test EclVm::tests::format_call_argument_aliases ... ok
 test EclVm::tests::instruction_at_byte_offset_and_operands ... ok
@@ -218,12 +182,7 @@ test EclWorldAnchor::tests::publishes_offset_position_and_sets_enabled_bit ... o
 test Ending::tests::animation_command_layout ... ok
 test Ending::tests::constructor_publishes_ending_view ... ok
 test Ending::tests::record_helpers_read_time_and_ints ... ok
-test Ending::tests::script_start_uses_header_offset ... 
-thread 'Ending::tests::script_start_uses_header_offset' (2959) panicked at src/Ending.rs:1046:13:
-assertion `left == right` failed
-  left: 139927392085140
- right: 139927392085156
-FAILED
+test Ending::tests::script_start_uses_header_offset ... ok
 test Ending::tests::update_selects_next_mode_from_supervisor_flag ... ok
 test Ending::tests::update_skip_counter_modulo_twelve ... ok
 test Enemy::enemy_cpp_tests::advance_motion_cartesian_and_polar_quantize ... ok
@@ -255,17 +214,13 @@ test EnemyCallback::tests::life_callback_branch ... ok
 test EnemyCallback::tests::overlay_layouts_and_flag_word_bits ... ok
 test EnemyCallback::tests::timeout_callback_and_player_flags ... ok
 test EnemyCancel::tests::cancel_manager_offsets ... ok
-test EnemyEclDispatcher::tests::bullet_position_outside_playfield ... 
-thread 'EnemyEclDispatcher::tests::bullet_position_outside_playfield' (2991) panicked at src/EnemyEclDispatcher.rs:3279:13:
-assertion `left == right` failed
-  left: 1
- right: 0
-FAILED
+test EnemyEclDispatcher::tests::bullet_position_outside_playfield ... ok
 test EnemyEclDispatcher::tests::drop_counts_core_clears_counts_and_opaque_word ... ok
 test EnemyEclDispatcher::tests::drop_vector_from_angle_radii ... ok
 test EnemyEclDispatcher::tests::enemy_wrap_angle_iteration_guard_breaks ... 
-thread 'EnemyEclDispatcher::tests::enemy_wrap_angle_iteration_guard_breaks' (2994) panicked at src/EnemyEclDispatcher.rs:3256:9:
+thread 'EnemyEclDispatcher::tests::enemy_wrap_angle_iteration_guard_breaks' (3598) panicked at src/EnemyEclDispatcher.rs:3261:9:
 assertion failed: approx(result, expected)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 FAILED
 test EnemyEclDispatcher::tests::enemy_wrap_angle_wraps_into_signed_pi ... ok
 test EnemyEclDispatcher::tests::initialize_interpolation_timers_match_target ... ok
@@ -301,17 +256,9 @@ test FrontEnd::tests::input_is_repeated_checks_pressed_and_repeated ... ok
 test FrontEnd::tests::insert_score_orders_and_rejects_low_scores ... ok
 test FrontEnd::tests::localtime_converts_epoch_and_2000 ... ok
 test FrontEnd::tests::music_parser_copies_lines_and_skips_crlf ... ok
-test FrontEnd::tests::replay_header_format_matches_target_spacing ... 
-thread 'FrontEnd::tests::replay_header_format_matches_target_spacing' (3029) panicked at src/FrontEnd.rs:7282:9:
-assertion `left == right` failed
-  left: "No.01 NAME     70/01/01 00:00 RemiuA \0 Easy   \0 tst 50.0%"
- right: "No.01 NAME     70/01/01 00:00 RemiuA  Easy    tst 50.0%"
-FAILED
+test FrontEnd::tests::replay_header_format_matches_target_spacing ... ok
 test FrontEnd::tests::result_menu_find_script_null_manager_is_safe ... ok
-test FrontEnd::tests::unlock_practice_records_marks_progress ... 
-thread 'FrontEnd::tests::unlock_practice_records_marks_progress' (3031) panicked at src/FrontEnd.rs:7181:31:
-index out of bounds: the len is 120976 but the index is 120976
-FAILED
+test FrontEnd::tests::unlock_practice_records_marks_progress ... ok
 test GameConfiguration::tests::configuration_defaults ... ok
 test GameKeyboardReset::tests::clear_keyboard_high_bits_preserves_low_bits ... ok
 test GameManager::tests::game_advance_frame_word_wraps_like_i386_add ... ok
@@ -322,12 +269,7 @@ test GameManager::tests::game_update_faith_decay_faith_branch ... ok
 test GameManager::tests::game_update_faith_decay_timer_branch ... ok
 test GameManager::tests::leaf_fn00418a90_increments_and_caps_at_nine ... ok
 test GameManager::tests::mark_game_chains_sets_flags_and_skips_nulls ... ok
-test GameManagerLifecycle::tests::game_manager_constructor_zeroes_storage ... 
-thread 'GameManagerLifecycle::tests::game_manager_constructor_zeroes_storage' (3042) panicked at src/GameManagerLifecycle.rs:114:9:
-assertion `left == right` failed
-  left: 0
- right: 1048579
-FAILED
+test GameManagerLifecycle::tests::game_manager_constructor_zeroes_storage ... ok
 test GameManagerLifecycle::tests::game_manager_create_publishes_global_without_threads ... ok
 test GameObjectReset::tests::clear_linked_objects_on_empty_list_is_noop ... ok
 test GameObjectReset::tests::clear_linked_objects_walks_and_updates_sentinel_links ... ok
@@ -429,12 +371,7 @@ test Player::tests::player_angle_to_point ... ok
 test Player::tests::position_pair_arithmetic ... ok
 test Player::tests::shot_bounds_playfield_test ... ok
 test Player::tests::spawn_effect_row_allocates_first_free_slot ... ok
-test Player::tests::timer_view_inline_methods ... 
-thread 'Player::tests::timer_view_inline_methods' (3144) panicked at src/Player.rs:3489:9:
-assertion `left == right` failed
-  left: 1.0
- right: 0.5
-FAILED
+test Player::tests::timer_view_inline_methods ... ok
 test Player::tests::update_gate28_damage_paths ... ok
 test PlayerCollision::tests::collision_position_layout ... ok
 test ProcessLaunch::tests::launch_process_reports_failure_on_web ... ok
@@ -456,12 +393,7 @@ test Renderer::tests::transform_3d_and_texture_stage_tfactor ... ok
 test Renderer::tests::untextured_triangle_xyzrhw ... ok
 test Renderer::tests::vertex_buffer_and_draw_primitive ... ok
 test Renderer::tests::vtable_layout_matches_views ... ok
-test ReplayChain::tests::bitfield_accessors ... 
-thread 'ReplayChain::tests::bitfield_accessors' (3166) panicked at src/ReplayChain.rs:159:9:
-assertion `left == right` failed
-  left: 20
- right: 21
-FAILED
+test ReplayChain::tests::bitfield_accessors ... ok
 test ReplayChain::tests::constructor_sets_fields_and_self_link ... ok
 test ReplayChain::tests::new_constructor_zeroes_all_fields ... ok
 test ReplayHeaderStamp::tests::null_targets_are_safe ... ok
@@ -506,12 +438,7 @@ test Sound::tests::load_sound_sample_rejects_non_riff ... ok
 test Sound::tests::parse_bgm_format_table_roundtrip ... ok
 test Sound::tests::process_queues_preload_step_waits_when_option_set ... ok
 test Sound::tests::process_queues_set_volume_removes_command_and_returns_next ... ok
-test Sound::tests::process_queues_sfx_queue_mixes_pan_and_plays_duplicate ... 
-thread 'Sound::tests::process_queues_sfx_queue_mixes_pan_and_plays_duplicate' (3211) panicked at src/Sound.rs:2885:13:
-assertion `left == right` failed
-  left: 0
- right: 15
-FAILED
+test Sound::tests::process_queues_sfx_queue_mixes_pan_and_plays_duplicate ... ok
 test Sound::tests::queue_command_fills_31_slots_and_drops_when_full ... ok
 test Sound::tests::service_bgm_fades_advances_and_stops ... ok
 test Sound::tests::sound_player_view_layout ... ok
@@ -535,10 +462,10 @@ test StageLifecycle::tests::error_strings_keep_shift_jis_bytes ... ok
 test StageLifecycle::tests::publish_file_path_matches_strcat_into_global_buffer ... ok
 test StageScript::tests::fog_arithmetic_repacks_color ... ok
 test StageScript::tests::fog_interpolation_accelerate_advances_tangents ... 
-thread 'StageScript::tests::fog_interpolation_accelerate_advances_tangents' (3234) panicked at src/StageScript.rs:926:9:
+thread 'StageScript::tests::fog_interpolation_accelerate_advances_tangents' (3839) panicked at src/StageScript.rs:931:9:
 assertion `left == right` failed
-  left: 10.0
- right: 11.0
+  left: 5.0
+ right: 4.0
 FAILED
 test StageScript::tests::fog_interpolation_add_accumulates_and_returns_initial ... ok
 test StageScript::tests::fog_interpolation_linear_and_completion ... ok
@@ -589,25 +516,10 @@ test ZWave::tests::wave_file_memory_read_reset_and_loop_intro ... ok
 failures:
 
 failures:
-    AnmManager::tests::alpha_interpolation_evaluate_modes
-    AnmManager::tests::color_interpolation_evaluate_modes
-    AnmManager::tests::float2_interpolation_evaluate_modes
-    AnmManager::tests::float3_interpolation_evaluate_modes
-    AnmSpecialVmCreate::tests::descriptor_layout_and_first_record
-    EclVm::eclvm_cpp_tests::script_database_add_and_find_subroutine
-    EclVm::eclvm_cpp_tests::stack_enter_leave_frame_saves_base
-    Ending::tests::script_start_uses_header_offset
-    EnemyEclDispatcher::tests::bullet_position_outside_playfield
     EnemyEclDispatcher::tests::enemy_wrap_angle_iteration_guard_breaks
-    FrontEnd::tests::replay_header_format_matches_target_spacing
-    FrontEnd::tests::unlock_practice_records_marks_progress
-    GameManagerLifecycle::tests::game_manager_constructor_zeroes_storage
-    Player::tests::timer_view_inline_methods
-    ReplayChain::tests::bitfield_accessors
-    Sound::tests::process_queues_sfx_queue_mixes_pan_and_plays_duplicate
     StageScript::tests::fog_interpolation_accelerate_advances_tangents
 
-test result: FAILED. 402 passed; 17 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: FAILED. 417 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
 
 [1m[91merror[0m: test failed, to rerun pass `--lib`
 [1m[91merror[0m: 1 target failed:
