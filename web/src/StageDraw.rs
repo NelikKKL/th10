@@ -28,24 +28,32 @@ use crate::TransitionEffect::StageCreateTransitionEffect;
 // Renderer.rs shims (placeholder for the D3D9 device calls in StageDraw.cpp).
 // ---------------------------------------------------------------------------
 
-// TODO(Renderer.rs): device->vtable->SetTransform(device, state, matrix)
-fn StageRendererSetTransform(state: u32, matrix: *const AnmMatrixView) {
-    let _ = (state, matrix);
+// StageDraw.cpp: g_Direct3DDevice->vtable->SetTransform(device, state, matrix)
+unsafe fn StageRendererSetTransform(state: u32, matrix: *const AnmMatrixView) {
+    let device = crate::AnmManager::g_Direct3DDevice;
+    if !device.is_null() {
+        (*device).SetTransform(state, matrix as *const c_void);
+    }
 }
 
-// TODO(Renderer.rs): device->vtable->SetViewport(device, viewport)
-fn StageRendererSetViewport(viewport: *const AnmViewportView) {
-    let _ = viewport;
+// StageDraw.cpp: g_Direct3DDevice->vtable->SetViewport(device, viewport)
+unsafe fn StageRendererSetViewport(viewport: *const AnmViewportView) {
+    let device = crate::AnmManager::g_Direct3DDevice;
+    if !device.is_null() {
+        (*device).SetViewport(viewport as *const c_void);
+    }
 }
 
-// TODO(Renderer.rs): device->vtable->SetRenderState(device, state, value)
-fn StageRendererSetRenderState(state: u32, value: u32) {
-    let _ = (state, value);
+// StageDraw.cpp: g_Direct3DDevice->vtable->SetRenderState(device, state, value)
+unsafe fn StageRendererSetRenderState(state: u32, value: u32) {
+    let device = crate::AnmManager::g_Direct3DDevice;
+    if !device.is_null() {
+        (*device).SetRenderState(state, value);
+    }
 }
 
-// TODO(Renderer.rs): device->vtable->Clear(device, count, rectangles, flags,
-// color, z, stencil)
-fn StageRendererClear(
+// StageDraw.cpp: g_MainSupervisorView.d3dDevice->vtable->Clear(...)
+unsafe fn StageRendererClear(
     count: u32,
     rectangles: *const D3d9ClearRectView,
     flags: u32,
@@ -53,7 +61,12 @@ fn StageRendererClear(
     z: f32,
     stencil: u32,
 ) {
-    let _ = (count, rectangles, flags, color, z, stencil);
+    let device = g_MainSupervisorView.d3dDevice as *mut crate::D3d9View::D3d9DeviceView;
+    if !device.is_null() && !(*device).vtable.is_null() {
+        if let Some(clear) = (*(*device).vtable).Clear {
+            clear(device, count, rectangles, flags, color, z, stencil);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

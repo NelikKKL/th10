@@ -287,3 +287,130 @@ pub fn web_debug_render() -> String {
         out
     }
 }
+
+// Temporary detailed game-state diagnostics for bring-up.
+#[wasm_bindgen]
+pub fn web_debug_game() -> String {
+    unsafe {
+        use crate::AnmManager::{g_AnmRenderManagerView, AnmVmView};
+        let mut out = String::new();
+        let anm = g_AnmRenderManagerView;
+        if anm.is_null() {
+            out.push_str("anm=null\n");
+        } else {
+            out.push_str(&format!("anm={:p} primaryHead={:p} screenShake=({},{})\n",
+                anm, (*anm).primaryVmListHead, (*anm).screenShakeX, (*anm).screenShakeY));
+            for i in 0..33usize {
+                let p = (*anm).loadedAnms[i];
+                if p.is_null() { continue; }
+                let mut texinfo = String::new();
+                if !(*p).textures.is_null() && (*p).totalEntries > 0 {
+                    let tex = (*(*p).textures).texture;
+                    if tex.is_null() {
+                        texinfo.push_str(" tex0=null");
+                    } else {
+                        let rt = tex as *const crate::Renderer::RendererTexture;
+                        let mut nz = 0usize;
+                        let data = &(*rt).surface.data;
+                        let step = (data.len() / 509).max(1);
+                        let mut k = 0usize;
+                        while k < data.len() { if data[k] != 0 { nz += 1; } k += step; }
+                        texinfo.push_str(&format!(" tex0={}x{} fmt={} nz={}", (*rt).width, (*rt).height, (*rt).format, nz));
+                    }
+                }
+                out.push_str(&format!("slot{} entries={} sprites={} pending={} texes={}{}\n",
+                    i, (*p).totalEntries, (*p).totalSprites, (*p).pendingLoadCount, (*p).totalEntries, texinfo));
+            }
+        }
+        let gui = crate::Gui::g_GuiView;
+        if gui.is_null() {
+            out.push_str("gui=null\n");
+        } else {
+            let upd = (*gui).updateCallback as *const crate::Chain::ChainElem;
+            let drw = (*gui).drawCallback as *const crate::Chain::ChainElem;
+            out.push_str(&format!(
+                "gui={:p} flags={:#x} frame={} front={:p} stageUi={:p} updElem={:p} updFlags={:#x} drwElem={:p} drwFlags={:#x} msg={:p}\n",
+                gui, (*gui).guiFlags, (*gui).frameTimer.current, (*gui).frontAnm, (*gui).stageUiAnm,
+                upd, if upd.is_null() { 0 } else { (*upd).flags },
+                drw, if drw.is_null() { 0 } else { (*drw).flags },
+                (*gui).message,
+            ));
+            unsafe fn vm_info(label: &str, vm: *mut crate::AnmManager::AnmVmView) -> String {
+                if vm.is_null() { return format!("{} null", label); }
+                let ci = (*vm).currentInstruction;
+                let (ci_op, ci_time, ci_sz) = if ci.is_null() { (0i16, 0i16, 0u16) } else { ((*ci).opcode, (*ci).time, (*ci).size) };
+                format!(
+                    "{} flags={:#x} color={:#x} pos=({:.1},{:.1},{:.1}) off=({:.1},{:.1}) layer={} spr={} ({:.0}x{:.0}) ci={:p}(op={} t={} sz={}) curT={} anm={:p}",
+                    label, (*vm).flags35C, (*vm).primaryColor.value,
+                    (*vm).position.x, (*vm).position.y, (*vm).position.z,
+                    (*vm).positionOffset.x, (*vm).positionOffset.y,
+                    (*vm).renderLayer, (*vm).activeSpriteIndex, (*vm).spriteWidth, (*vm).spriteHeight,
+                    ci, ci_op, ci_time, ci_sz, (*vm).scriptTimer.current, (*vm).anmFile,
+                )
+            }
+            out.push_str(&vm_info("d0[0]", &mut (*gui).displayVms0[0] as *mut AnmVmView));
+            out.push('\n');
+            out.push_str(&vm_info("d1[1]", &mut (*gui).displayVms1[1] as *mut AnmVmView));
+            out.push('\n');
+            out.push_str(&vm_info("d2[0]", &mut (*gui).displayVms2[0] as *mut AnmVmView));
+            out.push('\n');
+            out.push_str(&vm_info("d3[0]", &mut (*gui).displayVms3[0] as *mut AnmVmView));
+            out.push('\n');
+            out.push_str(&vm_info("d5[0]", &mut (*gui).displayVms5[0] as *mut AnmVmView));
+            out.push('\n');
+            out.push_str(&vm_info("d5[1]", &mut (*gui).displayVms5[1] as *mut AnmVmView));
+            out.push('\n');
+        }
+        let stage = crate::StageLifecycle::g_StagePrimary;
+        if stage.is_null() {
+            out.push_str("stage=null\n");
+        } else {
+            let ci = (*stage).instruction;
+            out.push_str(&format!(
+                "stage={:p} flags={:#x} frame={} timer={} ci={:p} vis={} cull={} draw={} vp={}x{}+{}+{} cam=({:.1},{:.1},{:.1}) dir=({:.1},{:.1},{:.1}) objVms={:p} vms0={:p} anm={:p}\n",
+                stage, (*stage).flags, (*stage).frame, (*stage).scriptTimer.current, ci,
+                (*stage).visibleObjectCount, (*stage).culledObjectCount, (*stage).drawCount,
+                (*stage).camera.viewport.width, (*stage).camera.viewport.height, (*stage).camera.viewport.x, (*stage).camera.viewport.y,
+                (*stage).camera.position.x, (*stage).camera.position.y, (*stage).camera.position.z,
+                (*stage).camera.direction.x, (*stage).camera.direction.y, (*stage).camera.direction.z,
+                (*stage).objectVms, (*stage).scriptVms.as_ptr(), (*stage).anm,
+            ));
+        }
+        let mgr = crate::Enemy::g_EnemyManager;
+        if mgr.is_null() {
+            out.push_str("enemyMgr=null\n");
+        } else {
+            out.push_str(&format!("enemyMgr={:p} active={} spawned={} db={:p}\n",
+                mgr, (*mgr).activeEnemyCount, (*mgr).spawnCounter, (*mgr).scriptDatabase));
+            let mut node = (*mgr).enemyListHead;
+            let mut count = 0usize;
+            while !node.is_null() && count < 8 {
+                let e = (*node).enemy;
+                if !e.is_null() {
+                    let ctx = (*e).activeEclContext;
+                    let (ci, ctime, cinst) = if ctx.is_null() {
+                        (core::ptr::null_mut::<crate::Enemy::EnemyEclInstructionView>(), 0.0f32, core::ptr::null_mut::<crate::EclVm::EclVmInstruction>())
+                    } else {
+                        ((*ctx).currentInstruction, (*ctx).currentTime(), (*ctx).currentInstruction as *mut crate::EclVm::EclVmInstruction)
+                    };
+                    let (op, ct, csz) = if cinst.is_null() { (0i16, 0i32, 0u16) } else { ((*cinst).opcode, (*cinst).time, (*cinst).size) };
+                    let host = e as *mut crate::EclVm::EclVmHost;
+                    let tl_next = (*host).threadList.next;
+                    let tl_ctx = (*host).threadList.context;
+                    out.push_str(&format!(
+                        " e{}={:p} flags={:#x} life={} pos=({:.1},{:.1}) timer={} ci={:p}(op={} t={} sz={}) time={:.1} stackTop={} tlNext={:p} tlCtx={:p} embCtx={:p}\n",
+                        count, e, (*e).runtime.flags, (*e).runtime.life,
+                        (*e).runtime.worldMotion.position.x, (*e).runtime.worldMotion.position.y,
+                        (*e).runtime.updateTimer.current,
+                        ci, op, ct, csz, ctime,
+                        if ctx.is_null() { 0 } else { (*ctx).stack.stackTop },
+                        tl_next, tl_ctx, (*e).activeEclContext,
+                    ));
+                }
+                node = (*node).next;
+                count += 1;
+            }
+        }
+        out
+    }
+}
