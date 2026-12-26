@@ -567,6 +567,7 @@ pub struct RendererDeviceVtable {
 // Vertex/pixel pipeline helper types
 // ---------------------------------------------------------------------------
 
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DrawVert {
     cx: f32,
@@ -927,6 +928,12 @@ pub struct Renderer {
     pub stream_offset: u32,
     pub stream_stride: u32,
     pub scratch_verts: Vec<DrawVert>,
+    // WebGL mode. `pixels` is then only a mirror for direct backbuffer access.
+    pub gpu: bool,
+    cpu_fresh: bool,
+    cpu_dirty: bool,
+    // Surfaces whose GPU texture is up to date (keyed by address).
+    gpu_textures: std::collections::BTreeSet<usize>,
 }
 
 pub static mut g_Renderer: Renderer = Renderer::new();
@@ -962,6 +969,10 @@ impl Renderer {
             stream_offset: 0,
             stream_stride: 0,
             scratch_verts: Vec::new(),
+            gpu: false,
+            cpu_fresh: false,
+            cpu_dirty: false,
+            gpu_textures: std::collections::BTreeSet::new(),
         }
     }
 
@@ -1058,6 +1069,10 @@ impl Renderer {
         self.backbuffer_has_alpha = raw_fmt == D3DFMT_A8R8G8B8;
         self.pixels.clear();
         self.pixels.resize((w as usize) * (h as usize) * 4, 0);
+        self.gpu = crate::GpuBackend::init(w, h);
+        self.cpu_fresh = false;
+        self.cpu_dirty = false;
+        self.gpu_textures.clear();
         self.depth.clear();
         self.depth.resize((w as usize) * (h as usize), 1.0);
         self.reset_state_only();
@@ -1119,6 +1134,11 @@ impl Renderer {
     }
 
     pub fn present(&mut self) {
+        if self.gpu {
+            self.sync_gpu();
+            crate::GpuBackend::present();
+            return;
+        }
         if self.pixels.len() == (self.width as usize) * (self.height as usize) * 4 {
             crate::Platform::present_frame(&self.pixels, self.width, self.height);
         }
@@ -1172,6 +1192,10 @@ impl Renderer {
         };
         let w = self.width as i32;
         let h = self.height as i32;
+        if self.gpu {
+            self.sync_gpu();
+            self.cpu_fresh = false;
+        }
         for r in use_rects {
             let x0 = r.left.max(0).min(w);
             let y0 = r.top.max(0).min(h);
@@ -1180,16 +1204,18 @@ impl Renderer {
             if x0 >= x1 || y0 >= y1 {
                 continue;
             }
+            if self.gpu {
+                let rgba = u32::from_le_bytes([cr, cg, cb, ca]);
+                crate::GpuBackend::clear(flags, rgba, z, &[x0, y0, x1, y1]);
+                continue;
+            }
             if (flags & CLEAR_TARGET) != 0 {
                 for y in y0..y1 {
                     let row = (y as usize) * (self.width as usize);
-                    for x in x0..x1 {
-                        let idx = (row + x as usize) * 4;
-                        if idx + 3 < self.pixels.len() {
-                            self.pixels[idx] = cr;
-                            self.pixels[idx + 1] = cg;
-                            self.pixels[idx + 2] = cb;
-                            self.pixels[idx + 3] = ca;
+                    let range = (row + x0 as usize) * 4..(row + x1 as usize) * 4;
+                    if let Some(span) = self.pixels.get_mut(range) {
+                        for px in span.chunks_exact_mut(4) {
+                            px.copy_from_slice(&[cr, cg, cb, ca]);
                         }
                     }
                 }
@@ -1197,11 +1223,8 @@ impl Renderer {
             if (flags & CLEAR_ZBUFFER) != 0 {
                 for y in y0..y1 {
                     let row = (y as usize) * (self.width as usize);
-                    for x in x0..x1 {
-                        let idx = row + x as usize;
-                        if idx < self.depth.len() {
-                            self.depth[idx] = z;
-                        }
+                    if let Some(span) = self.depth.get_mut(row + x0 as usize..row + x1 as usize) {
+                        span.fill(z);
                     }
                 }
             }
@@ -1459,6 +1482,11 @@ impl Renderer {
 
         let n = verts.len() as u32;
         let transformed = !is_xyzrhw;
+        if self.gpu {
+            self.gpu_draw(primitive_type, &verts, &cfg, sampler, transformed);
+            self.scratch_verts = verts;
+            return;
+        }
         match primitive_type {
             PT_POINTLIST => {
                 for i in 0..n {
@@ -1771,11 +1799,26 @@ impl Renderer {
 
         let mut y = start_y;
         while y < end_y {
-            let mut e0 = row_e0;
-            let mut e1 = row_e1;
-            let mut e2 = row_e2;
-            let mut x = start_x;
-            while x < end_x {
+            // Conservative span of this row, so the empty part of the bounding
+            // box is not walked. The exact inside test below still applies.
+            let mut lo = 0.0f32;
+            let mut hi = (end_x - start_x) as f32;
+            for (e, a) in [(row_e0, a0), (row_e1, a1), (row_e2, a2)] {
+                if a > 0.0 {
+                    lo = lo.max(-e / a - 1.0);
+                } else if a < 0.0 {
+                    hi = hi.min(-e / a + 2.0);
+                } else if e < 0.0 {
+                    hi = 0.0;
+                }
+            }
+            let first = lo as i32;
+            let mut x = start_x.saturating_add(first);
+            let row_end = start_x.saturating_add(hi.ceil() as i32).min(end_x);
+            let mut e0 = row_e0 + a0 * first as f32;
+            let mut e1 = row_e1 + a1 * first as f32;
+            let mut e2 = row_e2 + a2 * first as f32;
+            while x < row_end {
                 let in0 = e0 > 0.0 || (e0 == 0.0 && tl0);
                 let in1 = e1 > 0.0 || (e1 == 0.0 && tl1);
                 let in2 = e2 > 0.0 || (e2 == 0.0 && tl2);
@@ -2305,6 +2348,10 @@ fn tex_index(i: i32, size: i32, mode: u32) -> i32 {
     if size <= 0 {
         return 0;
     }
+    // In-range fast path: avoids an integer division per texel.
+    if i >= 0 && i < size {
+        return i;
+    }
     if mode == TADDR_WRAP || mode == TADDR_MIRROR || mode == TADDR_MIRRORONCE {
         let r = i % size;
         if r < 0 {
@@ -2420,12 +2467,16 @@ impl TexSampler {
         let ix1 = tex_index(x0 + 1, w, self.addr_u);
         let iy0 = tex_index(y0, h, self.addr_v);
         let iy1 = tex_index(y0 + 1, h, self.addr_v);
+        let fx8 = (fx * 256.0) as i32;
+        let fy8 = (fy * 256.0) as i32;
+        // Pixel-aligned sprite: the filter reduces to a single texel.
+        if fx8 == 0 && fy8 == 0 {
+            return self.fetch(ix0, iy0);
+        }
         let p00 = self.fetch(ix0, iy0);
         let p10 = self.fetch(ix1, iy0);
         let p01 = self.fetch(ix0, iy1);
         let p11 = self.fetch(ix1, iy1);
-        let fx8 = (fx * 256.0) as i32;
-        let fy8 = (fy * 256.0) as i32;
         let invx = 256 - fx8;
         let invy = 256 - fy8;
         let mut out = [0u8; 4];
@@ -2672,6 +2723,19 @@ fn shade_pixel_core(
     if rs.zenable != 0 && rs.zwriteenable != 0 {
         depth_buf[idx] = depth;
     }
+    // A fully transparent source leaves RGB(A) as is under these blend modes.
+    if src[3] == 0
+        && rs.alphablendenable != 0
+        && rs.separatealphablendenable == 0
+        && rs.blendop == BLENDOP_ADD
+        && rs.srcblend == BLEND_SRCALPHA
+        && (rs.destblend == BLEND_INVSRCALPHA || rs.destblend == BLEND_ONE)
+    {
+        if !cfg.has_alpha && (rs.colorwriteenable & 8) != 0 {
+            pixels[p + 3] = 255;
+        }
+        return;
+    }
     write_pixel(&mut pixels[p..p + 4], src, rs, rs.texturefactor, cfg.has_alpha);
 }
 
@@ -2761,6 +2825,7 @@ unsafe extern "system" fn renderer_surface_lock_rect(
             (*s).lock_data.resize(need, 0);
         }
         let r = Renderer::global();
+        r.sync_cpu();
         let bw = r.width as i32;
         let bh = r.height as i32;
         for y in 0..h {
@@ -2840,6 +2905,12 @@ unsafe extern "system" fn renderer_surface_unlock_rect(
             }
         }
     }
+    if matches!((*s).storage, SurfaceStorage::Backbuffer) {
+        let r = Renderer::global();
+        r.cpu_dirty = r.gpu;
+    } else {
+        Renderer::global().gpu_textures.remove(&(s as usize));
+    }
     (*s).locked = false;
     0
 }
@@ -2867,6 +2938,11 @@ unsafe extern "system" fn renderer_texture_release(texture: *mut D3d9TextureView
         let r = Renderer::global();
         if r.bound_texture == tex {
             r.bound_texture = null_mut();
+        }
+        let key = &(*tex).surface as *const RendererSurface as usize;
+        r.gpu_textures.remove(&key);
+        if r.gpu {
+            crate::GpuBackend::free(key as u32);
         }
         drop(Box::from_raw(tex));
     }
@@ -3082,6 +3158,7 @@ unsafe fn surface_read_pixel(s: *mut RendererSurface, x: i32, y: i32) -> [u8; 4]
     }
     if matches!((*s).storage, SurfaceStorage::Backbuffer) {
         let r = Renderer::global();
+        r.sync_cpu();
         let idx = ((y as u32) * r.width + x as u32) as usize * 4;
         if idx + 3 < r.pixels.len() {
             return [
@@ -3109,6 +3186,8 @@ unsafe fn surface_write_pixel(s: *mut RendererSurface, x: i32, y: i32, rgba: [u8
     }
     if matches!((*s).storage, SurfaceStorage::Backbuffer) {
         let r = Renderer::global();
+        r.sync_cpu();
+        r.cpu_dirty = r.gpu;
         if (x as u32) < r.width && (y as u32) < r.height {
             let idx = ((y as u32) * r.width + x as u32) as usize * 4;
             if idx + 3 < r.pixels.len() {
@@ -3122,6 +3201,7 @@ unsafe fn surface_write_pixel(s: *mut RendererSurface, x: i32, y: i32, rgba: [u8
     }
     let bpp = format_bytes_per_pixel((*s).format) as usize;
     let off = (y as usize) * ((*s).pitch.max(0) as usize) + (x as usize) * bpp;
+    Renderer::global().gpu_textures.remove(&(s as usize));
     let data: &mut Vec<u8> = &mut (*s).data;
     if off + bpp <= data.len() {
         encode_pixel(rgba, (*s).format, &mut data[off..off + bpp]);
@@ -4659,6 +4739,92 @@ pub unsafe fn create_interface() -> *mut MainD3d9InterfaceView {
 // ---------------------------------------------------------------------------
 // Tests (native; run with `cargo test`, only typechecked by check_rust_online)
 // ---------------------------------------------------------------------------
+
+impl Renderer {
+    // GPU -> CPU copy, only when game code reads or edits the backbuffer.
+    fn sync_cpu(&mut self) {
+        if self.gpu && !self.cpu_fresh {
+            crate::GpuBackend::read(&mut self.pixels);
+            self.cpu_fresh = true;
+        }
+    }
+
+    fn sync_gpu(&mut self) {
+        if self.cpu_dirty {
+            crate::GpuBackend::write(&self.pixels);
+            self.cpu_dirty = false;
+        }
+    }
+
+    // Uploads the texture if it changed and returns its id (0 = none).
+    unsafe fn gpu_upload(&mut self, tex: *mut RendererTexture) -> u32 {
+        if tex.is_null() {
+            return 0;
+        }
+        let s = &(*tex).surface;
+        if s.data.is_empty() || s.width == 0 || s.height == 0 {
+            return 0;
+        }
+        let key = s as *const RendererSurface as usize;
+        if self.gpu_textures.insert(key) {
+            let bpp = format_bytes_per_pixel(s.format) as usize;
+            let mut rgba = Vec::with_capacity((s.width * s.height) as usize * 4);
+            for y in 0..s.height as usize {
+                for x in 0..s.width as usize {
+                    let off = y * s.pitch as usize + x * bpp;
+                    let px = match s.data.get(off..off + bpp) {
+                        Some(p) => decode_pixel(p, s.format),
+                        None => [0; 4],
+                    };
+                    rgba.extend_from_slice(&px);
+                }
+            }
+            crate::GpuBackend::texture(key as u32, s.width, s.height, &rgba);
+        }
+        key as u32
+    }
+
+    fn gpu_draw(
+        &mut self,
+        primitive: u32,
+        verts: &[DrawVert],
+        cfg: &RasterConfig,
+        sampler: SamplerState,
+        transformed: bool,
+    ) {
+        self.sync_gpu();
+        self.cpu_fresh = false;
+        let tex = if cfg.shader.needs_texture {
+            unsafe { self.gpu_upload(self.bound_texture) }
+        } else {
+            0
+        };
+        let rs = &cfg.rs;
+        let sh = &cfg.shader;
+        let vp = &cfg.viewport;
+        let linear = sampler.magfilter >= 2 || sampler.minfilter >= 2;
+        // Order must match the destructuring in th10Gpu.js.
+        let state: [u32; 36] = [
+            primitive, rs.zenable, rs.zwriteenable, rs.zfunc, rs.alphablendenable,
+            rs.srcblend, rs.destblend, rs.blendop, rs.separatealphablendenable,
+            rs.srcblendalpha, rs.destblendalpha, rs.blendopalpha, rs.cullmode,
+            rs.alphatestenable, rs.alphafunc, rs.alpharef, rs.colorwriteenable,
+            rs.fogenable, rs.fogcolor, rs.texturefactor,
+            sh.colorop, sh.colorarg1, sh.colorarg2, sh.alphaop, sh.alphaarg1, sh.alphaarg2,
+            tex, sampler.address_u, sampler.address_v, linear as u32,
+            cfg.clip_x0 as u32, cfg.clip_y0 as u32, cfg.clip_x1 as u32, cfg.clip_y1 as u32,
+            transformed as u32, cfg.has_alpha as u32,
+        ];
+        let view = [
+            vp.x as f32, vp.y as f32, vp.width as f32, vp.height as f32, vp.min_z, vp.max_z,
+        ];
+        // DrawVert is repr(C) and consists of 15 f32 fields.
+        let floats = unsafe {
+            core::slice::from_raw_parts(verts.as_ptr() as *const f32, verts.len() * 15)
+        };
+        crate::GpuBackend::draw(floats, &state, &view);
+    }
+}
 
 #[cfg(test)]
 mod tests {

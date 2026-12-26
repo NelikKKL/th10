@@ -162,7 +162,8 @@
       const context = canvas.getContext('2d');
       if (!context) return;
       if (pixels.length !== width * height * 4) return;
-      const data = new Uint8ClampedArray(pixels);
+      // A view over wasm memory: no 1.2 MB copy every frame.
+      const data = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length);
       context.putImageData(new ImageData(data, width, height), 0, 0);
     },
     // Rasterize CP932 text into an 8-bit alpha coverage mask (maxWidth *

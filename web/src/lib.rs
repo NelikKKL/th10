@@ -16,6 +16,7 @@
 
 // Core / platform
 pub mod Platform;
+pub mod GpuBackend;
 pub mod WebBridge;
 pub mod FileSystemPathSuffix;
 pub mod LegacyWindowsVersion;

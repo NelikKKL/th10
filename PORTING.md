@@ -692,6 +692,13 @@ python check_rust_online.py --test     # библиотека + #[cfg(test)] к�
   Power 0.00), фон-облака, игрок, враги, пули; ~700+ кадров без зависаний.
 - `WebBridge.rs`: временные отладочные `web_debug_render`/`web_debug_game`
   (используются CDP-скриптами проверки; удалить перед релизом).
+- WebGL2-бэкенд (`GpuBackend.rs` + `www/th10Gpu.js`, подключён в `Renderer.rs`):
+  FBO-цель, шейдерный FVF-пайплайн (текстуры/цвет/альфа-операции/fog/at-test/
+  blend/depth/cull/scissor), `present` через `blitFramebuffer`; при отсутствии
+  WebGL2 или `?canvas` автоматически используется CPU-рендерер (2D canvas).
+  `app.js` фиксирует логический шаг 60 Гц, `index.html`/`style.css` упрощены,
+  `th10Platform.js` читает пиксели без копии; `Cargo.toml` — `opt-level=3`,
+  `lto`, `codegen-units=1`.
 
 ### Следующие шаги
 

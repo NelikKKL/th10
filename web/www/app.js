@@ -3,8 +3,6 @@ import init, {
   web_register_file,
   web_load_archive_bytes,
   web_load_main_archive,
-  web_list_archive_entries,
-  web_read_archive_entry,
   web_vfs_list_files,
   web_set_key_state,
   web_clear_keyboard_state,
@@ -15,78 +13,10 @@ import init, {
 
 const statusEl = document.getElementById('status');
 const archiveFileEl = document.getElementById('archive-file');
-const archivePanelEl = document.getElementById('archive-panel');
-const archiveSummaryEl = document.getElementById('archive-summary');
-const entriesBodyEl = document.getElementById('entries-body');
-const entryNameEl = document.getElementById('entry-name');
-const readEntryEl = document.getElementById('read-entry');
-const entryPreviewEl = document.getElementById('entry-preview');
 
 function setStatus(text, kind = '') {
   statusEl.textContent = text;
   statusEl.className = `status ${kind}`;
-}
-
-function formatBytes(count) {
-  if (count < 1024) return `${count} Б`;
-  if (count < 1024 * 1024) return `${(count / 1024).toFixed(1)} КБ`;
-  return `${(count / (1024 * 1024)).toFixed(2)} МБ`;
-}
-
-function renderEntries(text) {
-  entriesBodyEl.textContent = '';
-  const lines = text.split('\n').filter((line) => line.length > 0);
-  for (const line of lines) {
-    const [name, sizeText] = line.split('\t');
-    const size = Number(sizeText || '0');
-    const row = document.createElement('tr');
-    const nameCell = document.createElement('td');
-    nameCell.textContent = name;
-    const sizeCell = document.createElement('td');
-    sizeCell.textContent = `${size} (${formatBytes(size)})`;
-    row.appendChild(nameCell);
-    row.appendChild(sizeCell);
-    row.addEventListener('click', () => {
-      entryNameEl.value = name;
-      readSelectedEntry();
-    });
-    entriesBodyEl.appendChild(row);
-  }
-  return lines.length;
-}
-
-function readSelectedEntry() {
-  const name = entryNameEl.value.trim();
-  if (!name) return;
-  const bytes = web_read_archive_entry(name);
-  if (!bytes || bytes.length === 0) {
-    entryPreviewEl.textContent = `Запись "${name}" не найдена или пуста.`;
-    return;
-  }
-  const limit = Math.min(bytes.length, 256);
-  const hex = Array.from(bytes.slice(0, limit))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join(' ');
-  entryPreviewEl.textContent = `${name}: ${bytes.length} байт\n\n${hex}${bytes.length > limit ? ' …' : ''}`;
-}
-
-// Parse the registered th10.dat and fill the archive inspection panel.
-// Returns true when the PBG archive parsed successfully.
-function refreshArchiveView(bytes, label) {
-  const ok = web_load_main_archive('th10.dat');
-  if (!ok) {
-    archivePanelEl.classList.add('hidden');
-    return false;
-  }
-  const listText = web_list_archive_entries();
-  const count = renderEntries(listText);
-  archivePanelEl.classList.remove('hidden');
-  archiveSummaryEl.textContent = `Файл: ${label} (${bytes.length} байт), записей: ${count}`;
-  if (count > 0) {
-    const firstName = listText.split('\n')[0].split('\t')[0];
-    entryNameEl.value = firstName;
-  }
-  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -97,9 +27,13 @@ let gameRunning = false;
 let rafId = 0;
 let lastFrameTime = 0;
 let frameCounter = 0;
+let accumulator = 0;
+let tickTotal = 0;
+const FRAME_MS = 1000 / 60;
 
 function stopGameLoop() {
   gameRunning = false;
+  document.body.classList.remove('playing');
   if (rafId) {
     cancelAnimationFrame(rafId);
     rafId = 0;
@@ -108,11 +42,19 @@ function stopGameLoop() {
 
 function gameFrame(now) {
   if (!gameRunning) return;
-  const dt = now - lastFrameTime;
+  accumulator += Math.min(now - lastFrameTime, 100);
   lastFrameTime = now;
+  // TH10 logic is locked to 60 FPS: skip extra refreshes on 120/144 Hz screens.
+  if (accumulator < FRAME_MS - 1) {
+    rafId = requestAnimationFrame(gameFrame);
+    return;
+  }
+  accumulator = Math.min(accumulator - FRAME_MS, FRAME_MS);
+  const tickStart = performance.now();
   let status;
   try {
-    status = web_tick(dt);
+    status = web_tick(FRAME_MS);
+    tickTotal += performance.now() - tickStart;
   } catch (error) {
     console.error(error);
     stopGameLoop();
@@ -124,7 +66,9 @@ function gameFrame(now) {
   if (status.startsWith('running')) {
     frameCounter += 1;
     if (frameCounter % 30 === 0) {
-      setStatus(status);
+      // ?fps in the address shows the frame time in the tab title.
+      if (location.search.includes('fps')) document.title = `${(tickTotal / 30).toFixed(1)} мс`;
+      tickTotal = 0;
     }
     rafId = requestAnimationFrame(gameFrame);
   } else if (status === 'closed') {
@@ -161,6 +105,7 @@ function startGame() {
   }
   if (startStatus.startsWith('ok')) {
     gameRunning = true;
+    document.body.classList.add('playing');
     frameCounter = 0;
     lastFrameTime = performance.now();
     setStatus(startStatus, 'ok');
@@ -179,7 +124,7 @@ async function loadArchiveFile(file) {
   const bytes = new Uint8Array(buffer);
   // Register th10.dat in the VFS (web_register_file normalizes the path).
   web_register_file('th10.dat', bytes);
-  if (!refreshArchiveView(bytes, file.name)) {
+  if (!web_load_main_archive('th10.dat')) {
     setStatus(
       `Не удалось разобрать архив "${file.name}" (${bytes.length} байт). Нужна оригинальная версия TH10 v1.00a.`,
       'error',
@@ -209,7 +154,7 @@ async function tryAutoLoadArchive() {
     if (!buffer || buffer.byteLength === 0) continue;
     const bytes = new Uint8Array(buffer);
     web_load_archive_bytes(bytes);
-    if (refreshArchiveView(bytes, url)) {
+    if (web_load_main_archive('th10.dat')) {
       setStatus(`Архив ${url} загружен и разобран.`, 'ok');
       startGame();
       return true;
@@ -332,8 +277,6 @@ async function main() {
       setStatus(`Ошибка загрузки: ${error}`, 'error');
     }
   });
-
-  readEntryEl.addEventListener('click', readSelectedEntry);
 
   const autoLoaded = await tryAutoLoadArchive();
   if (!autoLoaded) {
