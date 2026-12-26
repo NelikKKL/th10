@@ -423,13 +423,16 @@ pub fn web_debug_game() -> String {
             ));
         }
         out.push_str(&format!(
-            "eclBudget hit={} pc={:#x} op={} time={:.1} ctx={:p} host={:p}\n",
+            "eclBudget hit={} pc={:#x} op={} ct={:.1} it={} df={:#x} ctx={:p} host={:p} loc={:?}\n",
             crate::EclVm::g_EclVmBudgetHit,
             crate::EclVm::g_EclVmBudgetPc,
             crate::EclVm::g_EclVmBudgetOpcode,
-            crate::EclVm::g_EclVmBudgetTime,
+            crate::EclVm::g_EclVmBudgetCurTime,
+            crate::EclVm::g_EclVmBudgetInstrTime,
+            crate::EclVm::g_EclVmBudgetDiff,
             crate::EclVm::g_EclVmBudgetContext,
             crate::EclVm::g_EclVmBudgetHost,
+            crate::EclVm::g_EclVmBudgetLocal,
         ));
         let front = crate::FrontEnd::g_FrontEndControllerView;
         if !front.is_null() {

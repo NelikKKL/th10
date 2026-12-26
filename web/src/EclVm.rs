@@ -278,6 +278,10 @@ pub static mut g_EclVmBudgetOpcode: i16 = 0;
 pub static mut g_EclVmBudgetTime: f32 = 0.0;
 pub static mut g_EclVmBudgetContext: *mut EclVmContext = core::ptr::null_mut();
 pub static mut g_EclVmBudgetHost: *mut EclVmHost = core::ptr::null_mut();
+pub static mut g_EclVmBudgetCurTime: f32 = 0.0;
+pub static mut g_EclVmBudgetInstrTime: i32 = 0;
+pub static mut g_EclVmBudgetDiff: u8 = 0;
+pub static mut g_EclVmBudgetLocal: [i32; 8] = [0; 8];
 
 #[repr(C)]
 pub struct EclVmContext {
@@ -1213,17 +1217,27 @@ impl EclVmContext {
         let mut steps: u32 = 0;
         while ((**instructionCursor).time as f32) <= self.currentTime {
             steps = steps.wrapping_add(1);
-            if steps > 50000 {
+            if steps > 5000 {
+                let cur = **instructionCursor;
                 g_EclVmBudgetHit = g_EclVmBudgetHit.wrapping_add(1);
                 g_EclVmBudgetPc = *instructionCursor as usize;
                 g_EclVmBudgetTime = self.currentTime;
                 g_EclVmBudgetContext = ctx;
                 g_EclVmBudgetHost = self.host;
+                g_EclVmBudgetOpcode = cur.opcode;
+                g_EclVmBudgetInstrTime = cur.time;
+                g_EclVmBudgetDiff = cur.difficultyMask;
+                g_EclVmBudgetCurTime = self.currentTime;
+                let base = self.stack.frameBase as usize;
+                for i in 0..8usize {
+                    g_EclVmBudgetLocal[i] = if base + i * 4 + 4 <= self.stack.data.len() {
+                        *(self.stack.data.as_ptr().add(base + i * 4) as *const i32)
+                    } else { 0 };
+                }
                 break;
             }
             let current = *instructionCursor;
             if (self.difficultyMask & (*current).difficultyMask) != 0 {
-                g_EclVmBudgetOpcode = (*current).opcode;
                 match (*current).opcode {
                     ECL_VM_NOP => {}
                     ECL_VM_TERMINATE => {
