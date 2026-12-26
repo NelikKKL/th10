@@ -422,6 +422,15 @@ pub fn web_debug_game() -> String {
                 },
             ));
         }
+        out.push_str(&format!(
+            "eclBudget hit={} pc={:#x} op={} time={:.1} ctx={:p} host={:p}\n",
+            crate::EclVm::g_EclVmBudgetHit,
+            crate::EclVm::g_EclVmBudgetPc,
+            crate::EclVm::g_EclVmBudgetOpcode,
+            crate::EclVm::g_EclVmBudgetTime,
+            crate::EclVm::g_EclVmBudgetContext,
+            crate::EclVm::g_EclVmBudgetHost,
+        ));
         let front = crate::FrontEnd::g_FrontEndControllerView;
         if !front.is_null() {
             out.push_str(&format!(
