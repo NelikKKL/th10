@@ -38,7 +38,7 @@ use crate::GameScoreState::{
 use crate::GameStageDescriptor::current_stage_update;
 use crate::Gui::{
     g_EnemyLaserManager, g_EnemyManager,
-    g_GameOwner477830, g_GameRuntimeFlags, g_GameStatisticsRows, g_GameTransitionState,
+    g_GameOwner477830, g_GameRuntimeFlags, g_GameStatisticsRows, 
     g_GuiView, GameResetGui, GuiView,
 };
 use crate::Hint::{
@@ -322,7 +322,7 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
         if ((*manager).m_Flags & 8) != 0 {
             (*core::ptr::addr_of_mut!(g_GameWorkerState)).Stop();
             let flag = ((!(g_GameConfigurationFlags >> 12)) & 1) as i32;
-            g_GameTransitionState = flag | 2;
+            crate::Main::g_MainSupervisorView.nextGameMode = flag | 2;
             return 1;
         }
         GamePrepareAnimationSlots(g_GameAnimationSlots as *mut crate::Gui::GameChainOwnerView);
@@ -393,7 +393,7 @@ pub unsafe fn GameManagerUpdateBody(manager: *mut GameManager) -> u32 {
     (*core::ptr::addr_of_mut!(g_GameWorkerState)).Stop();
     if (g_GameRuntimeFlags & 0x20) != 0 {
         if (crate::InputState::g_FrontEndInput.current & 0x160b) != 0 || ((*manager).m_Flags & 0x70) != 0 {
-            g_GameTransitionState = if (g_GameConfigurationFlags & 0x1000) != 0 {
+            crate::Main::g_MainSupervisorView.nextGameMode = if (g_GameConfigurationFlags & 0x1000) != 0 {
                 2
             } else {
                 4
@@ -740,20 +740,9 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
     }
     (*manager).m_Flags |= 4u32;
 
-    // Wait while the ANM capture state is pending.
-    loop {
-        let anm = g_AnmRenderManagerView;
-        if anm.is_null() {
-            break;
-        }
-        if (*anm).captureAnmIndex < 0 && (*anm).captureSurfaceIndex < 0 {
-            break;
-        }
-        if (g_MainSupervisorView.flags & 0x80) != 0 {
-            return game_manager_initialize_failed(manager);
-        }
-        crate::Main::Sleep(1);
-    }
+    // The original loader thread waits here for the render thread to take the
+    // pending screen captures. There is one thread on the web, so take them now.
+    crate::Main::MainServiceAnmScreenshots(g_AnmRenderManagerView);
 
     g_PlayerTimerScale = 1.0f32;
     // g_GameStartupState aliases g_GameScoreState at 0x474C40.
@@ -763,7 +752,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
 
     let supervisor = core::ptr::addr_of_mut!(g_MainSupervisorView);
     if (*supervisor).newGameSession != 0 {
-        if crate::ReplayHeaderStamp::g_GameStartupMode == 7 {
+        if crate::GameScoreState::g_GameScoreState.selectedStage == 7 {
             crate::ReplayManager::g_ReplayDifficulty = 4;
         }
         // 0x474C74 is g_ReplayDifficulty (shared with Enemy/GUI difficulty).
@@ -801,7 +790,7 @@ pub unsafe fn GameManagerInitialize(manager: *mut GameManager) -> i32 {
         } else {
             crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = g_GameLivesOverride.wrapping_sub(1);
         }
-        (*score).power = if crate::ReplayHeaderStamp::g_GameStartupMode != 1 { 80 } else { 0 };
+        (*score).power = if crate::GameScoreState::g_GameScoreState.selectedStage != 1 { 80 } else { 0 };
         g_GameRuntimeFlags &= !4u32;
         if (*manager).initializationMode == 0 && !statistics.is_null() {
             let sessionStarts =
@@ -988,7 +977,7 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
                 }
             }
         }
-        if crate::FrontEnd::g_FrontEndSelectedStageMirror == crate::ReplayHeaderStamp::g_GameStartupMode {
+        if crate::FrontEnd::g_FrontEndSelectedStageMirror == crate::GameScoreState::g_GameScoreState.selectedStage {
             g_GameRuntimeFlags |= 1u32;
         }
     } else if nextMode == 11 {
@@ -1012,7 +1001,7 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
         if !ascii.is_null() {
             (*ascii).EnsureSelectionVm(480.0f32, 392.0f32);
         }
-        if crate::FrontEnd::g_FrontEndSelectedStageMirror != crate::ReplayHeaderStamp::g_GameStartupMode {
+        if crate::FrontEnd::g_FrontEndSelectedStageMirror != crate::GameScoreState::g_GameScoreState.selectedStage {
             leaf::Fn00418A90(core::ptr::addr_of_mut!(g_GameStageState) as *mut u8);
             g_GameRuntimeFlags |= 8u32;
         }
@@ -1041,8 +1030,8 @@ pub unsafe fn GameManagerCleanup(manager: *mut GameManager) {
         }
         let gui = g_GuiView;
         if !gui.is_null() {
-            // gui->~GuiView() body (GuiCleanupResources/chain unregister) is
-            // not ported yet; free the Box allocation.
+            // Unregisters the GUI chain callbacks before the memory is freed.
+            crate::Gui::GuiView::destructor(gui);
             drop(Box::from_raw(gui));
         }
         let player = crate::BulletManager::g_Player as *mut crate::Player::Player;

@@ -340,7 +340,7 @@ impl EnemyGameStateView {
         } else {
             (*enemyManager).stageAnimationAnm()
         };
-        match crate::ReplayHeaderStamp::g_GameStartupMode {
+        match crate::GameScoreState::g_GameScoreState.selectedStage {
             1 => {
                 AnmVmStartScript(stageAnm, &mut self.stageVms[0], 12);
                 AnmVmStartScript(stageAnm, &mut self.stageVms[1], 11);

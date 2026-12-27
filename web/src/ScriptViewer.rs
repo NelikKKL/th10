@@ -27,10 +27,9 @@ use crate::SptTest::{
 // ---------------------------------------------------------------------------
 
 pub static mut g_ScriptViewer: *mut ScriptViewerView = null_mut();
-// ProductData.asm aliases g_ScriptViewerStage with g_GameStartupMode /
-// g_FrontEndSelectedStage / g_GuiStage at 0x474C7C, and
+// ProductData.asm aliases crate::GameScoreState::g_GameScoreState.selectedStage with g_GameStartupMode /
+// crate::GameScoreState::g_GameScoreState.selectedStage / crate::GameScoreState::g_GameScoreState.selectedStage at 0x474C7C, and
 // g_ScriptViewerShownStage with g_FrontEndSelectedStageMirror at 0x474C80.
-pub use crate::ReplayHeaderStamp::g_GameStartupMode as g_ScriptViewerStage;
 pub use crate::FrontEnd::g_FrontEndSelectedStageMirror as g_ScriptViewerShownStage;
 
 // ---------------------------------------------------------------------------
@@ -93,7 +92,7 @@ impl ScriptViewerView {
         crate::Gui::g_ScriptViewerStageRoute =
             core::ptr::addr_of_mut!(crate::SupervisorModes::g_ScriptViewerRouteDescriptor)
                 as *mut c_void;
-        g_ScriptViewerStage = 0;
+        crate::GameScoreState::g_GameScoreState.selectedStage = 0;
         g_ScriptViewerShownStage = 0;
         let this = self as *mut ScriptViewerView;
         let task = Chain::AllocElem(Some(ScriptViewerUpdateCallback));
@@ -775,7 +774,7 @@ mod tests {
             let mut view = ScriptViewerView::zeroed();
             let ptr = &mut view as *mut ScriptViewerView;
             assert_eq!(view.RegisterTasks(), 0);
-            assert_eq!(g_ScriptViewerStage, 0);
+            assert_eq!(crate::GameScoreState::g_GameScoreState.selectedStage, 0);
             assert_eq!(g_ScriptViewerShownStage, 0);
             assert_eq!(
                 crate::Gui::g_ScriptViewerStageRoute as usize,

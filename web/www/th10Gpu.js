@@ -16,6 +16,8 @@ void main() {
     float w = aScr.w > 0.0 ? 1.0/aScr.w : 1.0;
     gl_Position = vec4(vec3(aScr.xy/uSize*2.0-1.0, aScr.z*2.0-1.0)*w, w);
   }
+  // D3D9 samples pixels at integer coordinates, GL at +0.5.
+  gl_Position.xy += gl_Position.w / uSize;
   vUv = aUv; vCol = aCol/255.0; vFog = aFog; gl_PointSize = 1.0;
 }`;
   const FS = `#version 300 es

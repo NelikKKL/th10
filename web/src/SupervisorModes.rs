@@ -324,7 +324,7 @@ pub unsafe fn MainRegisterChain() -> i32 {
 impl GameScoreStateView {
     pub fn SelectNextStage(&mut self) {
         unsafe {
-            crate::ReplayHeaderStamp::g_GameStartupMode =
+            crate::GameScoreState::g_GameScoreState.selectedStage =
                 crate::FrontEnd::g_FrontEndSelectedStageMirror;
             let record = crate::GameStageDescriptor::stage_route_record_ptr(
                 crate::FrontEnd::g_FrontEndSelectedStageMirror as usize,
@@ -422,12 +422,12 @@ mod tests {
         let _guard = lock();
         unsafe {
             let prev_update = crate::GameStageDescriptor::current_stage_update();
-            let prev_stage = crate::ReplayHeaderStamp::g_GameStartupMode;
+            let prev_stage = crate::GameScoreState::g_GameScoreState.selectedStage;
             let prev_mirror = crate::FrontEnd::g_FrontEndSelectedStageMirror;
             let mut score = GameScoreStateView::new();
             crate::FrontEnd::g_FrontEndSelectedStageMirror = 2;
             score.SelectNextStage();
-            assert_eq!(crate::ReplayHeaderStamp::g_GameStartupMode, 2);
+            assert_eq!(crate::GameScoreState::g_GameScoreState.selectedStage, 2);
             let base = core::ptr::addr_of_mut!(g_ScriptViewerRouteDescriptor)
                 as *mut crate::GameStageDescriptor::GameStageUpdateView;
             let expected = base.wrapping_add(2);
@@ -439,7 +439,7 @@ mod tests {
             assert_eq!((*expected).resourceIndex, 2);
             assert_eq!((*expected).menuPathStr(), Some("stage02.std"));
             crate::GameStageDescriptor::set_stage_update(prev_update);
-            crate::ReplayHeaderStamp::g_GameStartupMode = prev_stage;
+            crate::GameScoreState::g_GameScoreState.selectedStage = prev_stage;
             crate::FrontEnd::g_FrontEndSelectedStageMirror = prev_mirror;
         }
     }

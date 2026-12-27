@@ -933,7 +933,7 @@ impl FpsCounterView {
     // Main.cpp: FpsCounterView::DrawFpsCounter
     pub unsafe fn DrawFpsCounter(&mut self) -> i32 {
         self.CalculateFps();
-        if crate::Gui::g_GameTransitionState != 14 {
+        if crate::Main::g_MainSupervisorView.nextGameMode != 14 {
             let asciiManager = crate::AnmManager::g_AsciiManagerView;
             let fps = self.currentFps;
             if !asciiManager.is_null() {

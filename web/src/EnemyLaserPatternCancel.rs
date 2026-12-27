@@ -36,18 +36,16 @@ impl EnemyEffectWaitManager {
 }
 
 impl EnemyEffectWaitNode {
-    // EnemyEffectWaitNode::ApplyPatternCancel is a virtual slot; the concrete
-    // effect-wait object implementations live outside the ported laser TUs
-    // (EnemyEclDispatcher/effect owners). The manager traversal is real; this
-    // virtual body stays a todo!() stub until those concrete owners land.
+    // Virtual slot 7 of the laser classes (CheckCircle).
     pub unsafe fn ApplyPatternCancel(
         &mut self,
         position: *const PlayerFloat3,
         radius: f32,
         mode: i32,
     ) -> u32 {
-        let _ = (position, radius, mode);
-        todo!("EnemyEclDispatcher.cpp: EnemyEffectWaitNode::ApplyPatternCancel virtual implementations not ported yet")
+        let laser = self as *mut Self as *mut crate::EnemyLaser::EnemyLaserConstructionBaseView;
+        let center = position as *mut crate::EnemyLaser::EnemyLaserVectorView;
+        (*laser).CheckCircle(center, radius, mode) as u32
     }
 }
 

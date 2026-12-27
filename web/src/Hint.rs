@@ -17,7 +17,6 @@ use crate::Gui::PlayerFloat3;
 use crate::HintLoad::LoadHintFile;
 use crate::Main::g_MainSupervisorView;
 use crate::Platform;
-use crate::ReplayHeaderStamp::g_GameStartupMode;
 
 #[derive(Clone, Copy, Debug)]
 pub struct HintNameValue {
@@ -235,7 +234,7 @@ pub struct HintOwnerView {
 fn hint_stage_index() -> usize {
     // g_GameStartupMode is the active stage index in [0, 8). Defensive clamp
     // keeps out-of-range sentinel values from indexing past the lists.
-    let mode = unsafe { g_GameStartupMode };
+    let mode = unsafe { crate::GameScoreState::g_GameScoreState.selectedStage };
     if (0..8).contains(&mode) {
         mode as usize
     } else {
@@ -1193,11 +1192,11 @@ mod tests {
     fn add_automatic_entry_and_caution_counts() {
         let _guard = lock();
         unsafe {
-            let previous_mode = g_GameStartupMode;
+            let previous_mode = crate::GameScoreState::g_GameScoreState.selectedStage;
             let previous_base = crate::GameScoreState::g_GameScoreState.dialogIndex;
             let previous_counter0 = crate::GameScoreState::g_GameScoreState.frameCounter0;
             let previous_counter1 = crate::GameScoreState::g_GameScoreState.dialogState;
-            g_GameStartupMode = 0;
+            crate::GameScoreState::g_GameScoreState.selectedStage = 0;
             crate::GameScoreState::g_GameScoreState.dialogIndex = 1;
             crate::GameScoreState::g_GameScoreState.frameCounter0 = 7;
             crate::GameScoreState::g_GameScoreState.dialogState = 42;
@@ -1234,7 +1233,7 @@ mod tests {
             assert_eq!((*cautionEntry).remaining, 30);
 
             ClearHintLists(ptr);
-            g_GameStartupMode = previous_mode;
+            crate::GameScoreState::g_GameScoreState.selectedStage = previous_mode;
             crate::GameScoreState::g_GameScoreState.dialogIndex = previous_base;
             crate::GameScoreState::g_GameScoreState.frameCounter0 = previous_counter0;
             crate::GameScoreState::g_GameScoreState.dialogState = previous_counter1;
@@ -1288,11 +1287,11 @@ mod tests {
         let _guard = lock();
         unsafe {
             let previous_manager = g_AnmRenderManagerView;
-            let previous_mode = g_GameStartupMode;
+            let previous_mode = crate::GameScoreState::g_GameScoreState.selectedStage;
             let previous_base = crate::GameScoreState::g_GameScoreState.dialogIndex;
             let previous_player = crate::BulletManager::g_Player;
             g_AnmRenderManagerView = null_mut();
-            g_GameStartupMode = 0;
+            crate::GameScoreState::g_GameScoreState.selectedStage = 0;
             crate::GameScoreState::g_GameScoreState.dialogIndex = 0;
             crate::BulletManager::g_Player = null_mut();
 
@@ -1307,7 +1306,7 @@ mod tests {
             assert_eq!(owner.counter14, 3);
 
             g_AnmRenderManagerView = previous_manager;
-            g_GameStartupMode = previous_mode;
+            crate::GameScoreState::g_GameScoreState.selectedStage = previous_mode;
             crate::GameScoreState::g_GameScoreState.dialogIndex = previous_base;
             crate::BulletManager::g_Player = previous_player;
             g_GameOwner477814 = null_mut();

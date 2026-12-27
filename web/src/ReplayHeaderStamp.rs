@@ -7,7 +7,6 @@ use crate::ReplayManager::{ReplayDataHeader, ReplayManager};
 // 0x00474C7C storage, not a new copy.` The real owner is ProductData.asm; no
 // supervisor module in web/src declares it yet, so it is declared here
 // locally. Consolidate if SupervisorModes/GameManager adds its owner.
-pub static mut g_GameStartupMode: i32 = 0;
 
 // int StampReplayHeaderTimeAndCompletion(ReplayManager *manager,
 //     unsigned int completionSelector)
@@ -29,7 +28,7 @@ pub fn StampReplayHeaderTimeAndCompletion(
         (*replayData).timestamp = (Platform::now_ms() / 1000.0) as i32;
         let mut state = completionSelector.wrapping_add(7u32);
         if completionSelector == 0 {
-            state = g_GameStartupMode as u32;
+            state = crate::GameScoreState::g_GameScoreState.selectedStage as u32;
         }
         (*replayData).completionState = state as i32;
     }
@@ -52,8 +51,8 @@ mod tests {
         manager.replayData = &mut data as *mut ReplayDataHeader;
 
         unsafe {
-            let previous_mode = g_GameStartupMode;
-            g_GameStartupMode = 2;
+            let previous_mode = crate::GameScoreState::g_GameScoreState.selectedStage;
+            crate::GameScoreState::g_GameScoreState.selectedStage = 2;
 
             let result = StampReplayHeaderTimeAndCompletion(&mut manager, 0);
             assert_eq!(result, 0);
@@ -70,7 +69,7 @@ mod tests {
             assert_eq!(result, 0);
             assert_eq!(data.completionState, 6);
 
-            g_GameStartupMode = previous_mode;
+            crate::GameScoreState::g_GameScoreState.selectedStage = previous_mode;
         }
     }
 
@@ -80,11 +79,11 @@ mod tests {
         let mut data = ReplayDataHeader::zeroed();
         manager.replayData = &mut data as *mut ReplayDataHeader;
         unsafe {
-            let previous_mode = g_GameStartupMode;
-            g_GameStartupMode = -1;
+            let previous_mode = crate::GameScoreState::g_GameScoreState.selectedStage;
+            crate::GameScoreState::g_GameScoreState.selectedStage = -1;
             assert_eq!(StampReplayHeaderTimeAndCompletion(&mut manager, 0), 0);
             assert_eq!(data.completionState, -1);
-            g_GameStartupMode = previous_mode;
+            crate::GameScoreState::g_GameScoreState.selectedStage = previous_mode;
         }
     }
 

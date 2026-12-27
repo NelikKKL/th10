@@ -1888,14 +1888,11 @@ impl EnemyEclHostBaseView {
         let mut node = self.ownedAllocations;
         while !node.is_null() {
             let next = (*node).next;
-            // Original: ::operator delete(node->allocation);
-            //           ::operator delete(node);
-            // The payload allocation layout is not established yet (no source
-            // writer in Enemy.cpp); node itself is a Rust Box allocation.
+            // Each node is an ECL thread: free its context, then the node.
             if !(*node).allocation.is_null() {
-                let _ = (*node).allocation;
+                drop(Box::from_raw((*node).allocation as *mut crate::EclVm::EclVmContext));
             }
-            drop(Box::from_raw(node));
+            drop(Box::from_raw(node as *mut crate::EclVm::EclVmThreadNode));
             node = next;
         }
     }
@@ -2981,7 +2978,7 @@ pub unsafe fn EnemyRuntimeUpdate(enemy: *mut EnemyRuntimeView) -> i32 {
             }
             (*enemy).flags |= 0x2000u32;
         }
-        g_EnemyDamageProcessedFlag = 1;
+        crate::GameScoreState::g_GameScoreState.unknown10 = 1;
     }
 
     let callback = crate::EnemyCallback::EnemyResolveRuntimeCallback((*enemy).owner);

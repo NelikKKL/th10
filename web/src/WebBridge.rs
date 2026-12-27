@@ -86,6 +86,8 @@ pub fn web_clear_keyboard_state() {
 // "error: ..." with the reason (and web_error_log() has the game's log).
 #[wasm_bindgen]
 pub fn web_start() -> String {
+    #[cfg(target_arch = "wasm32")]
+    std::panic::set_hook(Box::new(|info| console_error(&info.to_string())));
     if !Platform::vfs_file_exists("th10.dat") {
         return "error: th10.dat is not loaded".to_string();
     }
@@ -381,7 +383,7 @@ pub fn web_debug_game() -> String {
             crate::Enemy::g_EnemyDifficulty,
             crate::Enemy::g_EnemySpawnLayerIndex,
             crate::ReplayManager::g_ReplayDifficulty,
-            crate::ReplayHeaderStamp::g_GameStartupMode,
+            crate::GameScoreState::g_GameScoreState.selectedStage,
             crate::BulletManager::g_ScriptViewerBullets,
             if crate::BulletManager::g_ScriptViewerBullets.is_null() { -1 } else { (*crate::BulletManager::g_ScriptViewerBullets).activeBulletCount },
         ));
@@ -422,18 +424,6 @@ pub fn web_debug_game() -> String {
                 },
             ));
         }
-        out.push_str(&format!(
-            "eclBudget hit={} pc={:#x} op={} ct={:.1} it={} df={:#x} ctx={:p} host={:p} loc={:?}\n",
-            crate::EclVm::g_EclVmBudgetHit,
-            crate::EclVm::g_EclVmBudgetPc,
-            crate::EclVm::g_EclVmBudgetOpcode,
-            crate::EclVm::g_EclVmBudgetCurTime,
-            crate::EclVm::g_EclVmBudgetInstrTime,
-            crate::EclVm::g_EclVmBudgetDiff,
-            crate::EclVm::g_EclVmBudgetContext,
-            crate::EclVm::g_EclVmBudgetHost,
-            crate::EclVm::g_EclVmBudgetLocal,
-        ));
         let front = crate::FrontEnd::g_FrontEndControllerView;
         if !front.is_null() {
             out.push_str(&format!(
@@ -483,4 +473,11 @@ pub fn web_debug_game() -> String {
         }
         out
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(message: &str);
 }

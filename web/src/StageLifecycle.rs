@@ -184,7 +184,7 @@ impl StageScriptView {
             } else {
                 g_StageSecondary = this;
             }
-            (*this).unknown2A30 = crate::ReplayHeaderStamp::g_GameStartupMode;
+            (*this).unknown2A30 = crate::GameScoreState::g_GameScoreState.selectedStage;
             if (*this).LoadData(path) != 0 {
                 StageErrorFatalBytes(STAGE_TEXT_LOAD_FATAL);
                 return -1;

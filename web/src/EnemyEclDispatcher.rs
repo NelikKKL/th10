@@ -2256,8 +2256,8 @@ impl EnemyRuntimeView {
                     return 0;
                 }
                 ECL_DROP_SET_SPREAD => {
-                    let width = (*this).ReadFloatArgument(0);
                     let height = (*this).ReadFloatArgument(1);
+                    let width = (*this).ReadFloatArgument(0);
                     SetDispatcherDropSpread(&mut (*this).itemDrops, width, height);
                     return 0;
                 }
@@ -2974,11 +2974,9 @@ impl EnemyRuntimeView {
                     let laser = EnemyFindLaser(manager, (*this).ReadIntArgument(0))
                         as *mut Laser;
                     if !laser.is_null() {
-                        (*laser).f24 = PlayerFloat3::from_xyz(
-                            (*this).ReadFloatArgument(1),
-                            (*this).ReadFloatArgument(2),
-                            0.0f32,
-                        );
+                        let y = (*this).ReadFloatArgument(2);
+                        let x = (*this).ReadFloatArgument(1);
+                        (*laser).f24 = PlayerFloat3::from_xyz(x, y, 0.0f32);
                     }
                     return 0;
                 }
@@ -2987,11 +2985,9 @@ impl EnemyRuntimeView {
                     let laser = EnemyFindLaser(manager, (*this).ReadIntArgument(0))
                         as *mut Laser;
                     if !laser.is_null() {
-                        let value = PlayerFloat3::from_xyz(
-                            (*this).ReadFloatArgument(1),
-                            (*this).ReadFloatArgument(2),
-                            0.0f32,
-                        );
+                        let y = (*this).ReadFloatArgument(2);
+                        let x = (*this).ReadFloatArgument(1);
+                        let value = PlayerFloat3::from_xyz(x, y, 0.0f32);
                         ApplyDispatcherLaserVector(laser, value);
                     }
                     return 0;
@@ -3153,8 +3149,8 @@ impl EnemyRuntimeView {
                 }
                 ECL_SET_COVERED_SCRIPT => {
                     let value = (*this).ReadIntArgument(0) as u32;
-                    let newFlags = ((*this).flags ^ ((value << 20) ^ (*this).flags))
-                        & 0x100000u32;
+                    // Sets (not toggles) bit 20 to the low bit of `value`.
+                    let newFlags = ((value << 20) ^ (*this).flags) & 0x100000u32;
                     (*this).flags ^= newFlags;
                     (*this).animationScriptPrimary = (*this).ReadIntArgument(1);
                     (*this).flags &= !0x200000u32;

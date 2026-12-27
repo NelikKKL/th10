@@ -816,7 +816,7 @@ impl GuiView {
                 (*gui).endingCounter =
                     ((*gui).endingCounter as u32).wrapping_add(1) as i32;
                 if (*gui).endingCounter >= 120 {
-                    g_GuiGlobalMode = if (g_GuiSupervisorFlags & 0x1000) != 0 {
+                    crate::Main::g_MainSupervisorView.nextGameMode = if (g_GuiSupervisorFlags & 0x1000) != 0 {
                         2
                     } else {
                         14
@@ -956,7 +956,7 @@ impl GuiView {
                 if (*gui).bossGaugeVmId.value == 0 {
                     let mut createBossGauge = true;
                     let mut script: i32 = 0x85;
-                    match g_GuiStage {
+                    match crate::GameScoreState::g_GameScoreState.selectedStage {
                         1 => {
                             if crate::GameScoreState::g_GameScoreState.dialogIndex >= 0x18 {
                                 script = 0x86;
@@ -1458,7 +1458,7 @@ unsafe fn GuiStageClearCount(stageState: *const i32) -> *mut i32 {
         .wrapping_add((*stageState.add(10) as u32).wrapping_mul(3));
     let offset = stageSlot
         .wrapping_mul(0x437c)
-        .wrapping_add((*stageState.add(13) as u32).wrapping_mul(4))
+        .wrapping_add((crate::ReplayManager::g_ReplayDifficulty as u32).wrapping_mul(4))
         .wrapping_add(0x4d0);
     (g_GuiPersistentData as usize).wrapping_add(offset as usize) as *mut i32
 }
@@ -1636,7 +1636,7 @@ unsafe fn GuiMessageCompleteStage(
     _message: *mut GuiMessageVmView,
     stageState: *const i32,
 ) {
-    let difficulty = *stageState.add(13);
+    let difficulty = crate::ReplayManager::g_ReplayDifficulty;
     if difficulty != 4 {
         let profile = g_GuiPersistentData;
         if !profile.is_null() {
@@ -1760,11 +1760,11 @@ unsafe fn GuiMessageCompleteStage(
 // from g_ScriptViewerRouteDescriptor instead.
 unsafe fn GuiPublishNextStageRoute() {
     let state = &mut crate::GameScoreState::g_GameScoreState;
-    if crate::ReplayHeaderStamp::g_GameStartupMode < 7 {
-        crate::ReplayHeaderStamp::g_GameStartupMode = crate::ReplayHeaderStamp::g_GameStartupMode.wrapping_add(1);
+    if crate::GameScoreState::g_GameScoreState.selectedStage < 7 {
+        crate::GameScoreState::g_GameScoreState.selectedStage = crate::GameScoreState::g_GameScoreState.selectedStage.wrapping_add(1);
     }
     let record = crate::GameStageDescriptor::stage_route_record_ptr(
-        crate::ReplayHeaderStamp::g_GameStartupMode as usize,
+        crate::GameScoreState::g_GameScoreState.selectedStage as usize,
     );
     g_ScriptViewerStageRoute = record as *mut c_void;
 }
@@ -2027,7 +2027,7 @@ pub unsafe fn GameResetGui(gui: *mut GuiView) {
         );
     }
 
-    if g_GameTransitionState != 8 && (g_GameRuntimeFlags & 0x20) == 0 {
+    if crate::Main::g_MainSupervisorView.nextGameMode != 8 && (g_GameRuntimeFlags & 0x20) == 0 {
         let _ = CreateResetCaptionVm((*gui).stageUiAnm, 0, 0);
         let _ = CreateResetCaptionVm((*gui).stageUiAnm, 1, 0);
     }
@@ -2044,7 +2044,7 @@ pub unsafe fn GameResetGui(gui: *mut GuiView) {
         );
     }
     let resetSession = crate::GameManager::g_GameManager as *mut GuiResetSessionView;
-    if g_GameStartupMode == 1
+    if crate::GameScoreState::g_GameScoreState.selectedStage == 1
         && !resetSession.is_null()
         && (*resetSession).value5C == 0
         && crate::GameScoreState::g_GameScoreState.startupValue90 == 0
@@ -2052,7 +2052,7 @@ pub unsafe fn GameResetGui(gui: *mut GuiView) {
         let _ = CreateResetCaptionVm((*gui).frontAnm, 0x4f, 0);
     }
 
-    if g_GameNewSession != 0 {
+    if crate::Main::g_MainSupervisorView.newGameSession != 0 {
         (*gui).specialVmId9E50 =
             CreateResetCaptionVm((*gui).frontAnm, g_GameStartingStage, 0x66);
         // Reset interrupt region 1: target-local two-list/root-child walk.
@@ -2212,15 +2212,13 @@ pub static mut g_GuiShotType: i32 = 0;
 // (and g_EnemyDifficulty) at 0x474C74; share the ReplayManager owner here.
 pub use crate::ReplayManager::g_ReplayDifficulty as g_GuiDifficulty;
 pub use crate::ReplayManager::g_ReplayDifficulty as g_GameStartingStage;
-// ProductData.asm aliases g_GuiStage / g_FrontEndSelectedStage / g_ScriptViewerStage
+// ProductData.asm aliases crate::GameScoreState::g_GameScoreState.selectedStage / crate::GameScoreState::g_GameScoreState.selectedStage / crate::GameScoreState::g_GameScoreState.selectedStage
 // at 0x474C7C with g_GameStartupMode; share the ReplayHeaderStamp owner.
-pub use crate::ReplayHeaderStamp::g_GameStartupMode as g_GuiStage;
 pub use self::g_GameRuntimeFlags as g_GuiGameFlags;
 // ProductData.asm aliases g_GuiInputCurrent / g_PlayerInputBits (0x4917DC).
 pub use crate::Player::g_PlayerInputBits as g_GuiInputCurrent;
 pub static mut g_GuiInputEdges: u32 = 0;
 pub static mut g_GuiSupervisorFlags: u32 = 0;
-pub use self::g_GameTransitionState as g_GuiGlobalMode;
 // ProductData.asm 0x46D... (native little-endian dwords).
 pub static mut g_GuiNormalExtendScores: [i32; 5] =
     [2_000_000, 4_000_000, 8_000_000, 15_000_000, 1_000_000_000];
@@ -2232,9 +2230,6 @@ pub use crate::EnemyGameState::g_EnemyGameState as g_GuiGameOwner;
 
 // GameManager-side globals referenced by the ported GUI code.
 // Canonical owner is ReplayHeaderStamp.rs (re-exported for GUI code).
-pub use crate::ReplayHeaderStamp::g_GameStartupMode;
-pub static mut g_GameNewSession: i32 = 0;
-pub static mut g_GameTransitionState: i32 = 0;
 pub static mut g_GameRuntimeFlags: u32 = 0;
 
 // ---------------------------------------------------------------------------
@@ -2274,8 +2269,10 @@ pub struct EnemyEffectWaitNode {
 impl EnemyEffectWaitNode {
     // EnemyLaser.cpp: EnemyEffectWaitNode::ApplyClear (virtual; not ported).
     pub fn ApplyClear(&mut self, mode: i32) -> u32 {
-        let _ = mode;
-        todo!("EnemyLaser.cpp: EnemyEffectWaitNode::ApplyClear not ported yet")
+        unsafe {
+            let laser = self as *mut Self as *mut crate::EnemyLaser::EnemyLaserConstructionBaseView;
+            (*laser).Clear(mode) as u32
+        }
     }
 }
 
@@ -2708,10 +2705,10 @@ mod tests {
             let previousAscii = g_AsciiManagerView;
             let previousLives = crate::GameScoreState::g_GameScoreState.history.selection.unknown030;
             let previousPower = crate::GameScoreState::g_GameScoreState.power;
-            let previousTransition = g_GameTransitionState;
+            let previousTransition = crate::Main::g_MainSupervisorView.nextGameMode;
             let previousRuntimeFlags = g_GameRuntimeFlags;
-            let previousStartupMode = g_GameStartupMode;
-            let previousNewSession = g_GameNewSession;
+            let previousStartupMode = crate::GameScoreState::g_GameScoreState.selectedStage;
+            let previousNewSession = crate::Main::g_MainSupervisorView.newGameSession;
             let previousStartingStage = g_GameStartingStage;
             let previousGameManager = crate::GameManager::g_GameManager;
 
@@ -2719,10 +2716,10 @@ mod tests {
             g_AsciiManagerView = null_mut();
             crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = 3;
             crate::GameScoreState::g_GameScoreState.power = 45;
-            g_GameTransitionState = 0;
+            crate::Main::g_MainSupervisorView.nextGameMode = 0;
             g_GameRuntimeFlags = 0;
-            g_GameStartupMode = 0;
-            g_GameNewSession = 0;
+            crate::GameScoreState::g_GameScoreState.selectedStage = 0;
+            crate::Main::g_MainSupervisorView.newGameSession = 0;
             g_GameStartingStage = 0;
             crate::GameManager::g_GameManager = null_mut();
 
@@ -2742,10 +2739,10 @@ mod tests {
             g_AsciiManagerView = previousAscii;
             crate::GameScoreState::g_GameScoreState.history.selection.unknown030 = previousLives;
             crate::GameScoreState::g_GameScoreState.power = previousPower;
-            g_GameTransitionState = previousTransition;
+            crate::Main::g_MainSupervisorView.nextGameMode = previousTransition;
             g_GameRuntimeFlags = previousRuntimeFlags;
-            g_GameStartupMode = previousStartupMode;
-            g_GameNewSession = previousNewSession;
+            crate::GameScoreState::g_GameScoreState.selectedStage = previousStartupMode;
+            crate::Main::g_MainSupervisorView.newGameSession = previousNewSession;
             g_GameStartingStage = previousStartingStage;
             crate::GameManager::g_GameManager = previousGameManager;
         }

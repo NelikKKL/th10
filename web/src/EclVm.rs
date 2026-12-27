@@ -272,17 +272,6 @@ impl EclVmStackView {
     }
 }
 
-pub static mut g_EclVmBudgetHit: i32 = 0;
-pub static mut g_EclVmBudgetPc: usize = 0;
-pub static mut g_EclVmBudgetOpcode: i16 = 0;
-pub static mut g_EclVmBudgetTime: f32 = 0.0;
-pub static mut g_EclVmBudgetContext: *mut EclVmContext = core::ptr::null_mut();
-pub static mut g_EclVmBudgetHost: *mut EclVmHost = core::ptr::null_mut();
-pub static mut g_EclVmBudgetCurTime: f32 = 0.0;
-pub static mut g_EclVmBudgetInstrTime: i32 = 0;
-pub static mut g_EclVmBudgetDiff: u8 = 0;
-pub static mut g_EclVmBudgetLocal: [i32; 8] = [0; 8];
-
 #[repr(C)]
 pub struct EclVmContext {
     pub currentTime: f32,
@@ -1214,28 +1203,7 @@ impl EclVmContext {
         }
         let ctx: *mut EclVmContext = core::ptr::from_mut(self);
         let instructionCursor = core::ptr::addr_of_mut!((*self).instruction);
-        let mut steps: u32 = 0;
         while ((**instructionCursor).time as f32) <= self.currentTime {
-            steps = steps.wrapping_add(1);
-            if steps > 5000 {
-                let cur = **instructionCursor;
-                g_EclVmBudgetHit = g_EclVmBudgetHit.wrapping_add(1);
-                g_EclVmBudgetPc = *instructionCursor as usize;
-                g_EclVmBudgetTime = self.currentTime;
-                g_EclVmBudgetContext = ctx;
-                g_EclVmBudgetHost = self.host;
-                g_EclVmBudgetOpcode = cur.opcode;
-                g_EclVmBudgetInstrTime = cur.time;
-                g_EclVmBudgetDiff = cur.difficultyMask;
-                g_EclVmBudgetCurTime = self.currentTime;
-                let base = self.stack.frameBase as usize;
-                for i in 0..8usize {
-                    g_EclVmBudgetLocal[i] = if base + i * 4 + 4 <= self.stack.data.len() {
-                        *(self.stack.data.as_ptr().add(base + i * 4) as *const i32)
-                    } else { 0 };
-                }
-                break;
-            }
             let current = *instructionCursor;
             if (self.difficultyMask & (*current).difficultyMask) != 0 {
                 match (*current).opcode {
@@ -1657,8 +1625,9 @@ impl EclVmContext {
                         );
                     }
                     ECL_VM_POLAR_TO_CARTESIAN => {
-                        let angle = crate::EnemyMotion::EnemyWrapAngle(self.ReadFloat(2));
+                        // Original argument order: magnitude is popped first.
                         let magnitude = self.ReadFloat(3);
+                        let angle = crate::EnemyMotion::EnemyWrapAngle(self.ReadFloat(2));
                         let vector = EclVmPolarVectorView::from_angle_magnitude(angle, magnitude);
                         let x = self.ResolveFloat(0);
                         if !x.is_null() {

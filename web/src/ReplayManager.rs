@@ -547,7 +547,7 @@ impl ReplayManager {
         if (*this).mode == REPLAY_MANAGER_RECORD {
             g_ReplayManager = this;
 
-            let selectedStage = crate::ReplayHeaderStamp::g_GameStartupMode;
+            let selectedStage = crate::GameScoreState::g_GameScoreState.selectedStage;
             ReplayClearStageFrameData(this, selectedStage);
             (*this).currentFrameLink = ReplayAllocateFrameData(this, selectedStage);
 
@@ -631,7 +631,7 @@ impl ReplayManager {
                 );
             }
 
-            let selectedStage = crate::ReplayHeaderStamp::g_GameStartupMode;
+            let selectedStage = crate::GameScoreState::g_GameScoreState.selectedStage;
             let stageState = addr_of_mut!((*this).stageStates[selectedStage as usize]);
             let stageHeader = (*stageState).header;
             (*stageState).recordCursor = (*stageState).recordStart;
@@ -740,13 +740,13 @@ impl ReplayManager {
         }
 
         if (*this).mode == REPLAY_MANAGER_RECORD {
-            let selectedStage = crate::ReplayHeaderStamp::g_GameStartupMode;
+            let selectedStage = crate::GameScoreState::g_GameScoreState.selectedStage;
             let stageHeader = (*this).stageHeaders[selectedStage as usize];
 
             ReplayClearStageFrameData(this, selectedStage);
             (*this).currentFrameLink = ReplayAllocateFrameData(this, selectedStage);
 
-            if crate::Gui::g_GameNewSession == 0 {
+            if crate::Main::g_MainSupervisorView.newGameSession == 0 {
                 (*stageHeader).unknown00C = g_GameScoreState.score as u32;
                 (*stageHeader).unknown010 = g_GameScoreState.power as u16;
                 (*stageHeader).unknown014 = g_GameScoreState.faith as u32;
@@ -786,7 +786,7 @@ impl ReplayManager {
             (*this).stageHeaders[selectedStage as usize].as_mut().unwrap().unknown1BC =
                 (*runtime).optionMode as u32;
         } else if (*this).mode == REPLAY_MANAGER_PLAYBACK {
-            let stage = crate::ReplayHeaderStamp::g_GameStartupMode;
+            let stage = crate::GameScoreState::g_GameScoreState.selectedStage;
             let mut runtime = replay_player();
             let stageHeader = (*this).stageStates[stage as usize].header;
             (*this).activeStage = stage;
@@ -1794,7 +1794,7 @@ mod tests {
         unsafe {
             let prev_chain = g_Chain;
             let prev_timing = g_ReplayTimingSource;
-            let prev_selected = crate::ReplayHeaderStamp::g_GameStartupMode;
+            let prev_selected = crate::GameScoreState::g_GameScoreState.selectedStage;
             let prev_score = g_GameScoreState.score;
             let prev_power = g_GameScoreState.power;
             let prev_faith = g_GameScoreState.faith;
@@ -1826,7 +1826,7 @@ mod tests {
             g_MainSupervisorView.newGameSession = 1;
             crate::Gui::g_GameRuntimeFlags = 0;
 
-            crate::ReplayHeaderStamp::g_GameStartupMode = 0;
+            crate::GameScoreState::g_GameScoreState.selectedStage = 0;
             g_GameScoreState.score = 12345;
             g_GameScoreState.power = 77;
             g_GameScoreState.faith = 5000;
@@ -1932,7 +1932,7 @@ mod tests {
             // Restore globals.
             g_Chain = prev_chain;
             g_ReplayTimingSource = prev_timing;
-            crate::ReplayHeaderStamp::g_GameStartupMode = prev_selected;
+            crate::GameScoreState::g_GameScoreState.selectedStage = prev_selected;
             g_GameScoreState.score = prev_score;
             g_GameScoreState.power = prev_power;
             g_GameScoreState.faith = prev_faith;
