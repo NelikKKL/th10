@@ -1458,7 +1458,7 @@ unsafe fn GuiStageClearCount(stageState: *const i32) -> *mut i32 {
         .wrapping_add((*stageState.add(10) as u32).wrapping_mul(3));
     let offset = stageSlot
         .wrapping_mul(0x437c)
-        .wrapping_add((crate::ReplayManager::g_ReplayDifficulty as u32).wrapping_mul(4))
+        .wrapping_add((*stageState.add(13) as u32).wrapping_mul(4))
         .wrapping_add(0x4d0);
     (g_GuiPersistentData as usize).wrapping_add(offset as usize) as *mut i32
 }
@@ -1636,7 +1636,7 @@ unsafe fn GuiMessageCompleteStage(
     _message: *mut GuiMessageVmView,
     stageState: *const i32,
 ) {
-    let difficulty = crate::ReplayManager::g_ReplayDifficulty;
+    let difficulty = *stageState.add(13);
     if difficulty != 4 {
         let profile = g_GuiPersistentData;
         if !profile.is_null() {
