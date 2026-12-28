@@ -8,6 +8,7 @@ import init, {
   web_clear_keyboard_state,
   web_start,
   web_tick,
+  web_diag,
   web_error_log,
 } from './pkg/th10_web.js';
 
@@ -40,6 +41,19 @@ function stopGameLoop() {
   }
 }
 
+// ?debug shows the script and bullet counters over the game.
+const debugEl = location.search.includes('debug')
+  ? document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'debug' }))
+  : null;
+
+// Keep the Rust panic text, so a crash can be reported without opening F12.
+let lastPanic = '';
+const consoleError = console.error.bind(console);
+console.error = (...args) => {
+  if (String(args[0]).includes('panicked')) lastPanic = String(args[0]);
+  consoleError(...args);
+};
+
 function gameFrame(now) {
   if (!gameRunning) return;
   accumulator += Math.min(now - lastFrameTime, 100);
@@ -59,7 +73,7 @@ function gameFrame(now) {
     console.error(error);
     stopGameLoop();
     const log = safeErrorLog();
-    setStatus(`Ошибка игрового цикла: ${error}${log ? `\n${log}` : ''}`, 'error');
+    setStatus(`Ошибка игрового цикла: ${error}\n${lastPanic}${log ? `\n${log}` : ''}`, 'error');
     return;
   }
 
@@ -69,6 +83,7 @@ function gameFrame(now) {
       // ?fps in the address shows the frame time in the tab title.
       if (location.search.includes('fps')) document.title = `${(tickTotal / 30).toFixed(1)} мс`;
       tickTotal = 0;
+      if (debugEl) debugEl.textContent = web_diag();
     }
     rafId = requestAnimationFrame(gameFrame);
   } else if (status === 'closed') {

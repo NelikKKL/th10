@@ -2420,6 +2420,7 @@ impl EnemyRuntimeView {
                     }
                     let manager = g_EnemyBulletManager as *mut BulletManagerView;
                     if !manager.is_null() {
+                        crate::Diag::hit(&crate::Diag::SHOTS);
                         SpawnBulletPattern(
                             manager,
                             p as *mut BulletSpawnDescriptorView,

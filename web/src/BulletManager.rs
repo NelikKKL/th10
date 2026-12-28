@@ -1151,6 +1151,7 @@ impl BulletSpawnDescriptorView {
         // Advance the cursor past the new bullet, wrapping to the first slot
         // when the next one is the end-of-pool sentinel.
         bullet = bullet.add(1);
+        crate::Diag::hit(&crate::Diag::BULLETS);
         if (*bullet).state == 5 {
             (*manager).bulletCursor = bulletsBase;
         } else {

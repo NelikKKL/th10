@@ -12,3 +12,4 @@ h1 { font-weight: 400; letter-spacing: .2em; color: #dcdce0; }
 body.playing { overflow: hidden; }
 body.playing #menu { display: none; }
 body.playing #game-stage { display: block; }
+#debug { position: fixed; top: 4px; left: 4px; z-index: 10; padding: 4px 8px; font: 12px monospace; color: #9f9; background: rgba(0, 0, 0, .7); pointer-events: none; }

@@ -674,6 +674,8 @@ pub struct EnemyRuntimeView {
     pub bulletProtectionRadiusSquared: f32,
     pub callbackThresholds: [EnemyCallbackThresholdView; 8],
     pub owner: *mut EnemyFullObjectView,
+    // !Unpin: the VM aliases this memory, so `&mut` must not imply noalias.
+    aliasMarker: core::marker::PhantomPinned,
 }
 
 impl EnemyRuntimeView {
@@ -891,6 +893,8 @@ pub struct EnemyEclHostBaseView {
     pub eclContextMirror: *mut EnemyEclContextView,
     pub ownedAllocations: *mut EnemyOwnedAllocationNodeView,
     pub value1038: i32,
+    // !Unpin: the VM aliases this memory, so `&mut` must not imply noalias.
+    aliasMarker: core::marker::PhantomPinned,
 }
 
 impl EnemyEclHostBaseView {
@@ -909,6 +913,7 @@ impl EnemyEclHostBaseView {
             eclContextMirror: null_mut(),
             ownedAllocations: null_mut(),
             value1038: 0,
+            aliasMarker: core::marker::PhantomPinned,
         }
     }
 }
@@ -931,6 +936,8 @@ pub struct EnemyFullObjectView {
     pub ownedAllocations: *mut EnemyOwnedAllocationNodeView,
     pub value1038: i32,
     pub runtime: EnemyRuntimeView,
+    // !Unpin: the VM aliases this memory, so `&mut` must not imply noalias.
+    aliasMarker: core::marker::PhantomPinned,
 }
 
 // ---------------------------------------------------------------------------
