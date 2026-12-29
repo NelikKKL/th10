@@ -134,8 +134,25 @@
     return mask;
   }
 
+  const streamFiles = new Map();
+
   globalThis.th10Platform = {
     nowMs: () => performance.now(),
+    // Large read-only files (thbgm.dat) live as JS byte views; the Rust side
+    // reads them synchronously in small chunks through readFileChunk.
+    registerStreamFile: (name, bytes) => {
+      streamFiles.set(name, bytes);
+      return bytes.length;
+    },
+    readFileChunk: (name, offset, buffer) => {
+      const data = streamFiles.get(name);
+      if (!data) return 0;
+      const start = offset >>> 0;
+      if (start >= data.length) return 0;
+      const count = Math.min(buffer.length, data.length - start);
+      buffer.set(data.subarray(start, start + count));
+      return count;
+    },
     log: (message) => {
       console.log('[th10]', message);
     },

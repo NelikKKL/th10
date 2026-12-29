@@ -1,6 +1,7 @@
 import init, {
   web_init,
   web_register_file,
+  web_register_stream_file,
   web_load_archive_bytes,
   web_load_main_archive,
   web_vfs_list_files,
@@ -133,6 +134,39 @@ function startGame() {
   }
 }
 
+let bgmLoadPromise = null;
+
+async function tryLoadBgmFile() {
+  if (bgmLoadPromise) return bgmLoadPromise;
+  bgmLoadPromise = (async () => {
+    const candidates = ['thbgm.dat', './thbgm.dat', '../data/thbgm.dat', 'data/thbgm.dat'];
+    for (const url of candidates) {
+      let response;
+      try {
+        response = await fetch(url, { cache: 'no-store' });
+      } catch (error) {
+        continue;
+      }
+      if (!response.ok) continue;
+      let buffer;
+      try {
+        buffer = await response.arrayBuffer();
+      } catch (error) {
+        continue;
+      }
+      if (!buffer || buffer.byteLength === 0) continue;
+      const bytes = new Uint8Array(buffer);
+      if (globalThis.th10Platform && globalThis.th10Platform.registerStreamFile) {
+        globalThis.th10Platform.registerStreamFile('thbgm.dat', bytes);
+        web_register_stream_file('thbgm.dat', bytes.length);
+        return true;
+      }
+    }
+    return false;
+  })();
+  return bgmLoadPromise;
+}
+
 async function loadArchiveFile(file) {
   setStatus(`Чтение ${file.name}…`);
   const buffer = await file.arrayBuffer();
@@ -146,6 +180,8 @@ async function loadArchiveFile(file) {
     );
     return;
   }
+  setStatus('Загрузка музыки…');
+  await tryLoadBgmFile();
   setStatus('Архив загружен и разобран.', 'ok');
   startGame();
 }
@@ -170,6 +206,8 @@ async function tryAutoLoadArchive() {
     const bytes = new Uint8Array(buffer);
     web_load_archive_bytes(bytes);
     if (web_load_main_archive('th10.dat')) {
+      setStatus(`Архив ${url} загружен, загрузка музыки…`, 'ok');
+      await tryLoadBgmFile();
       setStatus(`Архив ${url} загружен и разобран.`, 'ok');
       startGame();
       return true;

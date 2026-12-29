@@ -90,6 +90,9 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = th10Platform, js_name = presentFrame)]
     fn js_present_frame(pixels: &[u8], width: u32, height: u32);
+
+    #[wasm_bindgen(js_namespace = th10Platform, js_name = readFileChunk)]
+    fn js_read_file_chunk(name: &str, offset: u32, buffer: &mut [u8]) -> u32;
 }
 
 pub fn now_ms() -> f64 {
@@ -179,10 +182,18 @@ pub fn normalize_path(path: &str) -> String {
 // ---------------------------------------------------------------------------
 
 static mut g_VfsFiles: Option<HashMap<String, Vec<u8>>> = None;
+static mut g_VfsStreamSizes: Option<HashMap<String, usize>> = None;
 
 fn with_vfs<R>(f: impl FnOnce(&mut HashMap<String, Vec<u8>>) -> R) -> R {
     unsafe {
         let map = (*core::ptr::addr_of_mut!(g_VfsFiles)).get_or_insert_with(HashMap::new);
+        f(map)
+    }
+}
+
+fn with_vfs_streams<R>(f: impl FnOnce(&mut HashMap<String, usize>) -> R) -> R {
+    unsafe {
+        let map = (*core::ptr::addr_of_mut!(g_VfsStreamSizes)).get_or_insert_with(HashMap::new);
         f(map)
     }
 }
@@ -194,6 +205,20 @@ pub fn vfs_put_file(name: &str, data: &[u8]) {
     });
 }
 
+// Large read-only files (thbgm.dat) stay in JS memory and are read on demand
+// instead of being copied into the wasm linear memory.
+pub fn vfs_register_stream(name: &str, size: usize) {
+    let key = normalize_path(name);
+    with_vfs_streams(|map| {
+        map.insert(key, size);
+    });
+}
+
+fn vfs_stream_size(name: &str) -> Option<usize> {
+    let key = normalize_path(name);
+    with_vfs_streams(|map| map.get(&key).copied())
+}
+
 pub fn vfs_read_file(name: &str) -> Option<Vec<u8>> {
     let key = normalize_path(name);
     with_vfs(|map| map.get(&key).cloned())
@@ -201,20 +226,23 @@ pub fn vfs_read_file(name: &str) -> Option<Vec<u8>> {
 
 pub fn vfs_file_exists(name: &str) -> bool {
     let key = normalize_path(name);
-    with_vfs(|map| map.contains_key(&key))
+    with_vfs(|map| map.contains_key(&key)) || vfs_stream_size(&key).is_some()
 }
 
 pub fn vfs_remove_file(name: &str) -> bool {
     let key = normalize_path(name);
-    with_vfs(|map| map.remove(&key).is_some())
+    let removed = with_vfs(|map| map.remove(&key).is_some());
+    let removed_stream = with_vfs_streams(|map| map.remove(&key).is_some());
+    removed || removed_stream
 }
 
 pub fn vfs_list_files() -> Vec<String> {
-    with_vfs(|map| {
-        let mut names: Vec<String> = map.keys().cloned().collect();
-        names.sort();
-        names
-    })
+    let mut names = with_vfs(|map| map.keys().cloned().collect::<Vec<String>>());
+    let streams = with_vfs_streams(|map| map.keys().cloned().collect::<Vec<String>>());
+    names.extend(streams);
+    names.sort();
+    names.dedup();
+    names
 }
 
 static mut g_Resources: Option<HashMap<String, Vec<u8>>> = None;
@@ -239,6 +267,8 @@ pub fn load_resource(name: &str) -> Option<Vec<u8>> {
 struct OpenHandle {
     key: String,
     data: Vec<u8>,
+    size: usize,
+    streamed: bool,
     pos: usize,
     access: DWORD,
 }
@@ -264,28 +294,35 @@ pub fn CreateFileA(
     _template_file: usize,
 ) -> HANDLE {
     let key = normalize_path(filename);
-    let opened = with_vfs(|map| {
-        match creation_disposition {
-            CREATE_ALWAYS => {
+    let mut streamed = false;
+    let mut stream_size = 0usize;
+    let mut opened = false;
+    if creation_disposition == CREATE_ALWAYS || creation_disposition == OPEN_ALWAYS {
+        with_vfs(|map| {
+            if creation_disposition == CREATE_ALWAYS || !map.contains_key(&key) {
                 map.insert(key.clone(), Vec::new());
-                true
             }
-            OPEN_ALWAYS => {
-                if !map.contains_key(&key) {
-                    map.insert(key.clone(), Vec::new());
-                }
-                true
-            }
-            _ => map.contains_key(&key),
-        }
-    });
+        });
+        opened = true;
+    } else if with_vfs(|map| map.contains_key(&key)) {
+        opened = true;
+    } else if let Some(size) = vfs_stream_size(&key) {
+        streamed = true;
+        stream_size = size;
+        opened = true;
+    }
     if !opened {
         unsafe {
             g_LastError = 2; // ERROR_FILE_NOT_FOUND
         }
         return INVALID_HANDLE_VALUE;
     }
-    let data = with_vfs(|map| map.get(&key).cloned()).unwrap_or_default();
+    let data = if streamed {
+        Vec::new()
+    } else {
+        with_vfs(|map| map.get(&key).cloned()).unwrap_or_default()
+    };
+    let size = if streamed { stream_size } else { data.len() };
     unsafe {
         let handle = g_NextHandle;
         g_NextHandle = g_NextHandle.wrapping_add(1);
@@ -298,6 +335,8 @@ pub fn CreateFileA(
                 OpenHandle {
                     key,
                     data,
+                    size,
+                    streamed,
                     pos: 0,
                     access: desired_access,
                 },
@@ -313,13 +352,26 @@ pub fn ReadFile(handle: HANDLE, buffer: &mut [u8]) -> DWORD {
     }
     with_handles(|map| {
         if let Some(h) = map.get_mut(&handle) {
-            let remaining = h.data.len().saturating_sub(h.pos);
+            let remaining = h.size.saturating_sub(h.pos);
             let count = remaining.min(buffer.len());
-            if count != 0 {
-                buffer[..count].copy_from_slice(&h.data[h.pos..h.pos + count]);
-                h.pos += count;
+            if count == 0 {
+                return 0;
             }
-            count as DWORD
+            let read = if h.streamed {
+                #[cfg(target_arch = "wasm32")]
+                {
+                    js_read_file_chunk(&h.key, h.pos as u32, &mut buffer[..count]) as usize
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    0usize
+                }
+            } else {
+                buffer[..count].copy_from_slice(&h.data[h.pos..h.pos + count]);
+                count
+            };
+            h.pos += read;
+            read as DWORD
         } else {
             0
         }
@@ -332,7 +384,7 @@ pub fn WriteFile(handle: HANDLE, data: &[u8]) -> DWORD {
     }
     with_handles(|map| {
         if let Some(h) = map.get_mut(&handle) {
-            if (h.access & GENERIC_WRITE) == 0 {
+            if (h.access & GENERIC_WRITE) == 0 || h.streamed {
                 return 0;
             }
             let end = h.pos.saturating_add(data.len());
@@ -340,6 +392,7 @@ pub fn WriteFile(handle: HANDLE, data: &[u8]) -> DWORD {
                 h.data.resize(end, 0);
             }
             h.data[h.pos..h.pos + data.len()].copy_from_slice(data);
+            h.size = h.data.len();
             h.pos = end;
             data.len() as DWORD
         } else {
@@ -355,7 +408,7 @@ pub fn CloseHandle(handle: HANDLE) -> BOOL {
     let removed = with_handles(|map| map.remove(&handle));
     match removed {
         Some(h) => {
-            if (h.access & GENERIC_WRITE) != 0 {
+            if (h.access & GENERIC_WRITE) != 0 && !h.streamed {
                 with_vfs(|map| {
                     map.insert(h.key.clone(), h.data.clone());
                 });
@@ -375,7 +428,7 @@ pub fn SetFilePointer(handle: HANDLE, distance: LONG, _distance_high: usize, met
             let base = match method {
                 FILE_BEGIN => 0i64,
                 FILE_CURRENT => h.pos as i64,
-                FILE_END => h.data.len() as i64,
+                FILE_END => h.size as i64,
                 _ => return u32::MAX,
             };
             let new_pos = base + distance as i64;
@@ -399,7 +452,7 @@ pub fn GetFileSize(handle: HANDLE) -> DWORD {
     }
     with_handles(|map| {
         map.get(&handle)
-            .map(|h| h.data.len() as DWORD)
+            .map(|h| h.size.min(u32::MAX as usize) as DWORD)
             .unwrap_or(0)
     })
 }

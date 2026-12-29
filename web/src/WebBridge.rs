@@ -18,6 +18,13 @@ pub fn web_register_file(name: &str, data: Vec<u8>) {
     Platform::vfs_put_file(name, &data);
 }
 
+// Register a large read-only file (thbgm.dat) that stays in JS memory and is
+// read on demand via th10Platform.readFileChunk.
+#[wasm_bindgen]
+pub fn web_register_stream_file(name: &str, size: u32) {
+    Platform::vfs_register_stream(name, size as usize);
+}
+
 #[wasm_bindgen]
 pub fn web_register_resource(name: &str, data: Vec<u8>) {
     Platform::resource_put(name, &data);
