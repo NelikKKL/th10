@@ -993,6 +993,7 @@ impl CSoundManager {
         created.m_pSoundManager = self.handle;
         created.m_hNotifyEvent = notifyEvent;
         created.m_bIsLocked = 0;
+        created.m_dwNotifySize = notifySize;
         *sound = crate::Sound::sound_alloc(created);
         S_OK
     }
@@ -1048,6 +1049,9 @@ impl CSoundManager {
         created.m_pSoundManager = self.handle;
         created.m_hNotifyEvent = notifyEvent;
         created.m_bIsLocked = 0;
+        // CStreamingSound constructor stores the notification stride; without
+        // it HandleWaveStreamNotification refuses to refill the ring.
+        created.m_dwNotifySize = notifySize;
         *sound = crate::Sound::sound_alloc(created);
         S_OK
     }
