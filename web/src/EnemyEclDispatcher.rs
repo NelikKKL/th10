@@ -69,9 +69,18 @@ use crate::StageScript::StageCameraStateView;
 // real initial values belong to the data image loader.
 pub static mut g_EnemyInterpolationOrigin: PlayerFloat3 = PlayerFloat3::new();
 pub static mut g_EnemyInterpolationBasis: EnemyFloat2 = EnemyFloat2::new();
-pub static mut g_EnemyWorldMatrix: AnmMatrixView = AnmMatrixView::new();
+// ProductData.asm: identity. A zero matrix sends every projected 3D spawn
+// (stage 4 divers and their fairies) to garbage coordinates.
+pub static mut g_EnemyWorldMatrix: AnmMatrixView = AnmMatrixView {
+    values: [
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ],
+};
 
-pub static mut g_EnemyCancelHalfScale: f32 = 0.0;
+pub static mut g_EnemyCancelHalfScale: f32 = 0.5;
 // ProductData.asm 0x474804..0x47481C: the Min/Max names are swapped
 // relative to their values: MaxX = -192 (left bound), MinX = 192 (right),
 // MaxY = 0 (top), MinY = 448 (bottom).
@@ -79,11 +88,26 @@ pub static mut g_EnemyPlayfieldMinX: f32 = 192.0;
 pub static mut g_EnemyPlayfieldMaxX: f32 = -192.0;
 pub static mut g_EnemyPlayfieldMinY: f32 = 448.0;
 pub static mut g_EnemyPlayfieldMaxY: f32 = 0.0;
-pub static mut g_EnemyCancelHighThreshold: f32 = 0.0;
-pub static mut g_EnemyCancelUpperThreshold: f32 = 0.0;
-pub static mut g_EnemyCancelColorHigh: [u32; 16] = [0; 16];
-pub static mut g_EnemyCancelColorMid: [u32; 16] = [0; 16];
-pub static mut g_EnemyCancelColorLow: [u32; 16] = [0; 16];
+pub static mut g_EnemyCancelHighThreshold: f32 = 64.0;
+pub static mut g_EnemyCancelUpperThreshold: f32 = 32.0;
+pub static mut g_EnemyCancelColorHigh: [u32; 16] = [
+    0xffff1010, 0xff1010ff, 0xff10ff10, 0xff808010,
+    0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+    0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+    0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+];
+pub static mut g_EnemyCancelColorMid: [u32; 16] = [
+    0xff808080, 0xffff1010, 0xff801080, 0xff1010ff,
+    0xff108080, 0xff10ff10, 0xff808010, 0xff808080,
+    0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+    0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+];
+pub static mut g_EnemyCancelColorLow: [u32; 16] = [
+    0xff808080, 0xffff1010, 0xffff1010, 0xff801080,
+    0xff801080, 0xff1010ff, 0xff1010ff, 0xff108080,
+    0xff108080, 0xff10ff10, 0xff10ff10, 0xff10ff10,
+    0xff808010, 0xff808010, 0xff808010, 0xff808080,
+];
 
 // ProductData rank interpolation midpoint (rank range -1024..+1024 maps via
 // (rank + midpoint) / 2048 -> 0..1).

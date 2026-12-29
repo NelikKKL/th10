@@ -838,7 +838,7 @@ pub static mut g_PlayerInputBits: u32 = 0;
 pub static mut g_PlayerPeriodicCounter: i32 = 0;
 
 pub static mut g_PlayerOptionPositionBase: [i32; 9] = [0, 0, 1, 3, 6, 10, 11, 13, 16];
-pub static mut g_PlayerOptionCoordinateScale: f32 = 0.0;
+pub static mut g_PlayerOptionCoordinateScale: f32 = 100.0; // ProductData.asm
 pub static mut g_PlayerSharedOptionData: *mut PlayerOptionDataView = null_mut();
 pub static mut g_PlayerShotDataFilenames: [&'static str; 6] = [
     "pl00a.sht", "pl00b.sht", "pl00c.sht", "pl01a.sht", "pl01b.sht", "pl01c.sht",
